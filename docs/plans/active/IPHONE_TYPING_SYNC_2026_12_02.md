@@ -1,8 +1,9 @@
 # iPhone 텍스트 입력과 동기화 후처리 경합
 
 2026-12-02 사용자가 iPhone의 모든 텍스트 입력 화면에서 중간 끊김을 보고했다.
-아래는 build 98 배포 이후의 로컬 수정이며, TestFlight build 98에는 포함되지 않는다.
-[TestFlight 1.0 (99)](../../releases/TESTFLIGHT_BUILD_99.md) 배포 대상으로 준비한다.
+아래 변경은 build 98 배포 이후 구현했으며 TestFlight build 98에는 포함되지 않는다.
+[TestFlight 1.0 (99)](../../releases/TESTFLIGHT_BUILD_99.md)에 포함해 iOS·macOS 업로드
+성공과 Apple 패키지 처리 시작을 확인했다. 처리 완료·실기기 설치는 미확인이다.
 
 ## 확인한 경로
 
