@@ -30,6 +30,10 @@ Debug 42개·Release 10개는 실행 조건에 따라 건너뛰었다. Apple 처
 ## 시작하기
 
 Swift 6 / Swift tools 6.3을 사용하며 현재 소스의 최소 지원은 iOS 18, macOS 26, watchOS 10이다.
+배포 도구는 정식 Xcode 27.2를 기준으로 한다. TestFlight archive에는 정식 Xcode 27 이상과
+iOS·watchOS 27 SDK 이상을 사용한다. SDK 갱신 시 앱의 최소 지원 버전을 함께 올리지 않는다.
+여러 Xcode가 설치된 환경에서는 검증·archive·export에 같은 `DEVELOPER_DIR`을 지정하고
+외부에서 상속된 `SDKROOT`는 제거한다.
 watchOS 10은 iPhone 연동 모드이고, watchOS 11 이상은 기존 독립 실행 모드를 사용한다.
 watchOS 10 호환 변경은 TestFlight build 90에 포함했다. 실제 SE 1 설치와 기기 간 왕복은 확인 대기다.
 Xcode에서 `PlanBase.xcodeproj`를 열고 목적에 맞는 scheme을 선택한다.
