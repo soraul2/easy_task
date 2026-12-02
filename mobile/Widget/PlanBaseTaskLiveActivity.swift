@@ -21,7 +21,7 @@ private extension PlanBaseTaskActivityAttributes.ContentState {
 struct PlanBaseTaskLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlanBaseTaskActivityAttributes.self) { context in
-            TaskLiveActivityLockScreen(context: context)
+            TaskLiveActivityContent(context: context)
                 .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -60,6 +60,55 @@ struct PlanBaseTaskLiveActivity: Widget {
                 )
             }
         }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+private struct TaskLiveActivityContent: View {
+    @Environment(\.activityFamily) private var activityFamily
+
+    let context: ActivityViewContext<PlanBaseTaskActivityAttributes>
+
+    var body: some View {
+        switch activityFamily {
+        case .small:
+            // CarPlay and the Watch Smart Stack share this family. Use the
+            // entire card for the title instead of combining the narrow island
+            // title with a redundant status label or timer.
+            TaskLiveActivitySmallTitle(title: context.state.title)
+                .widgetURL(
+                    context.state.focusSessionID.flatMap(PlanBaseDeepLink.focusURL(sessionID:))
+                        ?? PlanBaseDeepLink.boardTodayURL()
+                )
+        case .medium:
+            TaskLiveActivityLockScreen(context: context)
+        @unknown default:
+            TaskLiveActivityLockScreen(context: context)
+        }
+    }
+}
+
+private struct TaskLiveActivitySmallTitle: View {
+    @Environment(\.redactionReasons) private var redactionReasons
+    @ScaledMetric(relativeTo: .headline) private var titleSize = 17.0
+
+    let title: String
+
+    private var visibleTitle: String {
+        redactionReasons.contains(.privacy) ? "작업" : title
+    }
+
+    var body: some View {
+        Text(visibleTitle)
+            .font(.system(size: titleSize, weight: .semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(4)
+            .minimumScaleFactor(0.8)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(12)
+            .privacySensitive()
+            .accessibilityLabel(visibleTitle)
     }
 }
 
@@ -464,6 +513,17 @@ private struct TaskLiveActivityTheme {
 }
 
 #if DEBUG
+#Preview("CarPlay Small Title") {
+    TaskLiveActivitySmallTitle(title: "거래처 미팅 전에 계약서와 견적서 확인하기")
+        .frame(width: 240, height: 120)
+}
+
+#Preview("Small Title Privacy") {
+    TaskLiveActivitySmallTitle(title: "가려져야 하는 작업 제목")
+        .redacted(reason: .privacy)
+        .frame(width: 180, height: 100)
+}
+
 #Preview("Live Activity", as: .content, using: PlanBaseTaskActivityAttributes(
     activityID: UUID(),
     dayKey: DayKey.today
