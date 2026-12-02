@@ -13,7 +13,10 @@
 | 메모 개선 | 글 메모·체크리스트 중심 UI, 이전 필기 읽기 전용 보존, 입력·검색·진행률과 iPad 열 전환 개선(build 96). [구현·검증 기록](plans/completed/MEMO_TEXT_CHECKLIST_SIMPLIFICATION.md) |
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
 | 일정 추천 후속 검증 | 2026-11-27 전체 게이트 exit 0: Debug 787통과·42skip / Release 782통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. 추천 선택 테스트 24개, iPhone 3개·iPad 2개 UI 통과. 합성 230ms 간격 5회 입력에서 조회 5→1, 격리 Mac 공통 뷰의 갱신 전후 600×503pt 유지·이전 후보 AX 버튼 0개 확인. 실기기 입력 지연·프레임 개선 수치는 미측정 |
-| 최신 업로드 | iOS·iPadOS·내장 watchOS 및 macOS [TestFlight 1.0 (99)](releases/TESTFLIGHT_BUILD_99.md) |
+| 최신 업로드 | iOS·iPadOS·내장 watchOS 및 macOS [TestFlight 1.0 (100)](releases/TESTFLIGHT_BUILD_100.md) |
+| build 100 변경 | 정식 Xcode 27.2(27B52)·Swift 6.4.2·SDK 27.2로 전환. build 99 기능과 기존 최소 OS·스키마·식별자를 유지하고 빌드 번호만 100으로 갱신 |
+| build 100 배포 확인 | 2026-12-02 iOS 16:55:33·macOS 16:55:12 KST 업로드 성공·Apple 패키지 처리 시작. 이번 업로드 로그에 ITMS-90725 없음. 처리 완료·실기기 설치는 미확인 |
+| build 100 확인 | 고정 commit `100a507`·소스 534파일, 새 도구 전체 게이트 exit 0: Debug 797통과·42skip / Release 792통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. iPhone 17e/iOS 27.2 선택 13개 통과. archive·Production 6번들·IPA/PKG와 SDK 27.2를 독립 대조 |
 | build 99 변경 | iPhone 편집 중 import 수렴·활동 보정·화면 재조회 보류와 칸반 입력 상태 분리, iPhone·iPad·Mac 시작 로딩 애니메이션 |
 | build 99 배포 확인 | 2026-12-02 iOS 16:01:59·macOS 16:01:58 KST 업로드 성공·Apple 패키지 처리 시작. 처리 완료·실기기 설치는 미확인 |
 | build 99 확인 | 고정 commit `932cdeb`·소스 534파일, 전체 게이트 exit 0: Debug 797통과·42skip / Release 792통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. 양 플랫폼 signed archive·Production 6번들·IPA/PKG 검증과 독립 대조 완료 |
@@ -28,7 +31,7 @@
 | build 91 배포 확인 | 2026-10-13 iOS 20:04:51·macOS 20:04:53 KST 업로드 성공·Apple 패키지 처리 시작. 두 플랫폼 처리 완료·내부 지인 그룹 연결·한국어 업데이트 공지 저장 완료 |
 | build 90 배포 확인 | 2026-10-03 iOS 23:48:07·macOS 23:47:08 KST 업로드 성공·Apple 패키지 처리 시작. 설치 가능 상태·외부 테스트 심사·공개 출시는 확인 범위 밖 |
 | 데이터 계약 | `EasyTaskSchemaV11`, CloudKit V11 Production, 캘린더 위젯 snapshot v5, 백업 package V10 |
-| 최근 변경 | iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드·[테마 12개](THEMES.md)는 유지 |
+| 최근 변경 | SDK 27.2 전환(build 100), iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드·[테마 12개](THEMES.md)는 유지 |
 | build 96 확인 | Debug 777통과·42skip / Release 772통과·10skip, 전체 게이트 exit 0. 고정 commit `f231ee8`·소스 525파일·양 플랫폼 signed archive 및 Production 6번들 검증. 첫 계약 오류 해결 후 동일 archive 재시도 두 플랫폼 exit 0 |
 | build 95 확인 | 공통 Debug 771통과·42skip / Release 766통과·10skip, 전체 플랫폼 게이트 exit 0. Mac 실제 격리 화면·iPhone/iPad Simulator UI와 분할 창 확인. 두 플랫폼 서명 archive·Production 패키지 6번들 및 커밋 `5391aa7` 일치 검증 |
 | build 93 확인 | 관련 선택 테스트 23개·macOS Debug/Release 빌드·전체 플랫폼 게이트 exit 0. 서명된 Release archive·Production 패키지 2번들·커밋과 고정 소스 520개 일치 확인. 실제 한글 입력 체감 비교는 포커스 문제로 미완료 |
