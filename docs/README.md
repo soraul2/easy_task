@@ -14,6 +14,7 @@
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
 | 일정 추천 후속 검증 | 2026-11-27 전체 게이트 exit 0: Debug 787통과·42skip / Release 782통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. 추천 선택 테스트 24개, iPhone 3개·iPad 2개 UI 통과. 합성 230ms 간격 5회 입력에서 조회 5→1, 격리 Mac 공통 뷰의 갱신 전후 600×503pt 유지·이전 후보 AX 버튼 0개 확인. 실기기 입력 지연·프레임 개선 수치는 미측정 |
 | 최신 업로드 | iOS·iPadOS·내장 watchOS [TestFlight 1.0 (98)](releases/TESTFLIGHT_BUILD_98.md), macOS [1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) |
+| 배포 준비 | 입력 개선과 시작 로딩 화면을 포함한 iOS·iPadOS·내장 watchOS·macOS [TestFlight 1.0 (99)](releases/TESTFLIGHT_BUILD_99.md). 서명 패키지·업로드 확인 진행 중 |
 | build 98 변경 | CarPlay Live Activity의 ‘할 일’ 상태 문구·타이머 대신 제목 최대 4줄 표시. 같은 small family인 Watch Smart Stack에도 적용. 실제 차량·Watch 표시와 화면 영역을 넘는 긴 제목은 실기기 확인 대기 |
 | build 98 배포 확인 | 2026-12-02 14:24:10 KST iOS 업로드 성공·Apple 패키지 처리 시작. 처리 완료·TestFlight 설치는 미확인. macOS는 이번 업로드 대상에 포함하지 않음 |
 | build 98 확인 | 고정 commit `d0ca29c`·소스 526파일, 전체 게이트 exit 0: Debug 787통과·42skip / Release 782통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. signed iOS archive·Production 4번들·IPA 일치 검증과 격리 제목 렌더 6배치 확인 |
@@ -58,6 +59,8 @@
 
 | 주제 | 상태와 연결 문서 |
 |---|---|
+| 시작 로딩 화면 | build 99 배포 준비. iPhone·iPad·Mac 공통 칸반·완료 카드와 준비 표시 애니메이션, 저장된 테마·큰 글씨·동작 줄이기 대응. 격리 시각 확인과 시작·복구/탭 탐색 UI 2개, 전체 플랫폼 게이트 통과(Debug 797통과·42skip / Release 792통과·10skip) |
+| [2026-12-02 iPhone 입력·동기화 후처리](plans/active/IPHONE_TYPING_SYNC_2026_12_02.md) | build 99 배포 준비. 편집 중 전체 수렴·활동 보정·refreshVisibleData 재조회를 보류하고 칸반 입력 상태를 분리. iPhone 선택 12개·최종 재검증 10개와 전체 플랫폼 게이트 통과. 실제 기기 체감 확인 대기 |
 | [2026-10-02 성능·사용 흐름 최적화](plans/active/OPTIMIZATION_2026_10_02_PLAN.md) | 9영역 조사·채택, 메뉴/초기 로딩10조건 비교, 최신 main UI2개·전체 플랫폼 게이트·안내 검토 완료. 소스 commit·push 후 사용자 로그인과 재개 요청으로 2026-10-03 TestFlight87 두 플랫폼 업로드를 완료했다. 실제 잠금 화면·Watch·일부 Mac 인수는 후속으로 보류하며 Goal 도구의 이전 blocked 상태와 화면 미완료 기록을 유지한다. [결과와 측정 한계](plans/active/OPTIMIZATION_2026_10_02_RESULTS.md), [Goal 실행 프롬프트](plans/active/OPTIMIZATION_2026_10_02_GOAL_PROMPT.md) |
 | [2026-09-29 캘린더 추천 사용성](plans/active/CALENDAR_RECOMMENDATION_USABILITY_REVIEW_2026_09_29.md) | build 84 구현·공통/플랫폼 회귀·격리 화면·업로드 완료, 수동 IME·VoiceOver 등 미확인 범위 유지 |
 | [2026-09-28 탭 반응성·Focus](plans/active/TAB_RESPONSIVENESS_AND_FOCUS_2026_09_28_RESULTS.md) | build 83 구현·빌드·업로드 완료, 기능·성능 실측 미실행 |

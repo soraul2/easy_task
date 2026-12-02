@@ -10,6 +10,7 @@ public final class TaskActivityImportCoordinator {
 
     public private(set) var isPending = false
     public private(set) var isRunning = false
+    public private(set) var isDeferringProcessing = false
     public private(set) var lastReport: TaskActivityBackfillReport?
     public private(set) var errorMessage: String?
 
@@ -40,19 +41,44 @@ public final class TaskActivityImportCoordinator {
         guard CloudKitSyncService.shouldScheduleActivityReconciliation(
             after: summary
         ) else { return }
-        generation += 1
-        let requestGeneration = generation
-        pendingTask?.cancel()
         isPending = true
         errorMessage = nil
+        schedulePendingIfPossible()
+    }
 
+    /// Keeps the requested backfill while text input postpones its local work.
+    public func setDefersProcessing(_ isDeferred: Bool) {
+        guard isDeferringProcessing != isDeferred else { return }
+        isDeferringProcessing = isDeferred
+        cancelScheduledTask()
+        if !isDeferred { schedulePendingIfPossible() }
+    }
+
+    public func cancel() {
+        cancelScheduledTask()
+        isPending = false
+    }
+}
+
+@available(watchOS 11, *)
+private extension TaskActivityImportCoordinator {
+    func cancelScheduledTask() {
+        generation += 1
+        pendingTask?.cancel()
+        pendingTask = nil
+    }
+
+    func schedulePendingIfPossible() {
+        guard isPending, !isDeferringProcessing, !isRunning else { return }
+        cancelScheduledTask()
+        let requestGeneration = generation
         pendingTask = Swift.Task { [weak self, clock, debounce] in
             do {
                 try await clock.sleep(for: debounce)
                 guard !Swift.Task.isCancelled else { return }
                 self?.runIfCurrent(requestGeneration)
             } catch is CancellationError {
-                // A newer successful import replaced this request.
+                // A newer import, editing deferral, or explicit cancellation owns the request.
             } catch {
                 guard !Swift.Task.isCancelled else { return }
                 self?.recordFailure(error, generation: requestGeneration)
@@ -60,22 +86,16 @@ public final class TaskActivityImportCoordinator {
         }
     }
 
-    public func cancel() {
-        generation += 1
-        pendingTask?.cancel()
-        pendingTask = nil
-        isPending = false
-    }
-}
-
-@available(watchOS 11, *)
-private extension TaskActivityImportCoordinator {
     func runIfCurrent(_ requestGeneration: Int) {
         guard generation == requestGeneration else { return }
         pendingTask = nil
+        guard isPending, !isDeferringProcessing else { return }
         isPending = false
         isRunning = true
-        defer { isRunning = false }
+        defer {
+            isRunning = false
+            schedulePendingIfPossible()
+        }
 
         do {
             let report = try PersistenceCommandService.perform(in: context) {

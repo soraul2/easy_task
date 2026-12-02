@@ -87,8 +87,6 @@ struct MobileBoardView: View {
     @State private var dayEvents: [CalendarEvent] = []
     @State private var carryoverSession: CarryoverInboxSession?
 
-    @State private var quickTitle = ""
-    @State private var quickEntry = SavedTaskQuickEntryController()
     @State private var quickAddFocusRequestID: UUID?
     @State private var selectedStatus: TaskStatus = .todo
     @State private var presentedSheet: MobileBoardSheet?
@@ -267,7 +265,6 @@ struct MobileBoardView: View {
             })
             .task(id: isActive) {
                 guard isActive else { progressSession?.cancel(); return }
-                quickEntry.refresh(in: modelContext)
                 if progressSession == nil {
                     progressSession = TaskProgressEventQuerySession(context: modelContext)
                 }
@@ -276,15 +273,6 @@ struct MobileBoardView: View {
             .onChange(of: displayedTaskIDs) { _, taskIDs in
                 guard isActive else { return }
                 progressSession?.apply(taskIDs: taskIDs)
-            }
-            .onChange(of: quickTitle) { _, value in quickEntry.update(value, in: modelContext) }
-            .onReceive(NotificationCenter.default.publisher(for: PersistenceCommandService.dataChangedNotification)) { notification in
-                guard isActive, PersistenceCommandService.affects(.templates, in: notification) else { return }
-                quickEntry.refresh(in: modelContext)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: CloudKitSyncService.eventChangedNotification)) { notification in
-                guard isActive, let summary = CloudKitSyncService.summary(from: notification) else { return }
-                quickEntry.refresh(after: summary, in: modelContext)
             }
             .onChange(of: actionRequest) { _, request in
                 handleActionRequest(request)
@@ -395,11 +383,13 @@ struct MobileBoardView: View {
         )
         BoardEventStrip(events: dayEvents.filter { $0.modelContext != nil })
         BoardQuickAdd(
-            title: $quickTitle,
+            selectedDate: selectedDate,
             focusRequestID: quickAddFocusRequestID,
-            quickEntry: quickEntry,
             onAdd: addQuickTask,
-            onAddSaved: addSavedQuickTask,
+            onAddedSavedTask: { title in
+                selectedStatus = .todo
+                showBoardNotice("‘\(title)’ 추가했어요")
+            },
             onOpenSavedTasks: { presentedSheet = .savedTasks },
             onOpenTemplates: { presentedSheet = .templates }
         )
@@ -477,15 +467,7 @@ struct MobileBoardView: View {
         }
     }
 
-    private func addQuickTask() {
-        let interval = PlanBasePerformanceTrace.begin("TaskSubmit")
-        defer { PlanBasePerformanceTrace.end("TaskSubmit", interval) }
-        let title = quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        if SavedTaskShortcutRules.query(in: title) != nil {
-            addSavedQuickTask(nil)
-            return
-        }
+    private func addQuickTask(_ title: String) -> Bool {
         do {
             try PersistenceCommandService.perform(in: modelContext) {
                 let nextOrder = try BoundedQueryService.nextOrder(
@@ -501,18 +483,12 @@ struct MobileBoardView: View {
                 )
                 modelContext.insert(task)
             }
-            quickTitle = ""
             selectedStatus = .todo
+            return true
         } catch {
             persistenceFailureMessage = "작업을 추가하지 못했습니다. 다시 시도해 주세요."
+            return false
         }
-    }
-
-    private func addSavedQuickTask(_ id: UUID?) {
-        guard let task = quickEntry.add(input: quickTitle, selectedID: id, on: selectedDate, in: modelContext) else { return }
-        quickTitle = ""
-        selectedStatus = .todo
-        showBoardNotice("‘\(task.title)’ 추가했어요")
     }
 
     private func confirmTaskDeletion(_ pending: PendingMobileTaskDeletion) {

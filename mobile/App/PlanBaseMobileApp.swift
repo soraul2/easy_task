@@ -153,8 +153,9 @@ struct PlanBaseMobileApp: App {
             Group {
                 switch startup.state {
                 case .opening:
-                    ProgressView("PlanBase 준비 중…")
+                    PlanBaseLoadingView()
                         .accessibilityIdentifier("planbase-startup-loading")
+                        .planBaseAccessibilityTextSizeFixture()
                 case .ready(let modelContainer, let context):
                     Group {
 #if DEBUG

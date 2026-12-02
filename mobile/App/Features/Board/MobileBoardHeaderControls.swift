@@ -143,11 +143,16 @@ struct BoardEventStrip: View {
 }
 
 struct BoardQuickAdd: View {
-    @Binding var title: String
+    // Draft and suggestion changes stay within the input view so typing does
+    // not rebuild the parent board's task lists or their display snapshots.
+    @State private var title = ""
+    @State private var quickEntry = SavedTaskQuickEntryController()
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.planBaseContentIsActive) private var isActive
+    let selectedDate: Date
     let focusRequestID: UUID?
-    let quickEntry: SavedTaskQuickEntryController
-    var onAdd: () -> Void
-    var onAddSaved: (UUID) -> Void
+    var onAdd: (String) -> Bool
+    var onAddedSavedTask: (String) -> Void
     var onOpenSavedTasks: () -> Void
     var onOpenTemplates: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -179,10 +184,7 @@ struct BoardQuickAdd: View {
             }
             .padding(.horizontal, 16)
 
-            SavedTaskQuickEntrySuggestions(controller: quickEntry, onAdd: { id in
-                onAddSaved(id)
-                if title.isEmpty { isTitleFocused = false }
-            }) {
+            SavedTaskQuickEntrySuggestions(controller: quickEntry, onAdd: addSavedTask) {
                 isTitleFocused = false
                 onOpenSavedTasks()
             }
@@ -198,6 +200,19 @@ struct BoardQuickAdd: View {
             .padding(.horizontal, 16)
         }
         .padding(.top, 12)
+        .task(id: isActive) {
+            guard isActive else { return }
+            quickEntry.refresh(in: modelContext)
+        }
+        .onChange(of: title) { _, value in quickEntry.update(value, in: modelContext) }
+        .onReceive(NotificationCenter.default.publisher(for: PersistenceCommandService.dataChangedNotification)) { notification in
+            guard isActive, PersistenceCommandService.affects(.templates, in: notification) else { return }
+            quickEntry.refresh(in: modelContext)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CloudKitSyncService.eventChangedNotification)) { notification in
+            guard isActive, let summary = CloudKitSyncService.summary(from: notification) else { return }
+            quickEntry.refresh(after: summary, in: modelContext)
+        }
         .onChange(of: focusRequestID) { _, requestID in
             guard requestID != nil else { return }
             isTitleFocused = true
@@ -249,11 +264,23 @@ struct BoardQuickAdd: View {
     }
 
     private func submit() {
+        let interval = PlanBasePerformanceTrace.begin("TaskSubmit")
+        defer { PlanBasePerformanceTrace.end("TaskSubmit", interval) }
         guard canAdd else { return }
-        onAdd()
-        if title.isEmpty {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if SavedTaskShortcutRules.query(in: trimmedTitle) != nil {
+            addSavedTask(nil)
+        } else if onAdd(trimmedTitle) {
+            title = ""
             isTitleFocused = false
         }
+    }
+
+    private func addSavedTask(_ id: UUID?) {
+        guard let task = quickEntry.add(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
+        title = ""
+        onAddedSavedTask(task.title)
+        isTitleFocused = false
     }
 }
 

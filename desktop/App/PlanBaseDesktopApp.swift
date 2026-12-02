@@ -29,7 +29,7 @@ struct PlanBaseDesktopApp: App {
             Group {
                 switch startup.state {
                 case .opening:
-                    ProgressView("PlanBase 준비 중…")
+                    PlanBaseLoadingView()
                         .accessibilityIdentifier("planbase-startup-loading")
                 case .ready(let modelContainer, let context):
                     Group {
@@ -80,7 +80,7 @@ struct PlanBaseDesktopApp: App {
             Group {
                 switch startup.state {
                 case .opening:
-                    ProgressView("PlanBase 준비 중…")
+                    PlanBaseLoadingView()
                 case .ready(let modelContainer, let context):
                     FocusModeView()
                         .modelContainer(modelContainer)

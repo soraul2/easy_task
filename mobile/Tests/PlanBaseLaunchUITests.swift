@@ -3362,6 +3362,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
             app.descendants(matching: .any)["activity-overview"]
                 .waitForExistence(timeout: 10)
         )
+        let overview = app.buttons["archive-overview-disclosure"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 5))
+        if overview.value as? String == "접힘" { overview.tap() }
         XCTAssertTrue(
             app.staticTexts.matching(
                 NSPredicate(format: "label BEGINSWITH %@", "최근 1년 최고")
@@ -8233,5 +8236,100 @@ final class PlanBaseGoalLatencyUITests: XCTestCase {
         attachment.name = "goal-latency-\(name)"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+final class PlanBaseTypingSyncUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testQuickEntryDefersAndCoalescesImportsUntilEditingEnds() {
+        let app = launchBoardApp(auditingImports: true)
+        defer { app.terminate() }
+        let status = app.staticTexts["typing-sync-audit-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15))
+        let input = app.textFields["해당 날짜에 할 일 입력"]
+        let draft = "Typing sync 한글 초안"
+        input.tap()
+        input.typeText(draft)
+
+        // The harness reports actual receipt of all three local import events.
+        // Waiting for receipt proves the zero completion count is not merely
+        // an observation made before the scheduled imports reached the root.
+        waitForAuditStatus(status, editing: true, imports: 0, received: 3)
+        XCTAssertEqual(input.value as? String, draft)
+        XCTAssertFalse(app.buttons["\(draft) 작업 편집"].exists)
+
+        let finalTitle = draft + " 이어쓰기"
+        input.typeText(" 이어쓰기")
+        XCTAssertEqual(input.value as? String, finalTitle)
+        waitForAuditStatus(status, editing: true, imports: 0, received: 3)
+        input.typeText("\n")
+
+        waitForAuditStatus(status, editing: false, imports: 1, received: 3)
+        XCTAssertTrue(app.buttons["\(finalTitle) 작업 편집"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons.matching(identifier: "\(finalTitle) 작업 편집").count, 1)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue((input.value as? String ?? "").isEmpty || input.value as? String == input.placeholderValue)
+    }
+
+    @MainActor
+    func testQuickEntryKeepsDraftAcrossDateChangeAndSubmitsOnNewDay() {
+        let app = launchBoardApp(auditingImports: false)
+        defer { app.terminate() }
+        let date = app.staticTexts["board-date-title"]
+        XCTAssertTrue(date.waitForExistence(timeout: 10))
+        let originalDay = date.label
+        let input = app.textFields["해당 날짜에 할 일 입력"]
+        let draft = "Selected date 초안"
+        input.tap()
+        input.typeText(draft)
+        app.buttons["다음 날짜"].tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", originalDay), object: date)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 10), .completed)
+        let submissionDay = date.label
+        XCTAssertEqual(input.value as? String, draft)
+        app.buttons["작업 추가"].tap()
+        let created = app.buttons["\(draft) 작업 편집"]
+        XCTAssertTrue(created.waitForExistence(timeout: 15))
+        XCTAssertEqual(date.label, submissionDay)
+
+        app.buttons["이전 날짜"].tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", originalDay), object: date)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 10), .completed)
+        XCTAssertTrue(created.waitForNonExistence(timeout: 15))
+        app.buttons["다음 날짜"].tap()
+        XCTAssertTrue(created.waitForExistence(timeout: 15))
+        XCTAssertEqual(date.label, submissionDay)
+    }
+
+    @MainActor
+    private func launchBoardApp(auditingImports: Bool) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem",
+            "--ui-testing-memo-store=typing-sync-\(UUID().uuidString)",
+        ]
+        if auditingImports { app.launchArguments.append("--ui-testing-typing-sync-audit") }
+        // Match the existing board tests' relaunch protection on runtimes that
+        // can omit the arguments on the initial XCTest target launch.
+        app.launch()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.textFields["해당 날짜에 할 일 입력"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    @MainActor
+    private func waitForAuditStatus(_ status: XCUIElement, editing: Bool, imports: Int, received: Int) {
+        let predicate = NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@",
+            "editing=\(editing)", "imports=\(imports)", "received=\(received)"
+        )
+        let expected = XCTNSPredicateExpectation(predicate: predicate, object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 15), .completed,
+                       "Expected \(predicate.predicateFormat); actual audit status: \(status.label)")
     }
 }

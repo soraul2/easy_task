@@ -58,7 +58,15 @@ struct MobileAppRootView: View {
     @State private var showingFocusMode = false
     @State private var initialFocusTaskID: UUID?
     @State private var syncMonitor = CloudKitSyncMonitor()
+    @State private var textInputActivity = MobileTextInputActivity()
+    @State private var importReconciliationCoordinator: CloudKitImportReconciliationCoordinator?
     @State private var activityImportCoordinator: TaskActivityImportCoordinator?
+    @State private var needsDeferredWidgetSnapshot = false
+#if DEBUG
+    @State private var typingSyncAuditScheduled = false
+    @State private var typingSyncAuditReceived = 0
+    @State private var typingSyncAuditCompleted = 0
+#endif
     @State private var themePreferences = ThemePreferenceStore.shared
     @AppStorage(AppTheme.storageKey) private var selectedThemeID = AppThemePreset.defaultID
     @AppStorage(MobileCloudKitSyncUI.showsWarningBannerKey)
@@ -157,6 +165,17 @@ struct MobileAppRootView: View {
         .toolbarBackground(.visible, for: .tabBar)
         .preferredColorScheme(preferredThemeColorScheme)
         .environment(syncMonitor)
+        .environment(\.planBaseDefersDataRefresh, textInputActivity.isEditing)
+#if DEBUG
+        .overlay(alignment: .topTrailing) {
+            if usesTypingSyncAudit {
+                Text(verbatim: "editing=\(textInputActivity.isEditing) imports=\(typingSyncAuditCompleted) received=\(typingSyncAuditReceived)")
+                    .font(.system(size: 8))
+                    .accessibilityIdentifier("typing-sync-audit-status")
+                    .allowsHitTesting(false)
+            }
+        }
+#endif
         .task {
             start()
             if let summary = takePendingBootstrapImport() {
@@ -171,6 +190,16 @@ struct MobileAppRootView: View {
             await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext)
             handlePendingNotificationRoute()
             await handlePendingFocusNotificationRoutes()
+        }
+        .onChange(of: textInputActivity.isEditing) { _, _ in
+            updateImportDeferral()
+#if DEBUG
+            scheduleTypingSyncAuditIfNeeded()
+#endif
+            if !textInputActivity.isEditing, needsDeferredWidgetSnapshot {
+                needsDeferredWidgetSnapshot = false
+                refreshWidgetSnapshot(forceWrite: true)
+            }
         }
         .onChange(of: selectedTab) {
             persistArchiveIfNeeded()
@@ -338,6 +367,7 @@ struct MobileAppRootView: View {
     }
 
     private func start() {
+        textInputActivity.start()
         prepareActivityImportCoordinatorIfNeeded()
         defer {
             // Widget publication is best-effort and must not remain disabled when
@@ -417,11 +447,16 @@ struct MobileAppRootView: View {
     ) {
         Swift.Task { @MainActor in
             do {
+                if let delay { try await Swift.Task.sleep(for: delay) }
+                guard !textInputActivity.isEditing else {
+                    needsDeferredWidgetSnapshot = true
+                    return
+                }
                 _ = try await CalendarWidgetSnapshotPublicationService.refresh(
                     context: modelContext,
                     themeID: { selectedThemeID },
                     forceWrite: forceWrite,
-                    delay: delay
+                    delay: nil
                 )
             } catch {
                 print(
@@ -762,33 +797,68 @@ struct MobileAppRootView: View {
 
     private func handleCloudKitSummary(_ summary: CloudKitSyncEventSummary) {
         syncMonitor.record(summary)
+        prepareActivityImportCoordinatorIfNeeded()
+        updateImportDeferral()
         activityImportCoordinator?.schedule(after: summary)
-
-        let shouldRefreshWidget = CloudKitSyncService.shouldReconcile(after: summary)
-        do {
-            try CloudKitSyncService.reconcileIfNeeded(
-                after: summary,
-                context: modelContext
-            )
-        } catch {
-            syncMonitor.recordReconciliationFailure(error)
-        }
-        if shouldRefreshWidget {
-            // Imports can finish after startup published an empty local cache.
-            // Republish even if reconciliation failed so imported events appear.
-            refreshWidgetSnapshot(forceWrite: true, delay: .milliseconds(250))
-        }
+        importReconciliationCoordinator?.schedule(after: summary)
     }
 
     private func prepareActivityImportCoordinatorIfNeeded() {
-        guard activityImportCoordinator == nil else { return }
-        activityImportCoordinator = TaskActivityImportCoordinator(
-            context: modelContext,
-            onFailure: { error in
-                syncMonitor.recordReconciliationFailure(error)
-            }
-        )
+        if activityImportCoordinator == nil {
+            activityImportCoordinator = TaskActivityImportCoordinator(
+                context: modelContext,
+                onFailure: { error in syncMonitor.recordReconciliationFailure(error) }
+            )
+        }
+        if importReconciliationCoordinator == nil {
+            importReconciliationCoordinator = CloudKitImportReconciliationCoordinator(
+                context: modelContext,
+                onCompletion: { _ in
+#if DEBUG
+                    if usesTypingSyncAudit { typingSyncAuditCompleted += 1 }
+#endif
+                    // Publish imported data even when its local cleanup reports a failure.
+                    refreshWidgetSnapshot(forceWrite: true)
+                },
+                onFailure: { error in syncMonitor.recordReconciliationFailure(error) }
+            )
+        }
+        let imports = importReconciliationCoordinator
+        let activities = activityImportCoordinator
+        textInputActivity.onEditingChange = { [weak imports, weak activities] isEditing in
+            imports?.setDefersProcessing(isEditing)
+            activities?.setDefersProcessing(isEditing)
+        }
+        updateImportDeferral()
     }
+
+    private func updateImportDeferral() {
+        importReconciliationCoordinator?.setDefersProcessing(textInputActivity.isEditing)
+        activityImportCoordinator?.setDefersProcessing(textInputActivity.isEditing)
+    }
+
+#if DEBUG
+    private var usesTypingSyncAudit: Bool {
+        PlanBaseLaunchEnvironment.isUITesting &&
+            ProcessInfo.processInfo.arguments.contains("--ui-testing-typing-sync-audit")
+    }
+
+    private func scheduleTypingSyncAuditIfNeeded() {
+        guard usesTypingSyncAudit, textInputActivity.isEditing, !typingSyncAuditScheduled else { return }
+        typingSyncAuditScheduled = true
+        Swift.Task { @MainActor in
+            // Exercise the production post-import path using only the UI fixture's
+            // local store. No CloudKit requests or user records are involved.
+            for _ in 0..<3 {
+                do { try await Swift.Task.sleep(for: .milliseconds(300)) } catch { return }
+                handleCloudKitSummary(CloudKitSyncEventSummary(
+                    kind: .import, isCompleted: true, succeeded: true
+                ))
+                typingSyncAuditReceived += 1
+            }
+        }
+    }
+#endif
 
     private func persistArchiveIfNeeded() {
         let performanceInterval = PlanBasePerformanceTrace.begin("TabArchive")

@@ -7,10 +7,22 @@ private struct PlanBaseContentIsActiveKey: EnvironmentKey {
 }
 
 @available(watchOS 11, *)
+private struct PlanBaseDefersDataRefreshKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+@available(watchOS 11, *)
 public extension EnvironmentValues {
     var planBaseContentIsActive: Bool {
         get { self[PlanBaseContentIsActiveKey.self] }
         set { self[PlanBaseContentIsActiveKey.self] = newValue }
+    }
+
+    /// Keeps incoming revisions pending while an input session owns the UI.
+    /// This does not suspend persistence or CloudKit transport.
+    var planBaseDefersDataRefresh: Bool {
+        get { self[PlanBaseDefersDataRefreshKey.self] }
+        set { self[PlanBaseDefersDataRefreshKey.self] = newValue }
     }
 }
 
@@ -31,6 +43,7 @@ private struct VisibleDataRefresh: ViewModifier {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.planBaseContentIsActive) private var isActive
+    @Environment(\.planBaseDefersDataRefresh) private var defersRefresh
     @State private var revision: PersistenceViewRevision?
     @State private var lastRequest: Request?
     @State private var refreshError: String?
@@ -48,7 +61,10 @@ private struct VisibleDataRefresh: ViewModifier {
     func body(content: Content) -> some View {
         // Do not observe revisions from hidden content. Its observer still records
         // changes, and the latest token is read when it becomes visible again.
-        let request: Request? = isActive && scenePhase == .active && revision != nil
+        // Initial content and explicit navigation (for example a new board day)
+        // still load. Only refreshes of the current content wait for editing.
+        let canRefresh = !defersRefresh || lastRequest?.key != key
+        let request: Request? = isActive && canRefresh && scenePhase == .active && revision != nil
             ? Request(key: key, revision: revision!.value, foreground: foregroundRevision) : nil
         content
             .onAppear {

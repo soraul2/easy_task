@@ -117,6 +117,8 @@
 		6A6EE782E85EC074D69F1CD4 /* mobile/App/Infrastructure/WatchCompanionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCA54AC66FF20A91053E109 /* mobile/App/Infrastructure/WatchCompanionBridge.swift */; };
 		FE510ADB577E972233C0796A /* watch/App/WatchCompanionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40731D889EE26A2116F88D9 /* watch/App/WatchCompanionController.swift */; };
 		189E1BE5BD4D85C21355431F /* watch/App/WatchCompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E275C96A852EA75025013DB2 /* watch/App/WatchCompanionView.swift */; };
+		6730E628867745FFA7505B02 /* mobile/App/Infrastructure/MobileTextInputActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1BDA067BE948FF9F20A9B9 /* mobile/App/Infrastructure/MobileTextInputActivity.swift */; };
+		56E18C6C9AA84524ABCDB024 /* mobile/Tests/MobileTextInputActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46C6FD755B1148699573D545 /* mobile/Tests/MobileTextInputActivityTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -325,6 +327,8 @@
 		CDCA54AC66FF20A91053E109 /* mobile/App/Infrastructure/WatchCompanionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Infrastructure/WatchCompanionBridge.swift; sourceTree = SOURCE_ROOT; };
 		B40731D889EE26A2116F88D9 /* watch/App/WatchCompanionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = watch/App/WatchCompanionController.swift; sourceTree = SOURCE_ROOT; };
 		E275C96A852EA75025013DB2 /* watch/App/WatchCompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = watch/App/WatchCompanionView.swift; sourceTree = SOURCE_ROOT; };
+		BC1BDA067BE948FF9F20A9B9 /* mobile/App/Infrastructure/MobileTextInputActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Infrastructure/MobileTextInputActivity.swift; sourceTree = SOURCE_ROOT; };
+		46C6FD755B1148699573D545 /* mobile/Tests/MobileTextInputActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/Tests/MobileTextInputActivityTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -514,6 +518,7 @@
 		AE1000000000000000000009 /* Infrastructure */ = {
 			isa = PBXGroup;
 			children = (
+				BC1BDA067BE948FF9F20A9B9 /* mobile/App/Infrastructure/MobileTextInputActivity.swift */,
 				AT2000000000000000000001 /* mobile/App/Infrastructure/MobilePersistenceRecoveryView.swift */,
 				A20000000000000000000012 /* mobile/App/Infrastructure/MobileUIComponents.swift */,
 				AD2000000000000000000001 /* mobile/App/Infrastructure/MobileImageSupport.swift */,
@@ -561,6 +566,7 @@
 		AE100000000000000000000C /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				46C6FD755B1148699573D545 /* mobile/Tests/MobileTextInputActivityTests.swift */,
 				F20000000000000000000001 /* mobile/Tests/PlanBaseLaunchUITests.swift */,
 				AA2000000000000000000001 /* mobile/Tests/TaskNotificationSchedulerTests.swift */,
 				AC2000000000000000000001 /* mobile/Tests/PlanBaseWidgetSnapshotIntegrationTests.swift */,
@@ -1075,6 +1081,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6730E628867745FFA7505B02 /* mobile/App/Infrastructure/MobileTextInputActivity.swift in Sources */,
 				A30000000000000000000010 /* mobile/App/PlanBaseMobileApp.swift in Sources */,
 				AR3000000000000000000001 /* mobile/App/MobileAppRootView.swift in Sources */,
 				6A6EE782E85EC074D69F1CD4 /* mobile/App/Infrastructure/WatchCompanionBridge.swift in Sources */,
@@ -1117,6 +1124,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				56E18C6C9AA84524ABCDB024 /* mobile/Tests/MobileTextInputActivityTests.swift in Sources */,
 				AA3000000000000000000001 /* mobile/Tests/TaskNotificationSchedulerTests.swift in Sources */,
 				AC3000000000000000000001 /* mobile/Tests/PlanBaseWidgetSnapshotIntegrationTests.swift in Sources */,
 				AJ3000000000000000000001 /* mobile/Tests/MobileBackupServiceTests.swift in Sources */,
@@ -1234,7 +1242,7 @@
 				CODE_SIGN_ENTITLEMENTS = mobile/Configuration/PlanBaseWidget.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "desktop/Configuration/PlanBaseWidget-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "mobile/Configuration/PlanBaseWidget-Info.plist";
@@ -1268,7 +1276,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "desktop/Configuration/PlanBaseWidget-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "mobile/Configuration/PlanBaseWidget-Info.plist";
@@ -1422,7 +1430,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "mobile/Configuration/PlanBase-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1451,7 +1459,7 @@
 				CODE_SIGN_ENTITLEMENTS = "mobile/Configuration/PlanBase-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
@@ -1477,7 +1485,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1503,7 +1511,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1529,7 +1537,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "desktop/Configuration/PlanBase-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1554,7 +1562,7 @@
 				CODE_SIGN_ENTITLEMENTS = "desktop/Configuration/PlanBase-macOS-AppStore.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1575,7 +1583,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1600,7 +1608,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1627,7 +1635,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "watch/Configuration/PlanBase-watchOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "watch/Configuration/PlanBase-watchOS-Info.plist";
@@ -1657,7 +1665,7 @@
 				CODE_SIGN_ENTITLEMENTS = "watch/Configuration/PlanBase-watchOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1685,7 +1693,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = watch/Configuration/PlanBaseWatchWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "watch/Configuration/PlanBaseWatchWidget-Info.plist";
@@ -1715,7 +1723,7 @@
 				CODE_SIGN_ENTITLEMENTS = watch/Configuration/PlanBaseWatchWidget.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 98;
+				CURRENT_PROJECT_VERSION = 99;
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
