@@ -385,13 +385,15 @@ private extension MobileMemoView {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--ui-testing"),
            (arguments.contains("--ui-testing-memo-save-failure-once") ||
-            arguments.contains("--ui-testing-memo-save-failure-twice")) {
+            arguments.contains("--ui-testing-memo-save-failure-twice") ||
+            arguments.contains("--ui-testing-memo-save-failure-always")) {
             return MemoEditorSession(
                 memo: memo,
                 context: modelContext,
                 initialMode: initialMode,
                 saveComposite: { memo, content, mode, _, checklist, context in
-                    if MobileMemoEditorUITestFixture.consumeSaveFailure(
+                    if arguments.contains("--ui-testing-memo-save-failure-always") ||
+                        MobileMemoEditorUITestFixture.consumeSaveFailure(
                         limit: arguments.contains("--ui-testing-memo-save-failure-twice") ? 2 : 1
                     ) {
                         throw NSError(domain: "PlanBase.UIFixture", code: 2)
@@ -459,6 +461,9 @@ private struct MobileMemoEditorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingDeleteConfirmation = false
+    @State private var showingDraftRecoveryConfirmation = false
+    @State private var showingDraftDiscardConfirmation = false
+    @State private var draftNotice: String?
     @State private var deletionFailure: String?
     @FocusState private var editorFocused: Bool
 
@@ -491,6 +496,17 @@ private struct MobileMemoEditorView: View {
 
             mobileEditorContent(editorSession)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            if editorSession.needsDraftRecovery {
+                if dynamicTypeSize.isAccessibilitySize {
+                    ScrollView {
+                        draftRecoveryActions
+                    }
+                    .frame(maxHeight: 180)
+                } else {
+                    draftRecoveryActions
+                }
+            }
 
             HStack(spacing: 7) {
                 saveStateIcon(editorSession.saveState)
@@ -594,6 +610,24 @@ private struct MobileMemoEditorView: View {
         } message: {
             Text("삭제한 메모는 복구할 수 없습니다.")
         }
+        .alert("새 메모로 복구할까요?", isPresented: $showingDraftRecoveryConfirmation) {
+            Button("새 메모로 복구", action: recoverDraft)
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(editorSession.hasCompleteContentSnapshot
+                ? "현재 기기에 남아 있는 글, 체크 항목과 이전 필기를 새 메모로 저장합니다. 원본 메모는 변경하지 않습니다."
+                : "현재 기기에 남아 있는 내용만 새 메모로 저장합니다. 아직 불러오지 못한 체크 항목이나 이전 필기는 포함되지 않을 수 있어요. 원본 메모는 변경하지 않습니다.")
+        }
+        .alert("초안을 버리고 나갈까요?", isPresented: $showingDraftDiscardConfirmation) {
+            Button("초안 버리고 나가기", role: .destructive) {
+                editorFocused = false
+                editorSession.discardDraft()
+                onDeleted()
+            }
+            Button("계속 보관", role: .cancel) {}
+        } message: {
+            Text("화면에 남아 있는 저장되지 않은 변경사항이 사라집니다. 저장된 메모는 삭제하지 않습니다.")
+        }
         .onAppear {
             // NavigationSplitView can reattach the editor when its columns
             // collapse. Restore input using the route's retained selection.
@@ -615,6 +649,61 @@ private struct MobileMemoEditorView: View {
         .onDisappear {
             editorSession.flush()
         }
+    }
+
+    private var draftRecoveryActions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 8) {
+            if !dynamicTypeSize.isAccessibilitySize || draftNotice != nil {
+                Text(draftNotice ?? "현재 기기에 남은 초안을 복구하거나 텍스트로 복사할 수 있어요.")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            layout {
+                Button { showingDraftRecoveryConfirmation = true } label: {
+                    Text("새 메모로 복구")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                    .buttonStyle(PlanBaseButtonStyle(.secondary))
+                    .disabled(!editorSession.hasRecoverableContent)
+                    .accessibilityIdentifier("memo-draft-recover")
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                Menu("다른 방법") {
+                    Button("텍스트 복사") {
+                        UIPasteboard.general.string = editorSession.draftCopyText
+                        draftNotice = "글과 체크 항목을 복사했어요. 이전 필기는 새 메모로 복구할 때 보존됩니다."
+                    }
+                    .disabled(editorSession.draftCopyText.isEmpty)
+                    .accessibilityIdentifier("memo-draft-copy-text")
+                    Button("초안 버리고 나가기", role: .destructive) {
+                        showingDraftDiscardConfirmation = true
+                    }
+                    .accessibilityIdentifier("memo-draft-discard")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+                .accessibilityIdentifier("memo-draft-options")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(AppTheme.input)
+    }
+
+    private func recoverDraft() {
+        guard editorSession.recoverDraftAsNewMemo() else {
+            deletionFailure = "새 메모로 복구하지 못했어요. 초안은 그대로 남아 있습니다. 다시 시도해 주세요."
+            return
+        }
+        route.textSelection = nil
+        route.checklistItemID = nil
+        route.checklistSelections = [:]
+        draftNotice = nil
+        deletionFailure = nil
+        editorFocused = editorSession.preferredMode == .text
     }
 
     @ViewBuilder
@@ -699,7 +788,8 @@ private struct MobileMemoEditorView: View {
 
     private func saveStateText(_ state: MemoSaveState) -> String {
         if case .failed = state {
-            return "저장 실패 · 내용은 화면에 남아 있어요."
+            return dynamicTypeSize.isAccessibilitySize
+                ? "저장 실패" : "저장 실패 · 내용은 화면에 남아 있어요."
         }
         if editorSession.isReadOnly { return "이전 필기 · 읽기 전용" }
         if case .idle = state { return "내용을 입력하면 자동으로 저장돼요." }

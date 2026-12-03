@@ -44,6 +44,7 @@ struct MobileReviewComposerSheet: View {
     @State private var didSimulateLoadFailure = false
 #endif
     @State private var initialSnapshot: MobileReviewComposerSnapshot?
+    @State private var editingBaseline: DiaryReviewEditingBaseline?
     @State private var showsDiscardConfirmation = false
     @FocusState private var focusedField: MobileReviewComposerField?
 
@@ -351,6 +352,10 @@ struct MobileReviewComposerSheet: View {
                 attachments: orderedAttachments
             )
         } ?? []
+        editingBaseline = DiaryReviewEditingBaseline(
+            review: review, dayKey: dayKey, blocks: diaryBlocks,
+            attachments: orderedAttachments
+        )
         selectedImageIndex = 0
         message = nil
         messageIsError = false
@@ -362,24 +367,19 @@ struct MobileReviewComposerSheet: View {
     }
 
     private func save() {
-        guard canSave else { return }
+        guard canSave, let editingBaseline else { return }
         isSaving = true
         message = nil
 
         do {
-            let savedReview: DailyReview?
-            if legacyImageFileNames.isEmpty {
-                savedReview = try DiaryAttachmentService.saveReview(
-                    review: selectedReview,
-                    dayKey: dayKey,
-                    title: title,
-                    content: content,
-                    attachments: attachmentDrafts.map(\.draft),
-                    in: modelContext
-                )
-            } else {
-                savedReview = try saveLegacyReview()
-            }
+            let savedReview = try DiaryAttachmentService.saveEditedReview(
+                baseline: editingBaseline,
+                title: title,
+                content: content,
+                attachments: attachmentDrafts.map(\.draft),
+                legacyImageFileNames: legacyImageFileNames,
+                in: modelContext
+            )
             guard savedReview != nil else {
                 isSaving = false
                 message = "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
@@ -397,7 +397,9 @@ struct MobileReviewComposerSheet: View {
             dismiss()
         } catch {
             isSaving = false
-            message = "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
+            message = (error as? DiaryAttachmentServiceError) == .editingConflict
+                ? DiaryAttachmentServiceError.editingConflict.localizedDescription
+                : "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
             messageIsError = true
         }
     }
@@ -405,19 +407,6 @@ struct MobileReviewComposerSheet: View {
     private func addWritingPrompt(_ prompt: DailyReviewWritingPrompt) {
         content = DailyReviewWritingRules.appending(prompt, to: content)
         focusedField = .content
-    }
-
-    private func saveLegacyReview() throws -> DailyReview? {
-        try PersistenceCommandService.perform(in: modelContext) {
-            DailyReviewService.save(
-                review: selectedReview,
-                dayKey: dayKey,
-                title: title,
-                content: content,
-                imageFileNames: legacyImageFileNames,
-                in: modelContext
-            )
-        }
     }
 
     private func importImages() {

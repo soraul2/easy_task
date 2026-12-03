@@ -6507,6 +6507,94 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testMemoSaveFailureCanRecoverAsNewMemoAndReopen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board",
+                               "--ui-testing-memo-save-failure-always", "--ui-testing-theme=appleSystem"]
+        app.launch()
+        // Xcode can start the installed host without forwarding launch flags.
+        app.terminate()
+        app.launch()
+        let memoTab = app.tabBars.buttons["메모"]
+        XCTAssertTrue(memoTab.waitForExistence(timeout: 15))
+        memoTab.tap()
+        createMemo(in: app)
+        let editor = app.textViews["메모 내용"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let content = "새 메모로 복구할 초안\n작성한 내용 보존"
+        editor.tap()
+        editor.typeText(content)
+        let recover = app.buttons["memo-draft-recover"]
+        let canRecover = recover.waitForExistence(timeout: 10)
+        addReferenceScreenshot(named: "memo-permanent-save-failure-recovery-actions")
+        XCTAssertTrue(canRecover)
+        let dismissKeyboard = app.buttons["memo-text-keyboard-dismiss"]
+        if dismissKeyboard.exists { dismissKeyboard.tap() }
+        recover.tap()
+        let confirmation = app.alerts["새 메모로 복구할까요?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["취소"].tap()
+        XCTAssertEqual(editor.value as? String, content)
+        recover.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["새 메모로 복구"].tap()
+        XCTAssertTrue(recover.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, content)
+        addReferenceScreenshot(named: "memo-draft-recovered-as-new")
+        app.buttons["memo-editor-back"].tap()
+        let row = app.buttons["새 메모로 복구할 초안"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, content)
+    }
+
+    @MainActor
+    func testMemoFailedDraftDiscardRequiresConfirmationWithLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board",
+                               "--ui-testing-memo-save-failure-always", "--ui-testing-theme=appleSystem",
+                               "--ui-testing-accessibility-text-size"]
+        app.launch()
+        app.terminate()
+        app.launch()
+        let memoTab = app.tabBars.buttons["메모"]
+        XCTAssertTrue(memoTab.waitForExistence(timeout: 15))
+        memoTab.tap()
+        createMemo(in: app)
+        let editor = app.textViews["메모 내용"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let content = "폐기 확인 전에는 남을 초안"
+        editor.tap()
+        editor.typeText(content)
+        let options = app.buttons["memo-draft-options"]
+        let canChooseRecovery = options.waitForExistence(timeout: 10)
+        addReferenceScreenshot(named: "memo-permanent-save-failure-large-text")
+        XCTAssertTrue(canChooseRecovery)
+        XCTAssertGreaterThan(editor.frame.height, 100, "복구 안내가 큰 글자 입력 공간을 가리면 안 됩니다")
+        let dismissKeyboard = app.buttons["memo-text-keyboard-dismiss"]
+        if dismissKeyboard.exists { dismissKeyboard.tap() }
+        options.tap()
+        app.buttons["memo-draft-discard"].tap()
+        let confirmation = app.alerts["초안을 버리고 나갈까요?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["계속 보관"].tap()
+        XCTAssertEqual(editor.value as? String, content)
+        options.tap()
+        app.buttons["memo-draft-discard"].tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["초안 버리고 나가기"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons[content].exists)
+        createMemo(in: app)
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertFalse((editor.value as? String ?? "").contains(content))
+        app.buttons["memo-editor-back"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        addReferenceScreenshot(named: "memo-draft-discard-large-text")
+    }
+
+    @MainActor
     func testMemoSaveFailureKeepsDraftAndRetries() {
         let app = XCUIApplication()
         app.launchArguments = [

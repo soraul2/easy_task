@@ -330,7 +330,10 @@ public struct TemplateLibraryView: View {
     private func estimatedSummary(_ drafts: [TemplateTaskDraft]) -> String {
         let estimates = drafts.compactMap(\.estimatedMinutes)
         guard !estimates.isEmpty else { return "" }
-        return " · \(estimates.count == drafts.count ? "예상" : "입력된 시간") \(EstimatedTimeFormatter.short(estimates.reduce(0, +)))"
+        guard let total = TaskEstimateRules.totalMinutes(estimates) else {
+            return " · 예상 시간 합계가 매우 커요"
+        }
+        return " · \(estimates.count == drafts.count ? "예상" : "입력된 시간") \(EstimatedTimeFormatter.short(total))"
     }
 
     private func createEmpty() {

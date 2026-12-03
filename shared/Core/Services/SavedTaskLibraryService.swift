@@ -317,7 +317,7 @@ public enum SavedTaskLibraryService {
         var result = draft
         result.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !result.title.isEmpty else { throw Failure.emptyTitle }
-        if let minutes = draft.estimatedMinutes, minutes < 0 { throw Failure.invalidEstimate }
+        guard TaskEstimateRules.isValid(draft.estimatedMinutes) else { throw Failure.invalidEstimate }
         result.note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         result.priority = draft.priority.flatMap { TaskPriority(rawValue: $0)?.rawValue }
         result.checklistTitles = draft.checklistTitles.map {

@@ -209,7 +209,7 @@ iOS·macOS와 watchOS 11 이상 앱의 기본 시작 흐름은 동일하다. Wat
 
 | 기능 | 공통 코어 | macOS UI/어댑터 | iOS UI/어댑터 | watchOS UI/어댑터 |
 |---|---|---|---|---|
-| 보드·작업 | `TaskRules`, `BoardQueryRules`, `BoundedQueryService`, `PersistenceCommandService` | `BoardView`, `DesktopKanbanComponents`, `DesktopBoardSheets`, `DesktopTaskDetailSheet` | `MobileBoardView`, `MobileBoardComponents`, `MobileTaskDetailSheet`, `MobileCarryoverSheet` | `WatchTodayView` 빠른 추가·상태 변경 |
+| 보드·작업 | `TaskRules`, `TaskEditingService`, `TaskEstimateRules`, `BoardQueryRules`, `BoundedQueryService`, `PersistenceCommandService` | `BoardView`, `DesktopKanbanComponents`, `DesktopBoardSheets`, `DesktopTaskDetailSheet` | `MobileBoardView`, `MobileBoardComponents`, `MobileTaskDetailSheet`, `MobileCarryoverSheet` | `WatchTodayView` 빠른 추가·상태 변경 |
 | 체크리스트 | `TaskChecklistService` | `DesktopTaskDetailSheet`, 진행 카드 UI | `MobileTaskDetailSheet`, `MobileBoardComponents` | 현재 표시 없음 |
 | 템플릿 | `TemplateService`, `TemplateListRules`, 공용 `Template*` components | `DesktopTemplatePlacementSheet`, 보드 sheet | `MobileTemplateLibrarySheet`, `MobileTemplatePlacementSheet`, `MobileTemplateComponents` | 현재 표시 없음 |
 | 저장한 작업·빠른 입력어 | `SavedTaskLibraryService`, `SavedTaskShortcutRules`, `SavedTaskQuickEntryController`, 공용 `SavedTask*` components | `BoardView` | `MobileBoardView`, `BoardQuickAdd` | 현재 입력어 UI 없음 |

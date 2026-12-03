@@ -12,6 +12,9 @@ struct MemoView: View {
     @State private var searchText = ""
     @State private var memoPendingDeletion: Memo?
     @State private var actionFailure: String?
+    @State private var showingDraftRecoveryConfirmation = false
+    @State private var showingDraftDiscardConfirmation = false
+    @State private var draftNotice: String?
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -81,6 +84,25 @@ struct MemoView: View {
             Button("취소", role: .cancel) {}
         } message: { _ in
             Text("삭제한 메모는 복구할 수 없습니다.")
+        }
+        .alert("새 메모로 복구할까요?", isPresented: $showingDraftRecoveryConfirmation) {
+            Button("새 메모로 복구", action: recoverDraft)
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(editorSession?.hasCompleteContentSnapshot == true
+                ? "현재 기기에 남아 있는 글, 체크 항목과 이전 필기를 새 메모로 저장합니다. 원본 메모는 변경하지 않습니다."
+                : "현재 기기에 남아 있는 내용만 새 메모로 저장합니다. 아직 불러오지 못한 체크 항목이나 이전 필기는 포함되지 않을 수 있어요. 원본 메모는 변경하지 않습니다.")
+        }
+        .alert("초안을 버리고 나갈까요?", isPresented: $showingDraftDiscardConfirmation) {
+            Button("초안 버리고 나가기", role: .destructive) {
+                editorFocused = false
+                editorSession?.discardDraft()
+                editorSession = nil
+                draftNotice = nil
+            }
+            Button("계속 보관", role: .cancel) {}
+        } message: {
+            Text("화면에 남아 있는 저장되지 않은 변경사항이 사라집니다. 저장된 메모는 삭제하지 않습니다.")
         }
     }
 }
@@ -425,6 +447,10 @@ private extension MemoView {
 
                 desktopEditorContent(editorSession)
 
+                if editorSession.needsDraftRecovery {
+                    draftRecoveryActions(editorSession)
+                }
+
                 HStack(spacing: 7) {
                     saveStateIcon(editorSession.saveState)
                     Text(saveStateText(editorSession.saveState))
@@ -469,6 +495,48 @@ private extension MemoView {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppTheme.panel)
         }
+    }
+
+    func draftRecoveryActions(_ session: MemoEditorSession) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(draftNotice ?? "현재 기기에 남은 초안을 복구하거나 텍스트로 복사할 수 있어요.")
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button("새 메모로 복구") { showingDraftRecoveryConfirmation = true }
+                    .disabled(!session.hasRecoverableContent)
+                    .accessibilityIdentifier("memo-draft-recover")
+                Button("텍스트 복사") {
+                    NSPasteboard.general.clearContents()
+                    if NSPasteboard.general.setString(session.draftCopyText, forType: .string) {
+                        draftNotice = "글과 체크 항목을 복사했어요. 이전 필기는 새 메모로 복구할 때 보존됩니다."
+                    } else {
+                        actionFailure = "텍스트를 복사하지 못했어요. 초안은 그대로 남아 있습니다."
+                    }
+                }
+                .disabled(session.draftCopyText.isEmpty)
+                .accessibilityIdentifier("memo-draft-copy-text")
+                Spacer(minLength: 0)
+                Button("초안 버리고 나가기", role: .destructive) {
+                    showingDraftDiscardConfirmation = true
+                }
+                .accessibilityIdentifier("memo-draft-discard")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(AppTheme.input)
+    }
+
+    func recoverDraft() {
+        guard let editorSession else { return }
+        guard editorSession.recoverDraftAsNewMemo() else {
+            actionFailure = "새 메모로 복구하지 못했어요. 초안은 그대로 남아 있습니다. 다시 시도해 주세요."
+            return
+        }
+        draftNotice = nil
+        editorFocused = editorSession.preferredMode == .text
     }
 
     @ViewBuilder
@@ -572,6 +640,7 @@ private extension MemoView {
 
     func createMemo(mode: MemoEditorMode) {
         if let editorSession, editorSession.hasUnsavedChanges, !editorSession.flush() { return }
+        draftNotice = nil
         editorSession = makeEditorSession(memo: nil, initialMode: mode)
         Swift.Task { @MainActor in
             editorFocused = mode == .text
@@ -581,6 +650,7 @@ private extension MemoView {
     func openMemo(_ memo: Memo) {
         guard editorSession?.memo?.instanceID != memo.instanceID else { return }
         if let editorSession, editorSession.hasUnsavedChanges, !editorSession.flush() { return }
+        draftNotice = nil
         editorSession = makeEditorSession(memo: memo)
         editorFocused = editorSession?.preferredMode == .text
     }

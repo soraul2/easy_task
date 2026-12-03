@@ -46,6 +46,80 @@ public struct DiaryAttachmentDraft: Equatable, Sendable {
     }
 }
 
+/// A value snapshot of what a composer actually loaded. It must not be rebuilt
+/// from live models while the user is editing, including after a failed save.
+@available(watchOS 11, *)
+public struct DiaryReviewEditingBaseline: Equatable, Sendable {
+    public let dayKey: String
+    fileprivate let reviewID: UUID?
+    fileprivate let reviewInstanceID: UUID?
+    fileprivate let title: String
+    fileprivate let content: String
+    fileprivate let imageFileNames: [String]
+    fileprivate let blocks: [Block]
+    fileprivate let attachments: [Attachment]
+    fileprivate let unresolvedLegacyImageFileNames: [String]
+
+    @MainActor
+    public init(
+        review: DailyReview?,
+        dayKey: String,
+        blocks: [DiaryBlock] = [],
+        attachments: [DiaryAttachment] = []
+    ) {
+        self.dayKey = dayKey
+        reviewID = review?.id
+        reviewInstanceID = review?.instanceID
+        title = review?.title ?? ""
+        content = review?.content ?? ""
+        imageFileNames = review?.imageFileNames ?? []
+        self.blocks = review.map { Self.blockValues(for: $0.id, in: blocks) } ?? []
+        self.attachments = review.map { review in
+            DiaryAttachmentService.activeAttachments(for: review.id, in: attachments)
+                .map { Attachment($0) }
+        } ?? []
+        unresolvedLegacyImageFileNames = review.map {
+            DiaryAttachmentService.unresolvedLegacyImageFileNames(
+                for: $0, blocks: blocks, attachments: attachments
+            )
+        } ?? []
+    }
+
+    fileprivate struct Block: Equatable, Sendable {
+        let type: String
+        let text: String
+        let imageFileName: String?
+        let order: Double
+    }
+
+    fileprivate struct Attachment: Equatable, Sendable {
+        let draft: DiaryAttachmentDraft
+        let order: Double
+        let mimeType: String
+        let byteCount: Int
+        let sha256: String
+
+        @MainActor
+        init(_ attachment: DiaryAttachment) {
+            draft = DiaryAttachmentDraft(attachment: attachment)
+            order = attachment.order
+            mimeType = attachment.mimeType
+            byteCount = attachment.byteCount
+            sha256 = attachment.sha256
+        }
+    }
+
+    @MainActor
+    fileprivate static func blockValues(for reviewID: UUID, in blocks: [DiaryBlock]) -> [Block] {
+        blocks.filter { $0.reviewId == reviewID && $0.supersededAt == nil }
+            .sorted {
+                if $0.order != $1.order { return $0.order < $1.order }
+                return $0.instanceID.uuidString < $1.instanceID.uuidString
+            }
+            .map { Block(type: $0.type, text: $0.text, imageFileName: $0.imageFileName, order: $0.order) }
+    }
+}
+
 @available(watchOS 11, *)
 public struct DiaryAttachmentMetadata: Equatable, Sendable {
     public var mediaType: DiaryAttachmentMediaType
@@ -68,6 +142,7 @@ public enum DiaryAttachmentServiceError: LocalizedError, Equatable {
     case invalidReviewID(UUID)
     case invalidAttachmentIdentity(UUID)
     case duplicateAttachmentIdentity(UUID)
+    case editingConflict
     case saveFailed(String)
 
     public var errorDescription: String? {
@@ -86,6 +161,8 @@ public enum DiaryAttachmentServiceError: LocalizedError, Equatable {
             return "기존 첨부의 식별자가 올바르지 않습니다. id=\(id)"
         case .duplicateAttachmentIdentity(let id):
             return "같은 첨부가 초안에 두 번 포함됐습니다. id=\(id)"
+        case .editingConflict:
+            return "다른 곳에서 회고가 변경되어 저장을 멈췄어요. 입력한 내용과 사진은 이 화면에 그대로 남아 있어요."
         case .saveFailed(let description):
             return "이미지 첨부를 저장하지 못했습니다. \(description)"
         }
@@ -356,6 +433,131 @@ public enum DiaryAttachmentService {
             }
             throw DiaryAttachmentServiceError.saveFailed(error.localizedDescription)
         }
+    }
+
+    /// Saves a composer without treating its original attachment list as the
+    /// complete current collection. Only omissions from that baseline delete
+    /// photos; photos received since loading are retained. Conflicting changes
+    /// to a loaded record stop the whole command before any draft is applied.
+    @MainActor
+    @discardableResult
+    public static func saveEditedReview(
+        baseline: DiaryReviewEditingBaseline,
+        title: String = "",
+        content: String,
+        attachments drafts: [DiaryAttachmentDraft],
+        legacyImageFileNames: [String] = [],
+        in context: ModelContext,
+        now: Date = Date()
+    ) throws -> DailyReview? {
+        guard let date = DayKey.date(from: baseline.dayKey),
+              DayKey.key(for: date) == baseline.dayKey else { return nil }
+        do {
+            return try PersistenceCommandService.perform(in: context) {
+                let currentReview = try context.fetch(
+                    BoundedQueryService.dailyReviewsDescriptor(dayKey: baseline.dayKey)
+                ).max {
+                    if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+                    return $0.instanceID.uuidString < $1.instanceID.uuidString
+                }
+                guard currentReview?.id == baseline.reviewID,
+                      currentReview?.instanceID == baseline.reviewInstanceID,
+                      (currentReview?.title ?? "") == baseline.title,
+                      (currentReview?.content ?? "") == baseline.content,
+                      (currentReview?.imageFileNames ?? []) == baseline.imageFileNames else {
+                    throw DiaryAttachmentServiceError.editingConflict
+                }
+
+                let currentBlocks = try currentReview.map {
+                    try context.fetch(BoundedQueryService.diaryBlocksDescriptor(reviewID: $0.id))
+                } ?? []
+                guard (currentReview.map({
+                    DiaryReviewEditingBaseline.blockValues(for: $0.id, in: currentBlocks)
+                }) ?? []) == baseline.blocks else {
+                    throw DiaryAttachmentServiceError.editingConflict
+                }
+                // Legacy references can only be explicitly removed, never
+                // resurrected from a stale editor or invented by this API.
+                var remainingLegacy = baseline.unresolvedLegacyImageFileNames
+                for fileName in legacyImageFileNames {
+                    guard let index = remainingLegacy.firstIndex(of: fileName) else {
+                        throw DiaryAttachmentServiceError.editingConflict
+                    }
+                    remainingLegacy.remove(at: index)
+                }
+
+                let currentAttachments = try currentReview.map {
+                    try context.fetch(BoundedQueryService.diaryAttachmentsDescriptor(reviewID: $0.id))
+                } ?? []
+                let mergedDrafts = try mergeEditingAttachments(
+                    baseline: baseline, drafts: drafts, current: currentAttachments
+                )
+                guard mergedDrafts.count <= maximumAttachmentCount else {
+                    throw DiaryAttachmentServiceError.tooManyAttachments(
+                        actual: mergedDrafts.count, maximum: maximumAttachmentCount
+                    )
+                }
+                // While unresolved legacy images remain, canonical editing is
+                // locked in both composers. Preserve those records byte for byte.
+                if !legacyImageFileNames.isEmpty,
+                   drafts != baseline.attachments.map(\.draft) {
+                    throw DiaryAttachmentServiceError.editingConflict
+                }
+                guard let review = DailyReviewService.save(
+                    review: currentReview, dayKey: baseline.dayKey, title: title,
+                    content: content, imageFileNames: legacyImageFileNames,
+                    in: context,
+                    forceCreate: !mergedDrafts.isEmpty || !legacyImageFileNames.isEmpty,
+                    now: now
+                ) else { return nil }
+                if legacyImageFileNames.isEmpty {
+                    _ = try replaceAttachments(for: review, with: mergedDrafts, in: context, now: now)
+                }
+                return review
+            }
+        } catch let error as DiaryAttachmentServiceError {
+            throw error
+        } catch {
+            throw DiaryAttachmentServiceError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    @MainActor
+    private static func mergeEditingAttachments(
+        baseline: DiaryReviewEditingBaseline,
+        drafts: [DiaryAttachmentDraft],
+        current: [DiaryAttachment]
+    ) throws -> [DiaryAttachmentDraft] {
+        var currentByID: [UUID: DiaryAttachment] = [:]
+        for attachment in current {
+            guard currentByID.updateValue(attachment, forKey: attachment.id) == nil else {
+                throw DiaryAttachmentServiceError.duplicateAttachmentIdentity(attachment.id)
+            }
+        }
+        var originalIDs = Set<UUID>()
+        for original in baseline.attachments {
+            guard let id = original.draft.id, originalIDs.insert(id).inserted,
+                  let attachment = currentByID[id],
+                  DiaryReviewEditingBaseline.Attachment(attachment) == original else {
+                throw DiaryAttachmentServiceError.editingConflict
+            }
+        }
+        for draft in drafts {
+            if let id = draft.id {
+                guard originalIDs.contains(id) else {
+                    throw DiaryAttachmentServiceError.invalidAttachmentIdentity(id)
+                }
+            } else if let instanceID = draft.instanceID {
+                throw DiaryAttachmentServiceError.invalidAttachmentIdentity(instanceID)
+            }
+        }
+        let received = current.sorted {
+            if $0.order != $1.order { return $0.order < $1.order }
+            return $0.instanceID.uuidString < $1.instanceID.uuidString
+        }
+            .filter { !originalIDs.contains($0.id) }
+            .map { DiaryAttachmentDraft(attachment: $0) }
+        return drafts + received
     }
 }
 

@@ -44,7 +44,7 @@ public enum TemplateEditingService {
         guard !drafts.isEmpty else { throw Failure.emptyTasks }
         guard Set(drafts.map(\.id)).count == drafts.count,
               drafts.allSatisfy({ !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                  ($0.estimatedMinutes ?? 0) >= 0 }) else { throw Failure.invalidTask }
+                  TaskEstimateRules.isValid($0.estimatedMinutes) }) else { throw Failure.invalidTask }
         let drafts = drafts.enumerated().map { index, value in
             var value = value
             value.order = Double(index + 1) * 100

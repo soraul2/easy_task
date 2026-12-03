@@ -98,6 +98,11 @@ Watch의 App Group 디렉터리는 기기별 로컬 저장소이므로 각각의
 타이머의 deadline은 매초 저장하지 않고 절대 시각에서 계산하며, 앱 재실행·scene 활성화와
 CloudKit import 뒤 공통 `FocusSessionService`로 수렴한다.
 
+집중·휴식 실행 중에는 `WatchWidgetTimelineRules`가 deadline 기준 분 경계와 종료 시각의
+entry를 미리 만든다. 원형·인라인 숫자와 게이지도 시간이 지나면 다음 entry로 전환하며,
+분마다 앱을 깨우거나 snapshot 파일을 다시 쓰지 않는다. 일시정지 상태에는 현재 entry만
+만들고, 직사각형의 초 단위 표시는 기존 동적 타이머를 유지한다.
+
 ## 배포 식별자
 
 - Watch 앱: `com.soraul2.easytask.watchkitapp`

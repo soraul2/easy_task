@@ -47,7 +47,7 @@ struct TemplateRoutineEditor: View {
     private var isValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !drafts.isEmpty &&
         drafts.allSatisfy { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            ($0.estimatedMinutes ?? 0) >= 0 }
+            TaskEstimateRules.isValid($0.estimatedMinutes) }
     }
 
     var body: some View {
@@ -228,7 +228,7 @@ private struct TemplateRoutineDraftRow: View {
                             #endif
                         Text("분")
                     }
-                    if (draft.estimatedMinutes ?? 0) < 0 {
+                    if !TaskEstimateRules.isValid(draft.estimatedMinutes) {
                         Text("예상 시간은 0 이상의 숫자로 입력해 주세요.")
                             .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
@@ -248,7 +248,8 @@ private struct TemplateRoutineDraftRow: View {
         .onAppear { estimatedText = draft.estimatedMinutes.map(String.init) ?? "" }
         .onChange(of: estimatedText) { _, value in
             let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            draft.estimatedMinutes = value.isEmpty ? nil : (Int(value) ?? -1)
+            do { draft.estimatedMinutes = try TaskEstimateRules.parse(value) }
+            catch { draft.estimatedMinutes = -1 }
         }
     }
 }

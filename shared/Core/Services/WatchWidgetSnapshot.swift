@@ -6,6 +6,36 @@ public enum WatchWidgetConstants {
     public static let kind = PlanBaseCompatibility.watchWidgetKind
 }
 
+/// Prepares each displayed minute in advance so complications keep counting
+/// down without waking the app or requesting a new WidgetKit timeline per tick.
+public enum WatchWidgetTimelineRules {
+    public static func entryDates(
+        snapshot: WatchWidgetSnapshot?,
+        referenceDate: Date
+    ) -> [Date] {
+        guard let snapshot,
+              snapshot.focusRunState == .running,
+              let deadline = snapshot.focusDeadline,
+              deadline > referenceDate,
+              let remaining = snapshot.focusRemainingSeconds(at: referenceDate),
+              remaining.isFinite, remaining > 0 else { return [referenceDate] }
+
+        // Snapshot files are external input. Bound the entry count even if an
+        // older or damaged file contains an unsupported duration.
+        let maximumMinutes = max(
+            FocusTimerRules.maximumFocusSeconds,
+            FocusTimerRules.maximumBreakSeconds
+        ) / 60
+        let minutes = Int(min(ceil(remaining / 60), Double(maximumMinutes)))
+        var dates = [referenceDate]
+        for minute in stride(from: minutes - 1, through: 0, by: -1) {
+            let date = deadline.addingTimeInterval(-Double(minute * 60))
+            if date > referenceDate { dates.append(date) }
+        }
+        return dates
+    }
+}
+
 public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 

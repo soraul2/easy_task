@@ -146,4 +146,62 @@ struct WatchWidgetSnapshotTests {
         #expect(!snapshot.hasActiveFocusTimer)
         #expect(snapshot.focusSessionID == nil)
     }
+
+    @Test("complication timeline counts down every minute through completion")
+    func focusTimelineContainsFutureMinuteEntries() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let focus = FocusTimerRules.startFocus(
+            taskID: UUID(), taskTitle: "집중", focusSeconds: 25 * 60, now: now
+        )
+        let snapshot = WatchWidgetSnapshot(
+            generatedAt: now, dayKey: DayKey.key(for: now),
+            todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
+            activeFocus: focus
+        )
+        let dates = WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now)
+        #expect(dates.count == 26)
+        #expect(dates.first == now)
+        #expect(dates.last == focus.deadline)
+        #expect(dates.map { snapshot.focusRemainingSeconds(at: $0) } ==
+            stride(from: 25, through: 0, by: -1).map { TimeInterval($0 * 60) })
+    }
+
+    @Test("minute changes align to the deadline when the provider runs mid-minute")
+    func focusTimelineAlignsDisplayedMinutes() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = start.addingTimeInterval(45)
+        let focus = FocusTimerRules.startFocus(
+            taskID: UUID(), taskTitle: "집중", focusSeconds: 25 * 60, now: start
+        )
+        let snapshot = WatchWidgetSnapshot(
+            generatedAt: start, dayKey: DayKey.key(for: start),
+            todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
+            activeFocus: focus
+        )
+        let dates = WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now)
+        #expect(dates[1] == start.addingTimeInterval(60))
+        let remaining = try #require(snapshot.focusRemainingSeconds(at: dates[1]))
+        #expect(remaining == TimeInterval(24 * 60))
+        #expect(dates.last == focus.deadline)
+        #expect(WatchWidgetTimelineRules.entryDates(
+            snapshot: snapshot, referenceDate: start.addingTimeInterval(1_600)
+        ) == [start.addingTimeInterval(1_600)])
+    }
+
+    @Test("paused and empty snapshots do not schedule ticking entries")
+    func pausedTimelineHasOneEntry() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let focus = FocusTimerRules.startFocus(taskID: UUID(), taskTitle: "집중", now: now)
+        let paused = try FocusTimerRules.pause(
+            focus, expectedSessionID: focus.sessionID,
+            expectedRevision: focus.revision, now: now.addingTimeInterval(60)
+        )
+        let snapshot = WatchWidgetSnapshot(
+            generatedAt: now, dayKey: DayKey.key(for: now),
+            todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
+            activeFocus: paused
+        )
+        #expect(WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now) == [now])
+        #expect(WatchWidgetTimelineRules.entryDates(snapshot: nil, referenceDate: now) == [now])
+    }
 }

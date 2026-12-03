@@ -43,6 +43,7 @@ struct DiaryView: View {
     @State private var loadedDayKey: String?
     @State private var loadFailure: String?
     @State private var initialSnapshot: DiaryComposerSnapshot?
+    @State private var editingBaseline: DiaryReviewEditingBaseline?
     @State private var isTaskSummaryExpanded = false
     @State private var pendingDate: Date?
     @State private var showsDateChangeConfirmation = false
@@ -449,6 +450,10 @@ struct DiaryView: View {
                 attachments: attachments
             )
         } ?? []
+        editingBaseline = DiaryReviewEditingBaseline(
+            review: review, dayKey: selectedDayKey, blocks: diaryBlocks,
+            attachments: attachments
+        )
         selectedImageIndex = 0
         isTaskSummaryExpanded = false
         message = nil
@@ -462,7 +467,7 @@ struct DiaryView: View {
     }
 
     private func save() {
-        guard canSave else { return }
+        guard canSave, let editingBaseline else { return }
         isSaving = true
         onSavingChange(true)
         message = nil
@@ -473,28 +478,14 @@ struct DiaryView: View {
         }
 
         do {
-            let savedReview: DailyReview?
-            if hasLegacyImageReferences {
-                savedReview = try PersistenceCommandService.perform(in: modelContext) {
-                    DailyReviewService.save(
-                        review: selectedReview,
-                        dayKey: selectedDayKey,
-                        title: reviewTitle,
-                        content: content,
-                        imageFileNames: legacyImageFileNames,
-                        in: modelContext
-                    )
-                }
-            } else {
-                savedReview = try DiaryAttachmentService.saveReview(
-                    review: selectedReview,
-                    dayKey: selectedDayKey,
-                    title: reviewTitle,
-                    content: content,
-                    attachments: attachmentDrafts,
-                    in: modelContext
-                )
-            }
+            let savedReview = try DiaryAttachmentService.saveEditedReview(
+                baseline: editingBaseline,
+                title: reviewTitle,
+                content: content,
+                attachments: attachmentDrafts,
+                legacyImageFileNames: legacyImageFileNames,
+                in: modelContext
+            )
 
             guard let savedReview else {
                 message = "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
@@ -511,21 +502,26 @@ struct DiaryView: View {
             attachments = try modelContext.fetch(
                 BoundedQueryService.diaryAttachmentsDescriptor(reviewID: savedReview.id)
             )
-            if !hasLegacyImageReferences {
-                let activeAttachments = DiaryAttachmentService.activeAttachments(
-                    for: savedReview.id,
-                    in: attachments
-                )
-                attachmentDrafts = activeAttachments.map {
-                    DiaryAttachmentDraft(attachment: $0)
-                }
-                attachmentPreviewCacheKeys = activeAttachments.map {
-                    DiaryImageStore.attachmentPreviewCacheKey(
-                        instanceID: $0.instanceID,
-                        sha256: $0.sha256
-                    )
-                }
+            let activeAttachments = DiaryAttachmentService.activeAttachments(
+                for: savedReview.id,
+                in: attachments
+            )
+            attachmentDrafts = activeAttachments.map {
+                DiaryAttachmentDraft(attachment: $0)
             }
+            attachmentPreviewCacheKeys = activeAttachments.map {
+                DiaryImageStore.attachmentPreviewCacheKey(
+                    instanceID: $0.instanceID,
+                    sha256: $0.sha256
+                )
+            }
+            legacyImageFileNames = DiaryAttachmentService.unresolvedLegacyImageFileNames(
+                for: savedReview, blocks: diaryBlocks, attachments: attachments
+            )
+            self.editingBaseline = DiaryReviewEditingBaseline(
+                review: savedReview, dayKey: selectedDayKey, blocks: diaryBlocks,
+                attachments: attachments
+            )
 
             let successMessage = "회고가 저장됐어요"
             message = successMessage
@@ -536,7 +532,9 @@ struct DiaryView: View {
             onSaved(successMessage)
         } catch {
             modelContext.rollback()
-            message = "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
+            message = (error as? DiaryAttachmentServiceError) == .editingConflict
+                ? DiaryAttachmentServiceError.editingConflict.localizedDescription
+                : "저장하지 못했어요. 입력한 내용은 그대로예요. 잠시 후 다시 시도해 주세요."
             messageIsError = true
         }
     }

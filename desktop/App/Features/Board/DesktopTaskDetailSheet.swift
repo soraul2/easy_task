@@ -13,6 +13,7 @@ struct TaskDetailSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var initialDraft: TaskEditorDraftSnapshot
+    @State private var editingSnapshot: TaskEditingSnapshot
     @State private var showsDiscardConfirmation = false
     @State private var title: String
     @State private var note: String
@@ -35,6 +36,7 @@ struct TaskDetailSheet: View {
     init(task: Task) {
         self.task = task
         _initialDraft = State(initialValue: TaskEditorDraftSnapshot(task: task))
+        _editingSnapshot = State(initialValue: TaskEditingSnapshot(task: task))
         _title = State(initialValue: task.title)
         _note = State(initialValue: task.note ?? "")
         _status = State(initialValue: TaskStatus(rawValue: task.status) ?? .todo)
@@ -400,77 +402,23 @@ struct TaskDetailSheet: View {
     }
 
     private func save(taskID: UUID) {
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSave else { return }
-        if !newChecklistTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            addChecklistItem()
-        }
-
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tags = parsedTags()
         let estimateInput = parsedEstimatedMinutesInput()
         if let errorMessage = estimateInput.errorMessage {
             persistenceFailureMessage = errorMessage
             return
         }
-        let estimatedMinutes = estimateInput.value
-        let checklistDrafts = normalizedChecklistDrafts()
-        let newPlannedAt = DayKey.startOfDay(for: plannedDate)
-        let newDayKey = DayKey.key(for: newPlannedAt)
-        let now = Date()
-
         do {
-            guard let activeTask = try modelContext.fetch(
-                BoundedQueryService.taskDescriptor(id: taskID)
-            ).first else {
+            guard taskID == editingSnapshot.taskID else {
                 persistenceFailureMessage = "작업이 변경되어 저장하지 못했습니다."
                 return
             }
-            let oldDayKey = activeTask.plannedDayKey
-            let oldStatus = TaskStatus(rawValue: activeTask.status) ?? .todo
-
-            try PersistenceCommandService.perform(in: modelContext) {
-                let nextOrder: Double?
-                if oldDayKey != newDayKey || oldStatus != status {
-                    nextOrder = try BoundedQueryService.nextOrder(
-                        in: modelContext,
-                        dayKey: newDayKey,
-                        status: status
-                    )
-                } else {
-                    nextOrder = nil
-                }
-
-                if oldStatus != status {
-                    try TaskLifecycleService.applyStatus(
-                        status,
-                        to: activeTask,
-                        in: modelContext,
-                        now: now
-                    )
-                }
-
-                if oldDayKey != newDayKey || nextOrder != nil {
-                    TaskRules.move(activeTask, to: newPlannedAt, order: nextOrder)
-                }
-
-                activeTask.title = trimmedTitle
-                activeTask.note = trimmedNote.isEmpty ? nil : trimmedNote
-                activeTask.priority = selectedPriority?.rawValue
-                activeTask.tags = tags
-                activeTask.estimatedMinutes = estimatedMinutes
-                activeTask.updatedAt = now
-
-                TaskChecklistService.replaceItems(
-                    for: activeTask.id,
-                    drafts: checklistDrafts,
-                    existingItems: try TaskChecklistService.items(
-                        for: activeTask.id,
-                        in: modelContext
-                    ),
-                    in: modelContext,
-                    now: now
-                )
+            _ = try TaskEditingService.save(
+                original: editingSnapshot,
+                draft: currentDraft,
+                updatesReminder: false,
+                in: modelContext
+            ) {
                 #if DEBUG
                 // Exercise rollback and retained editor drafts in the isolated UI fixture.
                 let arguments = ProcessInfo.processInfo.arguments
@@ -483,6 +431,8 @@ struct TaskDetailSheet: View {
                 #endif
             }
             dismiss()
+        } catch let failure as TaskEditingService.Failure {
+            persistenceFailureMessage = failure.localizedDescription
         } catch {
             persistenceFailureMessage = "작업을 저장하지 못했습니다."
         }
@@ -500,24 +450,8 @@ struct TaskDetailSheet: View {
     }
 
     private func parsedEstimatedMinutesInput() -> (value: Int?, errorMessage: String?) {
-        let value = estimatedMinutesText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return (nil, nil) }
-        guard let minutes = Int(value), (1...(24 * 60)).contains(minutes) else {
-            return (nil, "예상 시간은 1~1440분 사이의 숫자로 입력해 주세요.")
-        }
-        return (minutes, nil)
-    }
-
-    private func parsedTags() -> [String] {
-        var seen = Set<String>()
-        return tagsText
-            .split(separator: ",")
-            .compactMap { rawTag in
-                let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !tag.isEmpty, !seen.contains(tag) else { return nil }
-                seen.insert(tag)
-                return tag
-            }
+        do { return (try TaskEstimateRules.parse(estimatedMinutesText), nil) }
+        catch { return (nil, error.localizedDescription) }
     }
 
     private func loadChecklist() {
@@ -527,6 +461,7 @@ struct TaskDetailSheet: View {
             checklistDrafts = TaskChecklistService.drafts(from: items)
             renumberChecklistDrafts()
             initialDraft.checklist = checklistDrafts
+            editingSnapshot = editingSnapshot.includingChecklist(items)
             isChecklistLoaded = true
         } catch {
             checklistDrafts = []
@@ -586,25 +521,6 @@ struct TaskDetailSheet: View {
         }
     }
 
-    private func normalizedChecklistDrafts() -> [ChecklistItemDraft] {
-        checklistDrafts
-            .compactMap { draft -> ChecklistItemDraft? in
-                let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !title.isEmpty else { return nil }
-                return ChecklistItemDraft(
-                    id: draft.id,
-                    title: title,
-                    isCompleted: draft.isCompleted,
-                    order: draft.order
-                )
-            }
-            .enumerated()
-            .map { index, draft in
-                var draft = draft
-                draft.order = Double(index + 1) * 100
-                return draft
-            }
-    }
 }
 
 private struct ChecklistDraftEditorRow: View {

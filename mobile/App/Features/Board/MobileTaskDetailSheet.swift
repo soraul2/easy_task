@@ -19,10 +19,6 @@ private enum MobileTaskDetailUITestFixture {
 #endif
 
 struct MobileTaskDetailSheet: View {
-    private enum SaveFailure: Error {
-        case reminderExpired
-    }
-
     var task: TodoTask
     private let onStartFocus: (UUID) -> Void
     private let initialReminderEnabled: Bool
@@ -50,6 +46,7 @@ struct MobileTaskDetailSheet: View {
     @State private var isSaving = false
     @State private var showsDiscardConfirmation = false
     @State private var initialDraft: TaskEditorDraftSnapshot
+    @State private var editingSnapshot: TaskEditingSnapshot
     @State private var startsFocusAfterSaving = false
     @State private var pendingCompletion: PendingMobileTaskDetailCompletion?
     private enum Field: Hashable {
@@ -62,6 +59,7 @@ struct MobileTaskDetailSheet: View {
     init(task: TodoTask, onStartFocus: @escaping (UUID) -> Void = { _ in }) {
         self.task = task
         _initialDraft = State(initialValue: TaskEditorDraftSnapshot(task: task))
+        _editingSnapshot = State(initialValue: TaskEditingSnapshot(task: task))
         self.onStartFocus = onStartFocus
         initialReminderEnabled = task.reminderAt != nil
         initialReminderAt = TaskReminderRules.normalizedDate(task.reminderAt)
@@ -306,7 +304,9 @@ struct MobileTaskDetailSheet: View {
                             Label(saveError, systemImage: "exclamationmark.triangle.fill")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.red)
+                                .accessibilityIdentifier("task-detail-save-error")
                         }
+                        .id("task-detail-save-error")
                     }
                 }
                 .environment(\.editMode, $checklistEditMode)
@@ -337,6 +337,13 @@ struct MobileTaskDetailSheet: View {
                         withAnimation {
                             scrollProxy.scrollTo("task-checklist-load-error", anchor: .center)
                         }
+                    }
+                }
+                .onChange(of: saveError) { _, newValue in
+                    guard newValue != nil else { return }
+                    Swift.Task { @MainActor in
+                        await Swift.Task.yield()
+                        scrollProxy.scrollTo("task-detail-save-error", anchor: .center)
                     }
                 }
             }
@@ -441,16 +448,11 @@ struct MobileTaskDetailSheet: View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
 
-        let newPlannedAt = DayKey.startOfDay(for: plannedDate)
-        let newDayKey = DayKey.key(for: newPlannedAt)
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let estimateInput = parsedEstimatedMinutesInput()
         if let errorMessage = estimateInput.errorMessage {
             saveError = errorMessage
             return
         }
-        let estimatedMinutes = estimateInput.value
-        let tags = parsedTags()
         let reminderAt =
             reminderEnabled
             ? TaskReminderRules.normalizedDate(reminderDate)
@@ -470,31 +472,19 @@ struct MobileTaskDetailSheet: View {
             return
         }
 
-        // Saving includes the last typed checklist item even when + was not pressed.
-        if !newChecklistTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let nextOrder = (checklistDrafts.map(\.order).max() ?? 0) + 100
-            checklistDrafts.append(
-                ChecklistItemDraft(
-                    title: newChecklistTitle.trimmingCharacters(in: .whitespacesAndNewlines),
-                    order: nextOrder
-                ))
-            newChecklistTitle = ""
-        }
-        let checklistDrafts = checklistDrafts
         focusedField = nil
         saveError = nil
         isSaving = true
         do {
             guard
-                let currentTask = try modelContext.fetch(
-                    BoundedQueryService.taskDescriptor(id: taskID ?? task.id)
-                ).first
+                let currentTask = BoundedQueryService.representativeTask(from: try modelContext.fetch(
+                    BoundedQueryService.taskCandidatesDescriptor(id: taskID ?? task.id)
+                ))
             else {
                 isSaving = false
                 saveError = "작업이 변경되어 저장하지 못했습니다"
                 return
             }
-            let oldDayKey = currentTask.plannedDayKey
             let oldStatus = TaskStatus(rawValue: currentTask.status) ?? .todo
             if oldStatus != .done,
                 status == .done,
@@ -511,73 +501,26 @@ struct MobileTaskDetailSheet: View {
                 return
             }
 
-            try PersistenceCommandService.perform(in: modelContext) {
-                let now = Date()
-                if status != .done,
-                    reminderEnabled,
-                    reminderWasEdited,
-                    reminderAt.map({ $0 > now }) != true
-                {
-                    throw SaveFailure.reminderExpired
-                }
-                let nextOrder: Double?
-                if oldDayKey != newDayKey || oldStatus != status {
-                    nextOrder = try BoundedQueryService.nextOrder(
-                        in: modelContext,
-                        dayKey: newDayKey,
-                        status: status
-                    )
-                } else {
-                    nextOrder = nil
-                }
-
-                if oldStatus != status {
-                    try TaskLifecycleService.applyStatus(
-                        status,
-                        to: currentTask,
-                        in: modelContext,
-                        now: now
-                    )
-                }
-
-                if oldDayKey != newDayKey || nextOrder != nil {
-                    TaskRules.move(currentTask, to: newPlannedAt, order: nextOrder, now: now)
-                }
-
-                _ = TaskRules.setReminder(reminderAt, on: currentTask, now: now)
-                currentTask.title = trimmedTitle
-                currentTask.note = trimmedNote.isEmpty ? nil : trimmedNote
-                currentTask.priority = priority?.rawValue
-                currentTask.estimatedMinutes = estimatedMinutes
-                currentTask.tags = tags
-                currentTask.updatedAt = now
-
-                let existingChecklistItems = try TaskChecklistService.items(
-                    for: currentTask.id,
-                    in: modelContext
-                )
-                TaskChecklistService.replaceItems(
-                    for: currentTask.id,
-                    drafts: checklistDrafts,
-                    existingItems: existingChecklistItems,
-                    in: modelContext,
-                    now: now
-                )
-            }
+            let savedTask = try TaskEditingService.save(
+                original: editingSnapshot,
+                draft: currentDraft,
+                requiresFutureReminder: reminderEnabled && reminderWasEdited,
+                in: modelContext
+            )
             if status == .done {
-                TaskNotificationScheduler.shared.cancelNotifications(for: [currentTask.id])
+                TaskNotificationScheduler.shared.cancelNotifications(for: [savedTask.id])
             }
             if status == .doing, oldStatus != .doing {
                 Swift.Task {
-                    await TaskLiveActivityCoordinator.shared.resumeAfterExplicitStart(taskID: currentTask.id, context: modelContext)
+                    await TaskLiveActivityCoordinator.shared.resumeAfterExplicitStart(taskID: savedTask.id, context: modelContext)
                 }
             }
             finishSaving(
                 reminderRequested: status != .done && reminderAt.map { $0 > Date() } == true
             )
-        } catch SaveFailure.reminderExpired {
+        } catch let failure as TaskEditingService.Failure {
             isSaving = false
-            saveError = "알림 시각은 현재보다 이후로 선택해 주세요"
+            saveError = failure.localizedDescription
         } catch {
             isSaving = false
             saveError = "작업을 저장하지 못했습니다"
@@ -615,6 +558,7 @@ struct MobileTaskDetailSheet: View {
             let items = try TaskChecklistService.items(for: task.id, in: modelContext)
             checklistDrafts = TaskChecklistService.drafts(from: items)
             initialDraft.checklist = checklistDrafts
+            editingSnapshot = editingSnapshot.includingChecklist(items)
             isChecklistLoaded = true
         } catch {
             checklistLoadError = "체크리스트를 불러오지 못했습니다"
@@ -718,25 +662,10 @@ struct MobileTaskDetailSheet: View {
     }
 
     private func parsedEstimatedMinutesInput() -> (value: Int?, errorMessage: String?) {
-        let value = estimatedMinutesText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return (nil, nil) }
-        guard let minutes = Int(value), (1...(24 * 60)).contains(minutes) else {
-            return (nil, "예상 시간은 1~1440분 사이의 숫자로 입력해 주세요")
-        }
-        return (minutes, nil)
+        do { return (try TaskEstimateRules.parse(estimatedMinutesText), nil) }
+        catch { return (nil, error.localizedDescription) }
     }
 
-    private func parsedTags() -> [String] {
-        var seen: Set<String> = []
-        return
-            tagsText
-            .split(separator: ",")
-            .compactMap { rawTag in
-                let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !tag.isEmpty, seen.insert(tag).inserted else { return nil }
-                return tag
-            }
-    }
 }
 
 #endif

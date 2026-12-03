@@ -51,7 +51,10 @@ private struct PlanBaseWatchProvider: TimelineProvider {
             refreshDate = min(refreshDate, deadline)
         }
         completion(Timeline(
-            entries: [PlanBaseWatchEntry(date: now, snapshot: storedSnapshot)],
+            entries: WatchWidgetTimelineRules.entryDates(
+                snapshot: storedSnapshot,
+                referenceDate: now
+            ).map { PlanBaseWatchEntry(date: $0, snapshot: storedSnapshot) },
             policy: .after(refreshDate)
         ))
     }

@@ -564,8 +564,8 @@ struct AppRootView: View {
             openWindow(id: "focus-mode")
             return
         }
-        if let dayKey = PlanBaseDeepLink.calendarDayKey(from: url),
-           let date = DayKey.date(from: dayKey) {
+        if let route = PlanBaseDeepLink.calendarRoute(from: url),
+           let date = DayKey.date(from: route.resolvedDayKey()) {
             calendarNavigationDate = date
             selectedTab = .calendar
             return

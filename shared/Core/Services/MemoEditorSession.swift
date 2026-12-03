@@ -31,6 +31,9 @@ public final class MemoEditorSession {
     public typealias CompositeSaver = @MainActor (
         Memo?, String, MemoEditorMode, Data, [MemoChecklistDraft], ModelContext
     ) throws -> Memo?
+    public typealias DraftRecoverySaver = @MainActor (
+        String, MemoEditorMode, Data, [MemoChecklistDraft], ModelContext
+    ) throws -> Memo?
 
     public private(set) var memo: Memo?
     public private(set) var content: String
@@ -40,6 +43,9 @@ public final class MemoEditorSession {
     public private(set) var saveState: MemoSaveState
     public private(set) var loadErrorMessage: String?
     public private(set) var isComposite = false
+    /// False when the original memo's drawing/checklist has never loaded.
+    /// Recovery can only copy the content already held by this session.
+    public private(set) var hasCompleteContentSnapshot: Bool
     private var hasWrittenContent = false
     private var isFlushing = false
     private var pendingPin: Bool?
@@ -52,6 +58,7 @@ public final class MemoEditorSession {
     @ObservationIgnored private var pendingSave: Swift.Task<Void, Never>?
     @ObservationIgnored private let loadContent: ContentLoader
     @ObservationIgnored private let saveComposite: CompositeSaver
+    @ObservationIgnored private let recoverDraft: DraftRecoverySaver
 
     public init(
         memo: Memo?,
@@ -69,7 +76,8 @@ public final class MemoEditorSession {
                 checklistDrafts: checklist,
                 in: context
             )
-        }
+        },
+        recoverDraft: DraftRecoverySaver? = nil
     ) {
         let initialContent = memo?.content ?? ""
         let initialMode = memo.map(MemoRules.mode(for:))
@@ -79,6 +87,17 @@ public final class MemoEditorSession {
         self.context = context
         self.saveComposite = saveComposite
         self.loadContent = loadContent
+        self.recoverDraft = recoverDraft ?? { content, mode, drawing, checklist, context in
+            // The caller owns one command for the entire new snapshot, including
+            // its pin. Do not save in the middle of this recovery transaction.
+            let now = Date()
+            let recovered = Memo(content: content, preferredMode: mode, createdAt: now, updatedAt: now)
+            context.insert(recovered)
+            try MemoDrawingService.replace(for: recovered.id, with: drawing, in: context, now: now)
+            try MemoChecklistService.replace(for: recovered.id, with: checklist, in: context, now: now)
+            return recovered
+        }
+        hasCompleteContentSnapshot = memo == nil
         content = initialContent
         preferredMode = initialMode
         drawingData = Data()
@@ -113,6 +132,27 @@ public final class MemoEditorSession {
     }
 
     public var isReadOnly: Bool { preferredMode == .drawing }
+
+    public var needsDraftRecovery: Bool {
+        if loadErrorMessage != nil { return true }
+        if case .failed = saveState { return true }
+        return false
+    }
+
+    public var hasRecoverableContent: Bool {
+        !MemoTypeRules.contentModes(
+            content: content, hasDrawing: !drawingData.isEmpty, checklist: checklistDrafts
+        ).isEmpty
+    }
+
+    /// Plain text intentionally excludes legacy drawing bytes. Restoring a new
+    /// memo, unlike text copy, also preserves the session's original drawing.
+    public var draftCopyText: String {
+        let items = checklistDrafts.filter { !MemoRules.isBlank($0.title) }.map {
+            "\($0.isCompleted ? "[x]" : "[ ]") \($0.title)"
+        }.joined(separator: "\n")
+        return [content, items].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
 
     private func canEdit(_ mode: MemoEditorMode) -> Bool {
         loadErrorMessage == nil && !isReadOnly && mode != .drawing &&
@@ -277,6 +317,61 @@ public final class MemoEditorSession {
         pendingSave = nil
         guard let memo else { return }
         try MemoService.delete(memo, in: context)
+        discardDraft()
+    }
+
+    /// Copies the retained snapshot to a new logical memo. It never recreates a
+    /// deleted source ID or reuses checklist IDs shared with an existing memo.
+    @discardableResult
+    public func recoverDraftAsNewMemo() -> Bool {
+        guard hasRecoverableContent else { return false }
+        pendingSave?.cancel()
+        pendingSave = nil
+        let recoveredChecklist = checklistDrafts.map {
+            MemoChecklistDraft(title: $0.title, isCompleted: $0.isCompleted, order: $0.order)
+        }
+        let recoveredMode = MemoTypeRules.resolvedMode(preferred: preferredMode, contentModes:
+            MemoTypeRules.contentModes(content: content, hasDrawing: !drawingData.isEmpty,
+                                       checklist: recoveredChecklist))
+        let shouldPin = pendingPin ?? memo?.isPinned ?? false
+        isFlushing = true
+        defer { isFlushing = false }
+        do {
+            let recovered = try PersistenceCommandService.perform(in: context) {
+                guard let recovered = try recoverDraft(
+                    content, recoveredMode, drawingData, recoveredChecklist, context
+                ) else { throw MemoEditorLoadError.emptyDraft }
+                recovered.isPinned = shouldPin
+                return recovered
+            }
+            memo = recovered
+            preferredMode = recoveredMode
+            checklistDrafts = recoveredChecklist
+            lastSavedContent = content
+            lastSavedMode = preferredMode
+            lastSavedDrawingData = drawingData
+            lastSavedChecklistDrafts = checklistDrafts
+            pendingPin = nil
+            loadErrorMessage = nil
+            hasCompleteContentSnapshot = true
+            saveState = .saved
+            isComposite = false
+            hasWrittenContent = false
+            updateTypePolicy()
+            return true
+        } catch {
+            // The command rolls back persistent mutations; none of the retained
+            // draft or its baseline is replaced until the new memo is saved.
+            saveState = .failed(error.localizedDescription)
+            return false
+        }
+    }
+
+    /// Call only after the user explicitly confirms abandoning this snapshot.
+    /// The stored source memo is left untouched.
+    public func discardDraft() {
+        pendingSave?.cancel()
+        pendingSave = nil
         self.memo = nil
         content = ""
         preferredMode = .text
@@ -291,6 +386,7 @@ public final class MemoEditorSession {
         pendingPin = nil
         isComposite = false
         hasWrittenContent = false
+        hasCompleteContentSnapshot = true
     }
 
     /// A failed save must keep this draft alive when navigating between editors.
@@ -340,6 +436,7 @@ public final class MemoEditorSession {
         }
         // Both reads must succeed before any baseline is advanced.
         let loaded = try loadContent(memo.id, context)
+        hasCompleteContentSnapshot = true
         self.memo = memo
         if content == lastSavedContent {
             content = memo.content
@@ -378,8 +475,14 @@ public final class MemoEditorSession {
 @available(watchOS 11, *)
 private enum MemoEditorLoadError: LocalizedError {
     case unavailable
+    case emptyDraft
 
     var errorDescription: String? {
-        "메모를 찾을 수 없어요. 목록을 새로 고친 뒤 다시 열어 주세요."
+        switch self {
+        case .unavailable:
+            "메모를 찾을 수 없어요. 목록을 새로 고친 뒤 다시 열어 주세요."
+        case .emptyDraft:
+            "새 메모로 복구할 내용이 없습니다."
+        }
     }
 }

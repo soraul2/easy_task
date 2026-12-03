@@ -168,15 +168,7 @@ struct SavedTaskEditorSheet: View {
 
     private func save() {
         do {
-            let estimate = estimatedText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !estimate.isEmpty {
-                guard let minutes = Int(estimate), minutes >= 0 else {
-                    throw SavedTaskLibraryService.Failure.invalidEstimate
-                }
-                draft.estimatedMinutes = minutes
-            } else {
-                draft.estimatedMinutes = nil
-            }
+            draft.estimatedMinutes = try TaskEstimateRules.parse(estimatedText)
             draft.checklistTitles = checklistText.components(separatedBy: .newlines)
             draft.tags = tagsText.split(separator: ",").map {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines)

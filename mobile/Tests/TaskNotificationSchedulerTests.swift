@@ -31,14 +31,121 @@ private final class FakeTaskNotificationCenterClient: TaskNotificationCenterClie
 
     func add(_ request: UNNotificationRequest) async throws {
         addedRequests.append(request)
+        pendingRequests.removeAll { $0.identifier == request.identifier }
+        pendingRequests.append(request)
     }
 
     func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
         removedPendingIdentifierBatches.append(identifiers)
+        pendingRequests.removeAll { identifiers.contains($0.identifier) }
     }
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
         removedDeliveredIdentifierBatches.append(identifiers)
+        deliveredRequests.removeAll { identifiers.contains($0.identifier) }
+    }
+}
+
+@MainActor
+final class FocusIntentNotificationTests: XCTestCase {
+    func testPauseResumeAndStopUpdateEndingAlertWithoutAScene() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let context = container.mainContext
+        var now = Date(timeIntervalSinceReferenceDate: 900_000_000)
+        let task = PlanBaseCore.Task(title: "알림 확인", plannedAt: now, order: 100)
+        context.insert(task)
+        try context.save()
+        let active = try FocusSessionService.beginFocus(
+            taskID: task.id, now: now, in: context, directoryURL: directory
+        )
+        let center = FakeTaskNotificationCenterClient()
+        let scheduler = FocusNotificationScheduler(center: center, directoryURL: directory)
+        await scheduler.reconcile(now: now)
+        let initialID = try XCTUnwrap(center.pendingRequests.first?.identifier)
+        var liveActivityUpdates: [Bool] = []
+        let executor = PlanBaseTaskIntentCommandExecutor(
+            contextProvider: { context }, focusDirectoryURL: directory,
+            focusNotificationScheduler: scheduler, nowProvider: { now },
+            reconcileFocusLiveActivity: { _, _, explicitStart in
+                liveActivityUpdates.append(explicitStart)
+            }
+        )
+
+        // No SwiftUI root/notification subscription is created by this test.
+        now = now.addingTimeInterval(60)
+        try await executor.perform(.pauseFocus(sessionID: active.sessionID, revision: active.revision))
+        XCTAssertTrue(center.pendingRequests.isEmpty)
+        XCTAssertTrue(center.removedPendingIdentifierBatches.flatMap { $0 }.contains(initialID))
+        let paused = try XCTUnwrap(FocusSessionService.activeSnapshot(directoryURL: directory))
+        XCTAssertEqual(paused.runState, .paused)
+
+        now = now.addingTimeInterval(120)
+        try await executor.perform(.resumeFocus(sessionID: paused.sessionID, revision: paused.revision))
+        let resumed = try XCTUnwrap(FocusSessionService.activeSnapshot(directoryURL: directory))
+        let request = try XCTUnwrap(center.pendingRequests.first)
+        XCTAssertNotEqual(request.identifier, initialID)
+        XCTAssertEqual((request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate(), resumed.deadline)
+        XCTAssertEqual(center.pendingRequests.count, 1)
+
+        now = now.addingTimeInterval(30)
+        try await executor.perform(.stopFocus(sessionID: resumed.sessionID, revision: resumed.revision))
+        XCTAssertTrue(center.pendingRequests.isEmpty)
+        XCTAssertNil(try FocusSessionService.activeSnapshot(directoryURL: directory))
+        XCTAssertNil(try FocusNotificationActionTokenStore.read(directoryURL: directory))
+        XCTAssertEqual(liveActivityUpdates, [false, true, false])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<FocusSession>()).count, 1)
+    }
+
+    func testStoppingBreakCancelsItsAlertWithoutAScene() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date(timeIntervalSinceReferenceDate: 900_000_000)
+        let active = try FocusSessionService.beginBreak(
+            taskID: UUID(), taskTitle: "휴식", now: now, directoryURL: directory
+        )
+        let center = FakeTaskNotificationCenterClient()
+        let scheduler = FocusNotificationScheduler(center: center, directoryURL: directory)
+        await scheduler.reconcile(now: now)
+        XCTAssertEqual(center.pendingRequests.count, 1)
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let executor = PlanBaseTaskIntentCommandExecutor(
+            contextProvider: { container.mainContext }, focusDirectoryURL: directory,
+            focusNotificationScheduler: scheduler, nowProvider: { now },
+            reconcileFocusLiveActivity: { _, _, _ in }
+        )
+        try await executor.perform(.stopFocus(sessionID: active.sessionID, revision: active.revision))
+        XCTAssertTrue(center.pendingRequests.isEmpty)
+        XCTAssertNil(try FocusSessionService.activeSnapshot(directoryURL: directory))
+        XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<FocusSession>()).isEmpty)
+    }
+
+    func testStaleFocusCommandCannotCancelCurrentAlert() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date(timeIntervalSinceReferenceDate: 900_000_000)
+        let active = try FocusSessionService.beginBreak(
+            taskID: UUID(), taskTitle: "휴식", now: now, directoryURL: directory
+        )
+        let center = FakeTaskNotificationCenterClient()
+        let scheduler = FocusNotificationScheduler(center: center, directoryURL: directory)
+        await scheduler.reconcile(now: now)
+        let requests = center.pendingRequests.map(\.identifier)
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let executor = PlanBaseTaskIntentCommandExecutor(
+            contextProvider: { container.mainContext }, focusDirectoryURL: directory,
+            focusNotificationScheduler: scheduler, nowProvider: { now },
+            reconcileFocusLiveActivity: { _, _, _ in XCTFail("Stale command published a state change") }
+        )
+        do {
+            try await executor.perform(.stopFocus(sessionID: UUID(), revision: active.revision))
+            XCTFail("Stale session was accepted")
+        } catch {
+            XCTAssertTrue(error is FocusSessionServiceError)
+        }
+        XCTAssertEqual(center.pendingRequests.map(\.identifier), requests)
+        XCTAssertEqual(try FocusSessionService.activeSnapshot(directoryURL: directory), active)
     }
 }
 

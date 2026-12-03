@@ -78,11 +78,13 @@ final class TaskNotificationScheduler {
     static let shared = TaskNotificationScheduler()
 
     private let center: any TaskNotificationCenterClient
+    private let usesSystemNotificationCenter: Bool
     private var isReconciling = false
     private var needsAnotherPass = false
 
     init(center: (any TaskNotificationCenterClient)? = nil) {
         self.center = center ?? SystemTaskNotificationCenterClient()
+        usesSystemNotificationCenter = center == nil
     }
 
     func authorizationState() async -> TaskNotificationAuthorizationState {
@@ -100,7 +102,7 @@ final class TaskNotificationScheduler {
 
     func cancelNotifications(for taskIDs: [UUID]) {
 #if DEBUG
-        guard !PlanBaseLaunchEnvironment.isUITesting
+        guard !usesSystemNotificationCenter || !PlanBaseLaunchEnvironment.isUITesting
                 || PlanBaseLaunchEnvironment.usesNotificationDeliveryFixture else { return }
 #endif
         let identifiers = Set(taskIDs.flatMap(TaskReminderRules.managedIdentifiers))
@@ -112,7 +114,7 @@ final class TaskNotificationScheduler {
 
     func reconcile(context: ModelContext, now: Date = Date()) async {
 #if DEBUG
-        guard !PlanBaseLaunchEnvironment.isUITesting
+        guard !usesSystemNotificationCenter || !PlanBaseLaunchEnvironment.isUITesting
                 || PlanBaseLaunchEnvironment.usesNotificationDeliveryFixture else { return }
 #endif
 
@@ -253,11 +255,15 @@ final class FocusNotificationScheduler {
     nonisolated static let identifierPrefix = "planbase.focus."
 
     private let center: any TaskNotificationCenterClient
+    private let usesSystemNotificationCenter: Bool
+    private let directoryURL: URL?
     private var isReconciling = false
     private var needsAnotherPass = false
 
-    init(center: (any TaskNotificationCenterClient)? = nil) {
+    init(center: (any TaskNotificationCenterClient)? = nil, directoryURL: URL? = nil) {
         self.center = center ?? SystemTaskNotificationCenterClient()
+        usesSystemNotificationCenter = center == nil
+        self.directoryURL = directoryURL
     }
 
     nonisolated static func registerCategories(
@@ -298,7 +304,7 @@ final class FocusNotificationScheduler {
 
     func reconcile(now: Date = Date()) async {
 #if DEBUG
-        guard !PlanBaseLaunchEnvironment.isUITesting else { return }
+        guard !usesSystemNotificationCenter || !PlanBaseLaunchEnvironment.isUITesting else { return }
 #endif
         if isReconciling {
             needsAnotherPass = true
@@ -322,12 +328,12 @@ final class FocusNotificationScheduler {
         let delivered = await center.deliveredNotificationRequests()
         let ownedDeliveredIDs = delivered.map(\.identifier).filter(Self.isManaged)
 
-        let snapshot = try? FocusSessionService.activeSnapshot()
-        let storedToken = try? FocusNotificationActionTokenStore.read()
+        let snapshot = try? FocusSessionService.activeSnapshot(directoryURL: directoryURL)
+        let storedToken = try? FocusNotificationActionTokenStore.read(directoryURL: directoryURL)
         if let storedToken,
            !FocusNotificationRules.isActionable(storedToken, now: now),
            now > storedToken.expiresAt {
-            try? FocusNotificationActionTokenStore.clear()
+            try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
         }
 
         if let storedToken,
@@ -356,7 +362,7 @@ final class FocusNotificationScheduler {
             if !ownedDeliveredIDs.isEmpty {
                 center.removeDeliveredNotifications(withIdentifiers: ownedDeliveredIDs)
             }
-            try? FocusNotificationActionTokenStore.clear()
+            try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
             return
         }
 
@@ -394,7 +400,7 @@ final class FocusNotificationScheduler {
             request.identifier == desiredID &&
                 (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() == deadline
         }) else {
-            try? FocusNotificationActionTokenStore.write(token)
+            try? FocusNotificationActionTokenStore.write(token, directoryURL: directoryURL)
             return
         }
 
@@ -416,7 +422,7 @@ final class FocusNotificationScheduler {
         components.calendar = calendar
         components.timeZone = calendar.timeZone
         do {
-            try FocusNotificationActionTokenStore.write(token)
+            try FocusNotificationActionTokenStore.write(token, directoryURL: directoryURL)
             try await center.add(UNNotificationRequest(
                 identifier: desiredID,
                 content: content,
@@ -426,8 +432,8 @@ final class FocusNotificationScheduler {
                 )
             ))
         } catch {
-            if (try? FocusNotificationActionTokenStore.read()?.tokenID) == token.tokenID {
-                try? FocusNotificationActionTokenStore.clear()
+            if (try? FocusNotificationActionTokenStore.read(directoryURL: directoryURL)?.tokenID) == token.tokenID {
+                try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
             }
             print("PlanBase focus notification scheduling failed: \(error)")
         }

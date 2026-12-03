@@ -6,7 +6,7 @@ import OSLog
 import SwiftData
 
 @available(watchOS 11, *)
-public enum CloudKitSyncEventKind: String, Sendable {
+public enum CloudKitSyncEventKind: String, Hashable, Sendable {
     case setup
     case `import`
     case export
@@ -97,7 +97,29 @@ public final class CloudKitSyncMonitor {
 
     private let containerIdentifier: String
     private var activeEventIDs: Set<UUID> = []
-    private var eventErrorsByID: [UUID: String] = [:]
+    private struct EventStart {
+        let date: Date?
+        let observedOrder: UInt64
+    }
+
+    private struct EventFailure {
+        let kind: CloudKitSyncEventKind
+        let completedAt: Date?
+        let observedOrder: UInt64
+        let description: String
+
+        func precedes(_ start: EventStart) -> Bool {
+            if let completedAt, let startedAt = start.date {
+                return completedAt <= startedAt
+            }
+            return observedOrder < start.observedOrder
+        }
+    }
+
+    private var eventOrder: UInt64 = 0
+    private var eventStarts: [UUID: EventStart] = [:]
+    private var successfulStarts: [CloudKitSyncEventKind: EventStart] = [:]
+    private var eventErrorsByID: [UUID: EventFailure] = [:]
     private var eventErrorOrder: [UUID] = []
     private var accountStatusErrorDescription: String?
 
@@ -157,19 +179,47 @@ public final class CloudKitSyncMonitor {
         _ summary: CloudKitSyncEventSummary,
         at date: Date = Date()
     ) {
+        eventOrder &+= 1
+        let previousStart = eventStarts[summary.identifier]
+        let start = EventStart(
+            date: summary.startedAt ?? previousStart?.date,
+            observedOrder: previousStart?.observedOrder ?? eventOrder
+        )
         lastEventKind = summary.kind
         guard summary.isCompleted else {
+            eventStarts[summary.identifier] = start
             activeEventIDs.insert(summary.identifier)
             refreshSyncingState()
             return
         }
 
         activeEventIDs.remove(summary.identifier)
+        eventStarts.removeValue(forKey: summary.identifier)
         if summary.succeeded {
             lastSuccessfulSyncAt = date
             syncAdvisoryDescription = nil
             eventErrorsByID.removeValue(forKey: summary.identifier)
-            eventErrorOrder.removeAll { $0 == summary.identifier }
+            if summary.kind != .unknown {
+                // A later retry may have a new event UUID. Clear only failures
+                // of the same operation that ended before that retry started;
+                // a successful overlapping export cannot resolve its sibling.
+                let resolved = eventErrorsByID.compactMap { id, failure in
+                    failure.kind == summary.kind && failure.precedes(start) ? id : nil
+                }
+                for id in resolved { eventErrorsByID.removeValue(forKey: id) }
+                if let previous = successfulStarts[summary.kind] {
+                    let isLater: Bool
+                    if let currentDate = start.date, let previousDate = previous.date {
+                        isLater = currentDate > previousDate
+                    } else {
+                        isLater = start.observedOrder > previous.observedOrder
+                    }
+                    if isLater { successfulStarts[summary.kind] = start }
+                } else {
+                    successfulStarts[summary.kind] = start
+                }
+            }
+            eventErrorOrder.removeAll { eventErrorsByID[$0] == nil }
             if summary.kind == .import,
                dataIssueDescription?.hasPrefix("동기화 후") == true {
                 dataIssueDescription = nil
@@ -181,10 +231,23 @@ public final class CloudKitSyncMonitor {
             eventErrorOrder.removeAll { $0 == summary.identifier }
         } else {
             syncAdvisoryDescription = nil
-            eventErrorsByID[summary.identifier] =
-                summary.errorDescription ?? "알 수 없는 동기화 오류"
-            eventErrorOrder.removeAll { $0 == summary.identifier }
-            eventErrorOrder.append(summary.identifier)
+            let failure = EventFailure(
+                kind: summary.kind,
+                completedAt: summary.completedAt,
+                observedOrder: eventOrder,
+                description: summary.errorDescription ?? "알 수 없는 동기화 오류"
+            )
+            // CloudKit can deliver completion notifications out of order.
+            if summary.kind != .unknown,
+               let recoveredStart = successfulStarts[summary.kind],
+               failure.precedes(recoveredStart) {
+                eventErrorsByID.removeValue(forKey: summary.identifier)
+                eventErrorOrder.removeAll { $0 == summary.identifier }
+            } else {
+                eventErrorsByID[summary.identifier] = failure
+                eventErrorOrder.removeAll { $0 == summary.identifier }
+                eventErrorOrder.append(summary.identifier)
+            }
         }
         refreshSyncingState()
         refreshSyncErrorDescription()
@@ -206,6 +269,7 @@ public final class CloudKitSyncMonitor {
         accountStatusErrorDescription = nil
         eventErrorsByID = [:]
         eventErrorOrder = []
+        successfulStarts = [:]
         syncAdvisoryDescription = nil
         refreshSyncErrorDescription()
         dataIssueDescription = nil
@@ -217,7 +281,7 @@ public final class CloudKitSyncMonitor {
 
     private func refreshSyncErrorDescription() {
         let latestEventError = eventErrorOrder.reversed().lazy.compactMap {
-            self.eventErrorsByID[$0]
+            self.eventErrorsByID[$0]?.description
         }.first
         syncErrorDescription = accountStatusErrorDescription ?? latestEventError
     }
