@@ -10,7 +10,7 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은 유지한다.
 
 CloudKit Production은 V11까지 배포됐다. iOS·iPadOS·내장 watchOS 및 macOS 최신 업로드는
-[TestFlight 1.0 (100)](docs/releases/TESTFLIGHT_BUILD_100.md)이며, 2026-12-02
+[TestFlight 1.0 (101)](docs/releases/TESTFLIGHT_BUILD_101.md)이며, 2026-12-03
 업로드 성공·Apple 패키지 처리 시작을 확인했다. 정식 Xcode 27.2·SDK 27.2로 전환했고
 이번 업로드 로그에 ITMS-90725 경고는 없다.
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.
@@ -23,12 +23,16 @@ CarPlay Live Activity는 ‘할 일’ 상태 문구 대신 작업 제목을 최
 **watchOS 10·SE 1세대용 iPhone 연동 모드**와
 watchOS 11 이상 독립 동기화를 유지한다. 총 12개 테마의 출처와 배색 기준은
 [앱 테마](docs/THEMES.md)에 정리했다.
-build 100의 전체 플랫폼 회귀, 공통 Debug 797개·Release 792개 테스트와 양 플랫폼 Production 패키지 6번들 검사가 통과했다.
-새 iOS 27.2의 iPhone 17e에서 입력·시작·복구 선택 테스트 13개도 통과했다.
+build 101의 전체 플랫폼 회귀, 공통 Debug 834개·Release 829개 테스트와 양 플랫폼 Production 패키지 6번들 검사가 통과했다.
+작업·회고 동시 편집 보호, 메모 초안 복구와 알림·위젯 보완을 포함한다.
+기능 입력 536개의 SHA 일치로 직전 UI 11개·알림 hosted 6개 성공 결과를 재사용했다.
 Debug 42개·Release 10개는 실행 조건에 따라 건너뛰었다. Apple 처리 완료·TestFlight 설치,
 실제 CarPlay·Watch Smart Stack 표시, 실기기 원격 동기화 지연 비교와
 기존 잠금 화면·Watch·Mac 인수의 미확인 항목은 유지한다.
 최신 상태, 남은 확인, 기능별 계획과 과거 결과는 [문서 지도](docs/README.md)에 모았다.
+공개 정책·지원 페이지, 스토어 소개·심사 안내와 실제 제출 전 남은 항목은
+[App Store 출시 준비](docs/app-store/LAUNCH_READINESS.md)를 따른다. 출시 준비의 새 안내 화면은
+이미 업로드한 build 101에 포함되어 있지 않다.
 
 ## 시작하기
 

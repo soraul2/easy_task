@@ -1,0 +1,127 @@
+{
+  "captured_at": "2026-12-03",
+  "binary_version": "1.0",
+  "platform_runtime": "iOS/iPadOS/watchOS Simulator 27.2; native macOS 27.0.1 (build 26A434)",
+  "capture_kind": "native app UI with synthetic local fixtures; isolated Simulator products and an isolated Mac Debug clone, not final Release archives",
+  "app_information_screen_included": false,
+  "status": "candidates only; not uploaded to App Store Connect",
+  "files": [
+    {
+      "file": "iphone/01-board-1206x2622.png",
+      "width": 1206,
+      "height": 2622,
+      "format": "RGB PNG without alpha",
+      "sha256": "87d13fdbf7152e1532c60ec90da2760885df97b1a63369b2e5619a73911e8025",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "iphone/03-archive-1206x2622.png",
+      "width": 1206,
+      "height": 2622,
+      "format": "RGB PNG without alpha",
+      "sha256": "e58390b0310d7b668ce38ea46053dc34d2969f57c41ee216b5a4ad845bb12add",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "iphone/04-review-1206x2622.png",
+      "width": 1206,
+      "height": 2622,
+      "format": "RGB PNG without alpha",
+      "sha256": "258a3e3ffad3606c479f03014572abdcdb5376db9548e674a4f507fed34aeccc",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "iphone/05-memo-1206x2622.png",
+      "width": 1206,
+      "height": 2622,
+      "format": "RGB PNG without alpha",
+      "sha256": "5569b8cffa1c6a23093037f84092746dd1c58e0992e8416d0cb2d1c5170af748",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "ipad/01-board-2064x2752.png",
+      "width": 2064,
+      "height": 2752,
+      "format": "RGB PNG without alpha",
+      "sha256": "47ddf883926b22afc9fe43ad976bc299f7cd2bebe424b695002a09c9016ecedc",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "watch/01-today-416x496.png",
+      "width": 416,
+      "height": 496,
+      "format": "RGB PNG without alpha",
+      "sha256": "94568fe97409a1157dcee9c492667e1db5267317a82481e599ae330027ad5d5c",
+      "capture_content": "Today overview: 2 remaining tasks, 1 completed task, 1 event from in-memory demo records",
+      "raw_sha256": "40219d9081857a6e02ddb5a844649fcb447cbad1cd9cd0fabc4f3f031ff408e9",
+      "all_rgb_pixels_identical_to_opaque_raw": true,
+      "provenance": ".local/app-store-launch-20261203/screenshots/watch-provenance.json",
+      "capture_source": "simulator_debug_build_100"
+    },
+    {
+      "file": "macos/01-board-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "format": "RGB JPEG without alpha",
+      "sha256": "a791226f075d9263fce2d39caa5a4468fe7da3b6582d863b7ff899e5b8b12a4c",
+      "capture_source": "macos_launch_preparation_debug_source_553",
+      "direct_window_capture": true,
+      "resized_cropped_composited_or_retouched": false,
+      "provenance": ".local/app-store-launch-20261203/macos-capture/board-final-jpeg-02.json"
+    },
+    {
+      "file": "macos/02-calendar-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "format": "RGB JPEG without alpha",
+      "sha256": "85c9d021dd05f1aa146f6456c57dc29bb402f21d8f0264eb917c58523a4db18c",
+      "capture_source": "macos_launch_preparation_debug_source_553",
+      "direct_window_capture": true,
+      "resized_cropped_composited_or_retouched": false,
+      "provenance": ".local/app-store-launch-20261203/macos-capture/calendar-final-jpeg-01.json"
+    },
+    {
+      "file": "macos/03-memo-1440x900.jpg",
+      "width": 1440,
+      "height": 900,
+      "format": "RGB JPEG without alpha",
+      "sha256": "54de1a15e42c58e44dd703fab7d6a8ac15b3824848da348bd896e0e4deff0ca1",
+      "capture_source": "macos_launch_preparation_debug_source_553",
+      "direct_window_capture": true,
+      "resized_cropped_composited_or_retouched": false,
+      "provenance": ".local/app-store-launch-20261203/macos-capture/memo-final-jpeg-01.json"
+    }
+  ],
+  "capture_sources": {
+    "simulator_debug_build_100": {
+      "platforms": [
+        "iphone",
+        "ipad",
+        "watch"
+      ],
+      "binary_version": "1.0",
+      "binary_build": "100",
+      "app_information_ui_available": false,
+      "description": "Existing Debug products whose feature inputs were compared during build-101 preparation; not the final Release archive.",
+      "provenance": [
+        ".local/app-store-launch-20261203/screenshots/provenance.json",
+        ".local/app-store-launch-20261203/screenshots/watch-provenance.json"
+      ]
+    },
+    "macos_launch_preparation_debug_source_553": {
+      "platforms": [
+        "macos"
+      ],
+      "binary_version": "1.0",
+      "binary_build": "101",
+      "app_information_ui_available": true,
+      "source_state": "uncommitted launch-preparation source snapshot",
+      "source_base_commit": "d68371743f12d60e2d15af48ce27e88f398e0f9f",
+      "source_file_count": 553,
+      "source_manifest_sha256": "2c75340c1b03d48fb6a7a6498f25041cac725c0a1fd5b08fe0c7737c852dac38",
+      "is_uploaded_build_101_binary": false,
+      "description": "Native 1440x900 window of an isolated Debug clone built from the new App Information UI snapshot. Version/build are metadata only; this is not the previously uploaded build-101 binary.",
+      "provenance": ".local/app-store-launch-20261203/macos-capture/capture-status.json"
+    }
+  }
+}

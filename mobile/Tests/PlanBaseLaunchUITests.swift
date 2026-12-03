@@ -426,7 +426,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
             let dateTitle = app.descendants(matching: .any)["board-date-title"].firstMatch
             XCTAssertTrue(dateTitle.waitForExistence(timeout: 15))
             XCTAssertTrue(isHorizontallyContained(dateTitle, in: app.windows.firstMatch))
-            XCTAssertTrue(app.buttons["board-status-filter-menu"].isHittable)
+            let statusFilter = app.buttons["board-status-filter-menu"]
+            XCTAssertTrue(scrollToHittable(statusFilter, in: app.scrollViews["board-accessibility-scroll"]))
+            XCTAssertTrue(statusFilter.isHittable)
             addReferenceScreenshot(named: "adaptive-AX5-\(theme)-board")
 
             tapRootDestination("캘린더", in: app)
@@ -2907,6 +2909,57 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(scrollToHittable(white, in: app.scrollViews.firstMatch))
         white.tap()
         app.navigationBars["테마"].buttons["완료"].tap()
+    }
+
+    @MainActor
+    func testAppInformationLinksPreserveThemeAndBoardDraft() {
+        for (size, sizeArguments) in [("standard", [String]()),
+                                      ("AX5", ["--ui-testing-accessibility-text-size"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "--ui-testing-empty-board",
+                                   "--ui-testing-theme=midnightBlue"] + sizeArguments
+            app.launch()
+            let draft = "Keep draft after app information \(size)"
+            let field = app.textFields["해당 날짜에 할 일 입력"]
+            let boardScroll = app.scrollViews["board-accessibility-scroll"]
+            XCTAssertTrue(field.waitForExistence(timeout: 15))
+            XCTAssertTrue(scrollToHittable(field, in: boardScroll))
+            field.tap()
+            field.typeText(draft)
+            app.buttons["board-theme-button"].tap()
+            let themeTitle = app.navigationBars["테마"]
+            XCTAssertTrue(themeTitle.waitForExistence(timeout: 5))
+            let themeSelection = app.staticTexts["theme-current-selection"]
+            XCTAssertTrue(themeSelection.waitForExistence(timeout: 5))
+            let selectedTheme = themeSelection.label
+            let informationButton = app.buttons["theme-app-information-button"]
+            XCTAssertTrue(informationButton.waitForExistence(timeout: 5))
+            informationButton.tap()
+
+            let informationTitle = app.navigationBars["앱 정보"]
+            XCTAssertTrue(informationTitle.waitForExistence(timeout: 5))
+            let informationList = app.collectionViews.firstMatch
+            XCTAssertTrue(informationList.waitForExistence(timeout: 5))
+            for identifier in ["app-information-privacy-policy", "app-information-support",
+                               "app-information-support-email"] {
+                let destination = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+                XCTAssertTrue(scrollToHittable(destination, in: informationList), identifier)
+                XCTAssertTrue(isHorizontallyContained(destination, in: app.windows.firstMatch), identifier)
+                // Verify the entry points without opening a website or composing a message.
+                if identifier == "app-information-support-email" {
+                    XCTAssertTrue(destination.label.contains("goxodn@naver.com"))
+                }
+            }
+            addReferenceScreenshot(named: "app-information-links-\(size)")
+            app.buttons["app-information-close"].tap()
+            XCTAssertTrue(informationTitle.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(themeTitle.waitForExistence(timeout: 5))
+            XCTAssertEqual(themeSelection.label, selectedTheme)
+            themeTitle.buttons["완료"].tap()
+            XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, draft)
+            app.terminate()
+        }
     }
 
     @MainActor

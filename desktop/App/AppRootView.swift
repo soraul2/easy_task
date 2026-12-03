@@ -55,6 +55,7 @@ struct AppRootView: View {
     @State private var syncMonitor = CloudKitSyncMonitor()
     @State private var activityImportCoordinator: TaskActivityImportCoordinator?
     @State private var themePreferences = ThemePreferenceStore.shared
+    @State private var showsAppInformation = false
     @AppStorage(AppTheme.storageKey) private var selectedThemeID = AppThemePreset.defaultID
 
     private var cloudKitEnabled: Bool {
@@ -89,6 +90,7 @@ struct AppRootView: View {
                     CloudKitSyncStatusButton(monitor: syncMonitor)
                 }
                 ThemeSelectorButton(selectedThemeID: $selectedThemeID)
+                appInformationButton
             }
             .padding(.bottom, 20)
         }
@@ -193,6 +195,31 @@ struct AppRootView: View {
             if case nil = takePendingStartupOpenURLs { handleDeepLink(url) }
         }
         .preferredColorScheme(preferredThemeColorScheme)
+        .sheet(isPresented: $showsAppInformation) {
+            PlanBaseAppInformationView(
+                operatorName: PlanBasePublicInformation.operatorName,
+                supportEmail: PlanBasePublicInformation.supportEmail,
+                privacyPolicyURL: PlanBasePublicInformation.privacyPolicyURL,
+                supportURL: PlanBasePublicInformation.supportURL
+            )
+        }
+    }
+
+    private var appInformationButton: some View {
+        Button { showsAppInformation = true } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 54, height: 44)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(AppTheme.primaryText)
+        .padding(8)
+        .background(AppTheme.floatingBar, in: Capsule())
+        .overlay { Capsule().stroke(AppTheme.border, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+        .help("앱 정보 및 지원")
+        .accessibilityLabel("앱 정보 및 지원")
+        .accessibilityIdentifier("app-information-button")
     }
 
     private var bottomContentInset: CGFloat {

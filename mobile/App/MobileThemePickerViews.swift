@@ -8,6 +8,7 @@ struct MobileThemePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selectedThemeID: String
     @State private var selectedSection = MobileThemePickerSection.palette
+    @State private var showsAppInformation = false
 
     private var columns: [GridItem] {
         if dynamicTypeSize.isAccessibilitySize {
@@ -75,10 +76,25 @@ struct MobileThemePickerSheet: View {
             .background(AppTheme.background)
             .navigationTitle("테마")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { doneToolbar }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("앱 정보") { showsAppInformation = true }
+                        .accessibilityIdentifier("theme-app-information-button")
+                }
+                doneToolbar
+            }
         }
         .tint(AppTheme.accent)
         .preferredColorScheme(AppThemePreset.preset(for: selectedThemeID).preferredColorScheme)
+        .sheet(isPresented: $showsAppInformation) {
+            PlanBaseAppInformationView(
+                operatorName: PlanBasePublicInformation.operatorName,
+                supportEmail: PlanBasePublicInformation.supportEmail,
+                privacyPolicyURL: PlanBasePublicInformation.privacyPolicyURL,
+                supportURL: PlanBasePublicInformation.supportURL
+            )
+            .environment(\.dynamicTypeSize, dynamicTypeSize)
+        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(AppTheme.background)

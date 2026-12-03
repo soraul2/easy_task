@@ -9,6 +9,7 @@
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원 페이지와 앱 내 안내, 스크린샷 9장 준비. ASC 한국어 소개·심사 연락처·무료·한국 설정 저장. 신규 안내를 포함한 build 102 준비 중이며 최종 빌드·실기기 인수·소유자 규정 응답 필요 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
 | 메모 개선 | 글 메모·체크리스트 중심 UI, 이전 필기 읽기 전용 보존, 입력·검색·진행률과 iPad 열 전환 개선(build 96). [구현·검증 기록](plans/completed/MEMO_TEXT_CHECKLIST_SIMPLIFICATION.md) |
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
@@ -50,6 +51,7 @@
 
 | 문서 | 찾을 내용 |
 |---|---|
+| [App Store 출시 준비](app-store/LAUNCH_READINESS.md) | 공개 정책·지원, 한국어 메타데이터·심사 안내, 이미지 규격, 실제 심사 제출 전 남은 확인 |
 | [빠른 시작](../README.md) | 앱 소개, 개발 환경, scheme, 기본 검증 명령 |
 | [에이전트 작업 지도](../AGENTS.md) | 접근 제한, 변경 경계, 기능별 수정 위치 |
 | [프로젝트 구조](../PROJECT_STRUCTURE.md) | 디렉터리·주요 진입점·파일 추가 규칙 |

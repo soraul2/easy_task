@@ -1,0 +1,28 @@
+:root { color-scheme: light dark; --background: #f7f8fc; --panel: #fff; --text: #17253b; --secondary: #4f5e73; --accent: #1659bb; --border: #dbe1eb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--text); font: 17px/1.85 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+header, main, footer { width: min(100% - 48px, 850px); margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 28px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.brand { font-weight: 800; color: var(--text); text-decoration: none; }
+nav { display: flex; gap: 20px; flex-wrap: wrap; font-size: .88rem; }
+a { color: var(--accent); text-underline-offset: 4px; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; border-radius: 3px; }
+nav a[aria-current="page"] { font-weight: 750; }
+main { padding-block: 64px; }
+.eyebrow { font-size: .83rem; font-weight: 750; letter-spacing: .08em; color: var(--accent); }
+h1 { font-size: clamp(2rem, 7vw, 3.2rem); line-height: 1.35; letter-spacing: -.04em; margin-block: 16px 28px; }
+.lead { font-size: 1.12rem; color: var(--secondary); max-width: 720px; }
+.date { margin-top: 32px; font-size: .88rem; color: var(--secondary); }
+section { margin-top: 38px; }
+h2 { font-size: 1.23rem; line-height: 1.6; margin-bottom: 10px; }
+p { margin-block: 10px 18px; }
+ol { padding-left: 1.5em; }
+li { margin-bottom: 8px; }
+.contact { display: inline-flex; gap: 18px; align-items: center; background: var(--accent); color: #fff; padding: 12px 22px; border-radius: 12px; text-decoration: none; font-weight: 700; margin-top: 15px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; }
+.cards > a { padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); text-decoration: none; }
+.cards p { color: var(--secondary); }
+footer { padding-block: 24px 48px; border-top: 1px solid var(--border); font-size: .85rem; color: var(--secondary); }
+@media (max-width: 520px) { header, main, footer { width: min(100% - 36px, 850px); } main { padding-block: 42px; } }
+@media (prefers-color-scheme: dark) { :root { --background: #111a29; --panel: #1c293c; --text: #f0f4fc; --secondary: #b8c6dc; --accent: #98c2ff; --border: #35445b; } .contact { color: #111a29; } }
