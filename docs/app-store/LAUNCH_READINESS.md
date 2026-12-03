@@ -2,7 +2,7 @@
 
 기준일: 2026-12-03. 앱 Apple ID `6792667826`, 버전 `1.0`.
 준비 자료와 실제 App Store Connect 등록·심사·공개 상태를 구분한다.
-이 문서는 공개 출시 승인이나 실기기 인수 완료 기록이 아니다.
+심사 제출·공개 상태와 소유자의 실기기 사용 수용, 독립 시험 결과를 구분한다.
 
 ## 현재 판단
 
@@ -19,6 +19,10 @@ iOS·Mac build 101은 이번 ASC 로그인 후 `제출 준비 완료`를 확인�
 App Store Connect에서 양 플랫폼 102의 `제출 준비 완료`를 확인했다.
 [build 102 배포 기록](../releases/TESTFLIGHT_BUILD_102.md)을 따른다.
 
+소유자는 실제 사용 중인 기기 상태를 수용하고 추가 실기기 인수로 제출을 보류하지 않도록 했다.
+양 플랫폼 초안 검증을 완료한 뒤 소유자의 명시적 제출 승인에 따라 18:13 KST 심사를 접수했다.
+새로고침 후 iOS·Mac 1.0(102)의 `심사 대기 중`과 수동 출시 설정을 확인했다.
+
 ## 준비 현황
 
 | 항목 | 확인 내용과 남은 일 |
@@ -27,11 +31,11 @@ App Store Connect에서 양 플랫폼 102의 `제출 준비 완료`를 확인했
 | 아이콘·권한·외부 SDK | 아이콘 12항목 파일/치수, iOS·Watch 1024 이미지 RGB, 개인정보 manifest 사용 사유 확인. iOS는 사진 선택기·Mac은 파일 선택창 사용, 외부 SDK 의존성 없음. iOS 소스·build 101 Production의 `UILaunchScreen` 존재 확인 |
 | 문의 정보 | 사용자 확인: `goxodn@naver.com`, 개인 운영. 공개 표시명은 `PlanBase 개인 개발자`이며 법적 실명 확인을 뜻하지 않음 |
 | 개인정보·지원 웹 | [개인정보처리방침](https://soraul2.github.io/easy_task/privacy.html)·[지원](https://soraul2.github.io/easy_task/support.html) 공개 완료. HTTPS 200·연락처·상호 링크·로컬 원문 SHA 일치 확인. [사이트 소스](site/) |
-| 앱 내부 안내 | iOS 테마 → 앱 정보, Mac 하단 정보 버튼. 개인정보 원문·지원·이메일과 오프라인 요약. 신규 iPhone UI 검사 기본/AX5 통과. Mac 격리 앱의 정보 시트 실제 화면 확인. 최종 TestFlight 실기기 인수 대기 |
+| 앱 내부 안내 | iOS 테마 → 앱 정보, Mac 하단 정보 버튼. 개인정보 원문·지원·이메일과 오프라인 요약. 신규 iPhone UI 검사 기본/AX5 통과. Mac 격리 앱의 정보 시트 실제 화면 확인. 실기기 사용 상태는 소유자가 수용 |
 | 스토어 문구 | [한국어 설명·심사 노트](APP_STORE_METADATA_KO.md), [기계 검사 원본](metadata-ko.json). 무료·한국 첫 출시, 앱 내 구입·구독·광고 없음. 양 플랫폼 ASC 저장 후 원문 일치 대조 |
 | 스크린샷 | [iPhone 4장·iPad 1장·Watch 1장·Mac 3장](screenshots/README.md), 총 9장 육안·규격·무알파 검증 및 ASC 등록·새로고침 후 수량 확인 완료. 정상 합성 예시의 격리 Debug 화면이며 최종 Release 캡처와 구분 |
 | App Store Connect | iOS·Mac 1.0에 소개·키워드·지원 URL·심사 노트·비공개 심사 연락처·저작권, 이름·부제·생산성 카테고리 저장. 무료·한국만 출시 설정. 양 플랫폼 build 102 선택·저장 후 새로고침 유지 확인 |
-| 공개 출시 | 두 플랫폼 수동 출시 설정. 심사 추가·제출·공개·약관 동의는 실행하지 않음. 소유자 확인·위임에 따라 App Privacy URL과 데이터 미수집 응답을 게시했고 새로고침 후 게시·미수집 표시 유지 확인 |
+| 심사·공개 | 소유자 승인 후 iOS·Mac 1.0(102) 각각 심사 제출, 새로고침 후 `심사 대기 중` 확인. 두 플랫폼 수동 출시 설정 유지. App Privacy URL·미수집 게시 확인. 심사 승인·공개는 대기 중이며 약관 변경·동의는 실행하지 않음 |
 | 연령·계정 규정 | 설문 저장·새로고침 후 Apple 계산 4+·대한민국 전체. 무료 앱 계약 활성화됨. 한국만 출시·EU 배포 계획 없음에 근거한 DSA 응답 저장. 소유자 확인에 따른 한국 BRN 없음·타사 콘텐츠 없음 응답 저장. 한국 연락처는 소유자 이메일 인증 후 활성화됐으며 새로고침 후 연락 이메일·BRN 없음·콘텐츠 권리 없음 유지 확인 |
 
 ## App Store Connect에서 채울 항목
@@ -52,8 +56,8 @@ App Store Connect에서 양 플랫폼 102의 `제출 준비 완료`를 확인했
 7. 사용자 결정은 무료(`price=0`)·한국(`KOR`) 첫 출시이며 앱 내 구입·구독·광고는 없다.
    실제 ASC 가격·제공 국가가 이 결정과 같은지 확인한다. 계정 계약 상태·약관 동의,
    사업자 여부와 DSA의 trader 자기 판단은 계정 소유자가 확인한다.
-8. 첫 출시 공개 방식은 양 플랫폼 수동 공개로 저장했다.
-   모든 정보와 실기기 인수 완료 후 `Add for Review` → `Submit for Review`를 진행한다.
+8. 양 플랫폼 수동 공개를 유지한 채 초안 검증과 `Submit for Review` 접수를 완료했다.
+   Apple 승인 후 플랫폼별 수동 공개를 진행한다.
 
 접근성 Nutrition Label은 현재 공식 안내상 선택 사항이다. 기기별로 모든 주요 작업을
 해당 보조 기능으로 완료할 수 있는지 평가한 뒤 지원 여부를 선언한다. 이번 한 화면의
@@ -103,9 +107,11 @@ JPEG/PNG, 알파·투명도 없음. 이 프로젝트에서 사용할 후보 규�
 현재 SDK 27.1 이상 앱에 대한 iPhone Duo 스크린샷의 2027년 4월 예고 요건도
 공식 표에 있으므로 그 이후 제출 시 다시 확인한다.
 
-## 실기기 최종 인수
+## 실기기 참고 점검
 
-아래는 현재 미확인 상태다. 시뮬레이터·서명 검사·과거 빌드 결과를 실기기 통과로 바꾸지 않는다.
+소유자는 실제 사용 중인 기기 상태를 수용했다. 아래 상세 항목은 독립 검증 결과가 없는
+참고 점검 목록으로 유지하며 심사 제출을 보류하는 조건으로 사용하지 않는다.
+시뮬레이터·서명 검사·과거 빌드 결과는 해당 범위의 검증 기록으로 보존한다.
 
 - TestFlight 최종 빌드 실제 설치와 기존 데이터 업그레이드, 앱 정보 링크·문의 주소 확인.
 - 같은 Apple 계정의 iPhone ↔ Mac에서 작업·체크리스트·일정·템플릿·빠른 입력어·회고 사진·메모·완료 활동·종료 집중 기록 왕복.
@@ -167,7 +173,7 @@ Mac 앱 정보 시트 표시 증거도 로컬에 보존했다. 모두 최종 Rel
 `followup-source-context.json`, `followup-ui-status.json`, `followup-ui.xcresult`,
 `final-independent-review.json`에 보존한다. ASC 필드 저장과 스크린샷 등록 상태는
 같은 폴더 `asc/`의 실제 UI 증거로 별도 확인하며, 연령·계정 규정 증거는 `.local/asc/`에
-보존한다. 심사 제출·공개는 실행하지 않았다.
+보존한다. 심사 제출을 완료했고 Apple 승인과 수동 공개를 기다린다.
 
 양 플랫폼 1.0의 build 102 선택·저장·새로고침 증거는
 `.local/app-store-launch-20261203/asc/ios-build102-selected-summary-20261203.json`과
@@ -176,6 +182,11 @@ Mac 앱 정보 시트 표시 증거도 로컬에 보존했다. 모두 최종 Rel
 연락처를 다시 대조한 결과는 `asc/metadata-after-build102-selected-summary.json`에 보존한다.
 업로드 성공·Apple 처리 완료·소스 불변의 후속 독립 근거는 `.local/releases/build-102/`의
 `post-upload-verification.json`·`post-upload-asc-ready-verification.json`이다.
+
+심사 접수는 `.local/app-store-launch-20261203/asc/submission-actual-ios-summary-20261203.json`과
+`.local/asc/mac-actual-submit-20261203-01-persisted-full-proof.json`에서 확인했다.
+루트의 별도 App Review 목록 새로고침 증거 `asc/submission-actual-review-overview-root.json`에도
+iOS·macOS 1.0 각각 1개 항목과 `심사 대기 중` 상태가 함께 표시된다.
 
 웹 정책·지원의 기준 소스는 `docs/app-store/site/`, 실제 공개 소스는 별도 `gh-pages`다.
 작업 브랜치 문서를 고치는 것만으로 공개 페이지가 갱신되지는 않는다. 정책 변경 때는

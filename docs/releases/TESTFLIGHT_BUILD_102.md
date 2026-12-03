@@ -1,9 +1,10 @@
-# TestFlight 1.0 (102) — 앱 정보·개인정보·지원 진입점, 업로드·처리 완료
+# TestFlight 1.0 (102) — 앱 정보·개인정보·지원 진입점, 업로드·심사 제출 완료
 
 2026-12-03 iOS·iPadOS·내장 watchOS는 17:59:44.504 KST, macOS는 17:59:57.918 KST에
 두 번째 업로드가 exit 0으로 성공했다. 이후 App Store Connect TestFlight 빌드 목록에서
-양 플랫폼 102의 `제출 준비 완료` 상태를 확인했다. 실제 TestFlight 설치·App Store 심사 제출은
-확인하지 않았다. 첫 계정 인증 실패 기록과 검증한 배포 입력은 그대로 보존한다.
+양 플랫폼 102의 `제출 준비 완료` 상태를 확인했다. 이후 소유자의 실기기 사용 수용과
+명시적 제출 승인에 따라 18:13 KST 양 플랫폼 App Store 심사를 접수했고 `심사 대기 중`을
+확인했다. 첫 계정 인증 실패 기록과 검증한 배포 입력은 그대로 보존한다.
 
 ## 변경 범위
 
@@ -109,11 +110,22 @@ Apple 처리 완료도 대조했다. 이 상태는 실제 기기 설치·App Sto
 선택 근거는 `.local/app-store-launch-20261203/asc/ios-build102-selected-summary-20261203.json`과
 `.local/asc/mac-build102-selected-summary-20261203T090550Z.json`이다.
 저장 후 양 플랫폼의 공개 문구·비공개 연락처를 로컬 메타데이터 원본과 다시 대조했다.
-이는 심사 항목 추가·제출·공개와 별개의 초안 설정이다.
+이는 최종 접수 전에 완료한 초안 설정 기록이다.
+
+## App Store 심사 접수
+
+소유자의 명시적 승인 후 iOS·macOS 각각 1.0(102) 항목의 최종 제출 버튼을 한 번씩
+실행했다. 각 플랫폼에서 `1개의 항목 제출됨` 성공 응답을 받았고, 새로고침 후 정확한
+빌드 102와 `심사 대기 중`, 수동 출시 설정이 유지됨을 확인했다. 별도 App Review 목록에서도
+18:13 KST iOS·macOS 제출 각각 1개 항목과 같은 대기 상태를 확인했다.
+
+접수 근거는 `.local/app-store-launch-20261203/asc/submission-actual-ios-summary-20261203.json`,
+`.local/asc/mac-actual-submit-20261203-01-persisted-full-proof.json`,
+`.local/app-store-launch-20261203/asc/submission-actual-review-overview-root.json`이다.
+무료·한국 한정·승인 후 수동 공개를 유지하며 심사 승인이나 App Store 공개는 아직 확인하지 않았다.
 
 ## 출시 준비와 최종 인수
 
-[출시 준비 현황](../app-store/LAUNCH_READINESS.md)을 따른다. Apple 처리 완료·제출 준비 상태는
-확인했으며, 실제 TestFlight 설치·기존 데이터 업그레이드, 운영 CloudKit 왕복과 OS 알림·
-Watch·CarPlay·입력 체감 인수는 별도다.
-App Store 심사 제출이나 공개 완료 기록이 아니다.
+[출시 준비 현황](../app-store/LAUNCH_READINESS.md)을 따른다. 소유자가 실제 사용 상태를
+수용했으며, 개별 기기·OS의 설치·CloudKit 왕복·알림·Watch·CarPlay·입력 체감 매트릭스에 대한
+독립 검증 기록은 별도로 유지한다. 현재 App Store 심사 승인과 수동 공개를 기다린다.

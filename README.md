@@ -11,8 +11,10 @@ V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은
 
 CloudKit Production은 V11까지 배포됐다. iOS·iPadOS·내장 watchOS 및 macOS 최신 업로드는
 [TestFlight 1.0 (102)](docs/releases/TESTFLIGHT_BUILD_102.md)이며, 2026-12-03
-iOS 17:59:44·macOS 17:59:57 KST 업로드 성공 후 양 플랫폼 `제출 준비 완료`를 확인했다. 정식 Xcode 27.2·SDK 27.2로 전환했고
+iOS 17:59:44·macOS 17:59:57 KST 업로드 성공 후 TestFlight 목록에서 양 플랫폼 `제출 준비 완료`를 확인했다. 정식 Xcode 27.2·SDK 27.2로 전환했고
 이번 업로드 로그에 ITMS-90725 경고는 없다.
+2026-12-03 양 플랫폼 App Store 버전 1.0(102)을 심사에 제출했고 `심사 대기 중`을 확인했다.
+무료·한국 한정·승인 후 수동 출시 설정을 유지한다.
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.
 iPhone·iPad·Mac 시작 화면에는 저장된 테마와 동작 줄이기를 반영한 로딩 애니메이션을 제공한다.
 CarPlay Live Activity는 ‘할 일’ 상태 문구 대신 작업 제목을 최대 4줄로 표시한다.
@@ -32,7 +34,8 @@ Debug 42개·Release 10개는 실행 조건에 따라 건너뛰었다. TestFligh
 최신 상태, 남은 확인, 기능별 계획과 과거 결과는 [문서 지도](docs/README.md)에 모았다.
 공개 정책·지원 페이지, 스토어 소개·심사 안내와 실제 제출 전 남은 항목은
 [App Store 출시 준비](docs/app-store/LAUNCH_READINESS.md)를 따른다. build 102는 앱 정보 화면에서
-개인정보처리방침·지원·이메일 문의를 제공한다. App Store 심사 제출·공개와 실기기 인수는 별도다.
+개인정보처리방침·지원·이메일 문의를 제공한다. 실기기 사용 상태는 소유자가 수용했으며,
+App Store 심사 승인과 수동 공개를 기다린다.
 
 ## 시작하기
 
