@@ -1,8 +1,9 @@
-# TestFlight 1.0 (102) — 앱 정보·개인정보·지원 진입점, 업로드 인증 대기
+# TestFlight 1.0 (102) — 앱 정보·개인정보·지원 진입점, 업로드·처리 완료
 
-2026-12-03 고정 소스의 전체 게이트·서명 archive·로컬 Production 패키지 검증을
-완료했다. iOS·macOS 업로드 첫 시도는 Xcode 계정 인증 단계에서 모두 exit 70으로
-실패했으며 재시도 대기 상태다. 업로드 성공·Apple 처리 시작·심사 제출 기록이 아니다.
+2026-12-03 iOS·iPadOS·내장 watchOS는 17:59:44.504 KST, macOS는 17:59:57.918 KST에
+두 번째 업로드가 exit 0으로 성공했다. 이후 App Store Connect TestFlight 빌드 목록에서
+양 플랫폼 102의 `제출 준비 완료` 상태를 확인했다. 실제 TestFlight 설치·App Store 심사 제출은
+확인하지 않았다. 첫 계정 인증 실패 기록과 검증한 배포 입력은 그대로 보존한다.
 
 ## 변경 범위
 
@@ -67,7 +68,7 @@ IPA 내부 실행 파일·Info.plist 8개의 바이트를 대조했고, Mac PKG�
 첫 준비 시 tar 기본 권한 차이를 검증 guard가 거절한 부분 결과도 보존했으며,
 실제 배포 입력은 commit 권한과 일치하는 별도 canonical tar다.
 
-## 업로드 첫 시도와 대기 상태
+## 업로드 첫 실패·두 번째 성공과 Apple 처리 상태
 
 업로드 전 preflight에서 실제 원격 ref·고정 commit, 소스/tar 565개,
 전체 게이트·도구 체인·독립 검토·로컬 패키지 해시를 확인했다. 검증한 같은 archive를
@@ -78,19 +79,41 @@ Xcode가 다시 export하는 업로드 방식이며, 로컬 IPA/PKG 파일의 �
 |---|---|---|---|
 | iOS·iPadOS·내장 watchOS | 01 | 17:45:46 | exit 70, `Failed to Use Accounts`, `EXPORT FAILED` |
 | macOS | 01 | 17:45:45 | exit 70, `Failed to Use Accounts`, `EXPORT FAILED` |
+| iOS·iPadOS·내장 watchOS | 02 | 17:59:44.504 | exit 0, 업로드 성공·Apple 처리 시작 |
+| macOS | 02 | 17:59:57.918 | exit 0, 업로드 성공·Apple 처리 시작 |
 
-두 로그에 `Upload succeeded.`·`Uploaded package is processing.`·`EXPORT SUCCEEDED`
-성공 표시는 없다. App Store Connect 브라우저 로그인과 별도로 Xcode 초기 설정·
-Settings → Accounts의 로그인 상태를 확인한 뒤, 검증 입력을 유지한 새 attempt로
-재시도할 예정이다. 이 문서 갱신 시점에는 재시도를 실행하거나 성공을 확인하지 않았다.
-계정 식별자·자격 증명은 이 기록에 포함하지 않는다.
+첫 시도의 인증 실패 로그·상태는 보존했다. Xcode 초기 설정·Accounts 인증을 확인한 뒤
+새 attempt 02로 재시도했다. 재시도 preflight의 문서 HEAD는
+`b3478dbafcd36fb71ba67e8e6c3d3f197a0f0248`이며 앱 소스 commit은 위 고정 commit과 같다.
+그 사이 변경은 문서뿐임을 확인했다. 계정 식별자·자격 증명은 이 기록에 포함하지 않는다.
+
+02의 두 로그에서 `Upload succeeded.`·`Uploaded package is processing.`·`EXPORT SUCCEEDED`를
+각각 한 번씩 확인했다. `ITMS-90725`를 포함한 ITMS 코드·error·warning 기록은 없다.
+업로드 후에도 고정 소스 565개·tar·6개 helper, archive 6개와 Production 6개 번들의
+실행 파일·Info SHA 및 로컬 IPA/PKG 해시가 검증 기록과 일치한다.
+
+업로드 로그가 직접 증명하는 것은 업로드 성공과 Apple 처리 시작이다. 별도의 후속 UI 증거인
+`.local/app-store-launch-20261203/asc/testflight-build102-03-ios.json`과
+`testflight-build102-04-macos.json`에서 각 `빌드 102` 행의 `제출 준비 완료` 상태를 확인해
+Apple 처리 완료도 대조했다. 이 상태는 실제 기기 설치·App Store 버전의 심사 제출·공개 완료를
+뜻하지 않는다.
 
 고정 소스·명령·게이트·서명·패키지·실패 로그는 `.local/releases/build-102/`에 보존한다.
 주요 근거는 `local-verification-complete.json`, `independent-package-102-summary.json`,
-`upload-preflight.json`, `upload-ios-01-status.json`·`upload-macos-01-status.json`과 각 로그다.
+`upload-preflight.json`·`retry-02-preflight.json`, 시도 01·02의 플랫폼별 상태·로그,
+`post-upload-verification.json`·`post-upload-asc-ready-verification.json`이다.
+후속 검증 기록은 로그 성공·처리 시작과 UI의 처리 완료 확인을 분리하며 원본 증거를 덮어쓰지 않았다.
+
+양 플랫폼 App Store 버전 `1.0`에 build `102`만 선택해 저장하고 새로고침 후 유지됨을
+확인했다. 수동 출시·소개·심사 연락처·노트와 기존 스크린샷을 보존했다.
+선택 근거는 `.local/app-store-launch-20261203/asc/ios-build102-selected-summary-20261203.json`과
+`.local/asc/mac-build102-selected-summary-20261203T090550Z.json`이다.
+저장 후 양 플랫폼의 공개 문구·비공개 연락처를 로컬 메타데이터 원본과 다시 대조했다.
+이는 심사 항목 추가·제출·공개와 별개의 초안 설정이다.
 
 ## 출시 준비와 최종 인수
 
-[출시 준비 현황](../app-store/LAUNCH_READINESS.md)을 따른다. 실제 TestFlight 처리 완료·설치·
-기존 데이터 업그레이드, 운영 CloudKit 왕복과 OS 알림·Watch·CarPlay·입력 체감 인수는 별도다.
+[출시 준비 현황](../app-store/LAUNCH_READINESS.md)을 따른다. Apple 처리 완료·제출 준비 상태는
+확인했으며, 실제 TestFlight 설치·기존 데이터 업그레이드, 운영 CloudKit 왕복과 OS 알림·
+Watch·CarPlay·입력 체감 인수는 별도다.
 App Store 심사 제출이나 공개 완료 기록이 아니다.
