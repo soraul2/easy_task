@@ -9,25 +9,30 @@
 build 101은 iOS·macOS 업로드 성공과 Apple 처리 시작까지 확인했다.
 공통 Debug 834통과·42skip / Release 829통과·10skip, 전체 플랫폼 빌드와
 서명·Production 패키지 검사는 [배포 기록](../releases/TESTFLIGHT_BUILD_101.md)을 따른다.
-iOS build 101은 이번 ASC 로그인 후 `제출 준비 완료`를 확인했다. 실제 설치는 미확인이다.
+iOS·Mac build 101은 이번 ASC 로그인 후 `제출 준비 완료`를 확인했다. 실제 설치는 미확인이다.
 
 출시 준비 점검에서 앱 내부 개인정보처리방침·지원 진입점과 공개 정책·지원 URL이
 없는 것을 확인했다. 이를 보완한 개발 소스는 build 101 바이너리에 포함되어 있지 않다.
-이를 포함한 build 102를 준비 중이며, 검증·업로드 후 해당 빌드를 심사 대상에 선택해야 한다.
+이를 포함한 build 102의 고정 소스 565개는 17:33:42~17:45:18 KST 전체 게이트와
+서명 archive 6개·로컬 Production 6개 번들 검사를 통과했다. iOS·macOS 업로드 01은
+모두 Xcode 계정 인증 오류로 exit 70이었으며, Xcode Settings → Accounts 로그인 후
+재시도 대기 중이다. [build 102 배포 기록](../releases/TESTFLIGHT_BUILD_102.md)을 따른다.
+업로드·Apple 처리 후 해당 빌드를 심사 대상에 선택해야 한다.
 
 ## 준비 현황
 
 | 항목 | 확인 내용과 남은 일 |
 |---|---|
-| SDK·서명·호환성 | build 101에서 Xcode 27.2·SDK 27.2, 기존 bundle/CloudKit/App Group·V11 유지 확인. 이번 추가 화면에도 모델·권한 변경 없음 |
+| SDK·서명·호환성 | build 102 고정 소스 전체 게이트 exit 0, archive 6개·로컬 Production 6개 번들 검사 통과. Xcode 27.2·SDK 27.2, 기존 bundle/CloudKit/App Group·V11 유지. 양 플랫폼 업로드 01은 인증 오류 exit 70, Xcode 계정 로그인·재시도 대기 |
 | 아이콘·권한·외부 SDK | 아이콘 12항목 파일/치수, iOS·Watch 1024 이미지 RGB, 개인정보 manifest 사용 사유 확인. iOS는 사진 선택기·Mac은 파일 선택창 사용, 외부 SDK 의존성 없음. iOS 소스·build 101 Production의 `UILaunchScreen` 존재 확인 |
 | 문의 정보 | 사용자 확인: `goxodn@naver.com`, 개인 운영. 공개 표시명은 `PlanBase 개인 개발자`이며 법적 실명 확인을 뜻하지 않음 |
 | 개인정보·지원 웹 | [개인정보처리방침](https://soraul2.github.io/easy_task/privacy.html)·[지원](https://soraul2.github.io/easy_task/support.html) 공개 완료. HTTPS 200·연락처·상호 링크·로컬 원문 SHA 일치 확인. [사이트 소스](site/) |
 | 앱 내부 안내 | iOS 테마 → 앱 정보, Mac 하단 정보 버튼. 개인정보 원문·지원·이메일과 오프라인 요약. 신규 iPhone UI 검사 기본/AX5 통과. Mac 격리 앱의 정보 시트 실제 화면 확인. 최종 TestFlight 실기기 인수 대기 |
-| 스토어 문구 | [한국어 설명·심사 노트](APP_STORE_METADATA_KO.md), [기계 검사 원본](metadata-ko.json). 사용자 확정: 무료·한국 첫 출시, 앱 내 구입·구독·광고 없음. 실제 ASC 설정은 진행 중 |
-| 스크린샷 | [iPhone 4장·iPad 1장·Watch 1장·Mac 3장](screenshots/README.md), 총 9장 육안·규격·무알파 검증 완료. 정상 합성 예시를 사용한 격리 Debug 화면이며 기존 업로드 바이너리의 캡처와 구분. ASC 등록 진행 중 |
+| 스토어 문구 | [한국어 설명·심사 노트](APP_STORE_METADATA_KO.md), [기계 검사 원본](metadata-ko.json). 무료·한국 첫 출시, 앱 내 구입·구독·광고 없음. 양 플랫폼 ASC 저장 후 원문 일치 대조 |
+| 스크린샷 | [iPhone 4장·iPad 1장·Watch 1장·Mac 3장](screenshots/README.md), 총 9장 육안·규격·무알파 검증 및 ASC 등록·새로고침 후 수량 확인 완료. 정상 합성 예시의 격리 Debug 화면이며 최종 Release 캡처와 구분 |
 | App Store Connect | 로그인 확인. iOS·Mac 1.0에 소개·키워드·지원 URL·심사 노트·비공개 심사 연락처·저작권 저장, 이름·부제·생산성 카테고리 저장. 무료·한국만 출시 설정. 빌드는 미선택 |
-| 공개 출시 | 두 플랫폼 수동 출시 설정. 심사 추가·제출·공개·약관 동의는 실행하지 않음. App Privacy URL과 미수집 응답은 초안 저장, 정확성에 대한 소유자 동의가 포함된 최종 게시는 대기 |
+| 공개 출시 | 두 플랫폼 수동 출시 설정. 심사 추가·제출·공개·약관 동의는 실행하지 않음. 소유자 확인·위임에 따라 App Privacy URL과 데이터 미수집 응답을 게시했고 새로고침 후 게시·미수집 표시 유지 확인 |
+| 연령·계정 규정 | 설문 저장·새로고침 후 Apple 계산 4+·대한민국 전체. 무료 앱 계약 활성화됨. 한국만 출시·EU 배포 계획 없음에 근거한 DSA 응답 저장. 소유자 확인에 따른 한국 BRN 없음·타사 콘텐츠 없음 응답 저장. 한국 연락처는 소유자 이메일 인증 후 활성화됐으며 새로고침 후 연락 이메일·BRN 없음·콘텐츠 권리 없음 유지 확인 |
 
 ## App Store Connect에서 채울 항목
 
@@ -37,8 +42,8 @@ iOS build 101은 이번 ASC 로그인 후 `제출 준비 완료`를 확인했다
    첫 출시에는 업데이트의 새로운 기능 설명과 단계적 업데이트 배포를 필수로 요구하지 않는다.
 3. iPhone·13인치 iPad·Mac·Apple Watch의 실제 앱 스크린샷을 올린다. 앱 미리보기 영상은 선택이다.
    같은 플랫폼에서 필요한 슬롯은 실제 Media Manager의 요구도 함께 확인한다.
-4. App Privacy에 공개 개인정보처리방침 URL과 데이터 처리 응답을 등록한다. privacy manifest만으로
-   이 절차가 끝나지 않는다. 아래 개인정보 판단 근거를 검토한 후 소유자가 최종 응답을 확인한다.
+4. App Privacy의 공개 개인정보처리방침 URL과 데이터 미수집 응답은 소유자 확인·위임 후
+   게시·새로고침 검증을 완료했다. privacy manifest 등록과 별도의 절차다.
 5. 연령 등급·콘텐츠 권리·수출 규정·DSA 상태와 필요한 국가별 정보를 확인한다.
 6. 심사 연락 담당자의 이름·이메일·국제 형식 전화번호를 입력한다. 공개 지원 이메일과
    심사용 비공개 연락처는 별개다. 앱 자체 로그인이 없으므로 테스트 계정은 요구하지 않는다.
@@ -59,9 +64,17 @@ iOS build 101은 이번 ASC 로그인 후 `제출 준비 완료`를 확인했다
 앱은 기기의 SwiftData와 개인 CloudKit을 사용하고 테마 설정은 iCloud KVS로 공유한다.
 광고·추적·자체 서버 및 제3자 분석 SDK는 발견되지 않았다. 개인 CloudKit 데이터는
 기본적으로 사용자만 접근할 수 있고 개발자 포털에서 내용을 볼 수 없다.
-이는 App Privacy의 데이터 미수집 응답을 검토할 근거이며, 실제 운영에 별도의 분석·고객지원
-수집 경로가 없는지까지 확인한 뒤 최종 응답한다. 사용자가 직접 보낸 지원 이메일의 처리도
-정책에 명시했으며, Apple의 선택적 공개 요건을 함께 검토한다.
+소유자는 별도 수집 서버 없이 개인 iCloud를 사용하며 타사 콘텐츠를 포함·표시·이용하지
+않는다고 확인하고 개인정보 응답을 위임했다. 이 근거로 App Privacy의 데이터 미수집
+응답을 게시했고 새로고침 후에도 게시 시각·미수집 표시가 유지됨을 확인했다. 사용자가
+직접 보낸 지원 이메일의 처리는 정책에 별도로 명시했다. 콘텐츠 권리의 타사 콘텐츠 없음
+응답도 최상단 저장 후 새로고침해 유지됨을 확인했다.
+
+최종 개인정보·콘텐츠 권리 확인 증거는 `.local/app-store-launch-20261203/asc/`의
+`privacy-published-verify-05-persisted.json`, `rights-final-verify-04-persisted.json`에 보존한다.
+한국 연락처 활성화와 연락 이메일·BRN 없음 보존은 소유자가 인증을 완료한 뒤
+`.local/asc/kr-contact-verified-20261203T085329Z.json`에서 확인했다. 비공개 연락처나
+인증 코드는 공개 문서에 기록하지 않는다.
 
 연령 질문은 현재 앱에 공개 피드·다른 사용자와의 메시지·광고·위치 공유·내장 자유 브라우징이
 없는 사실을 기준으로 답한다. 개인 메모 작성은 Apple 설문의 광범위한 UGC 배포와 구분한다.
@@ -116,7 +129,7 @@ HTTP 200·원문 SHA 일치와 두 정책·지원 페이지의 독립 대조를 
 스크립트가 없고 GitHub 호스팅의 방문 IP 처리도 정책에 명시했다.
 
 스토어 문구는 이름 5자·부제 20자·홍보 86자·키워드 93 UTF-8 bytes,
-iOS 설명 1146자·Mac 설명 952자, 영어 심사 노트 iOS 2927bytes·Mac 2686bytes로 한도 안이다. 무료·한국 첫 출시와 한국어 UI를
+iOS 설명 1146자·Mac 설명 952자, 영어 심사 노트 iOS 3149bytes·Mac 2884bytes로 한도 안이다. 무료·한국 첫 출시와 한국어 UI를
 노트에 반영했으며 실제 기기·OS 시험 기록은 최종 인수 후 추가한다. 사용자가 확인한
 저작권자와 심사 연락처를 ASC에 등록했으며 비공개 전화번호를 저장소 문서에 포함하지 않는다.
 
@@ -153,7 +166,8 @@ Mac 앱 정보 시트 표시 증거도 로컬에 보존했다. 모두 최종 Rel
 `full-gate-test-summary.json`, `ios-ui-summary.json`, `calendar-ui-details.json`,
 `followup-source-context.json`, `followup-ui-status.json`, `followup-ui.xcresult`,
 `final-independent-review.json`에 보존한다. ASC 필드 저장과 스크린샷 등록 상태는
-같은 폴더 `asc/`의 실제 UI 증거로 별도 확인하며, 최종 빌드 선택·심사 제출과 구분한다.
+같은 폴더 `asc/`의 실제 UI 증거로 별도 확인하며, 연령·계정 규정 증거는 `.local/asc/`에
+보존한다. 최종 빌드 선택·심사 제출과 구분한다.
 
 웹 정책·지원의 기준 소스는 `docs/app-store/site/`, 실제 공개 소스는 별도 `gh-pages`다.
 작업 브랜치 문서를 고치는 것만으로 공개 페이지가 갱신되지는 않는다. 정책 변경 때는

@@ -9,14 +9,15 @@
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원 페이지와 앱 내 안내, 스크린샷 9장 준비. ASC 한국어 소개·심사 연락처·무료·한국 설정 저장. 신규 안내를 포함한 build 102 준비 중이며 최종 빌드·실기기 인수·소유자 규정 응답 필요 |
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원 페이지와 앱 내 안내, 스크린샷 9장 등록. ASC 한국어 소개·심사 연락처·무료·한국 설정과 개인정보 게시 완료. 소유자 확인 후 한국 연락처·BRN 없음 등록. 최종 빌드 선택·실기기 인수 대기 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
 | 메모 개선 | 글 메모·체크리스트 중심 UI, 이전 필기 읽기 전용 보존, 입력·검색·진행률과 iPad 열 전환 개선(build 96). [구현·검증 기록](plans/completed/MEMO_TEXT_CHECKLIST_SIMPLIFICATION.md) |
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
 | 일정 추천 후속 검증 | 2026-11-27 전체 게이트 exit 0: Debug 787통과·42skip / Release 782통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. 추천 선택 테스트 24개, iPhone 3개·iPad 2개 UI 통과. 합성 230ms 간격 5회 입력에서 조회 5→1, 격리 Mac 공통 뷰의 갱신 전후 600×503pt 유지·이전 후보 AX 버튼 0개 확인. 실기기 입력 지연·프레임 개선 수치는 미측정 |
 | 최신 업로드 | iOS·iPadOS·내장 watchOS 및 macOS [TestFlight 1.0 (101)](releases/TESTFLIGHT_BUILD_101.md) |
+| build 102 준비 | [배포 기록](releases/TESTFLIGHT_BUILD_102.md): 앱 정보·개인정보·지원 진입점. 고정 소스 565개·전체 게이트·archive·Production 패키지 검증 완료. 업로드 01은 양 플랫폼 Xcode 계정 인증 오류(exit 70), 로그인 후 재시도 대기 |
 | build 101 변경 | 작업·회고 동시 편집 보호, 메모 초안 복구·복사·폐기와 큰 글자 배치, 예상시간 규칙 통일, 동기화 오류 표시·Focus 종료 알림·Watch 잔여시간·Mac 오늘 링크 보완 |
-| build 101 배포 확인 | 2026-12-03 iOS 15:34:34·macOS 15:34:32 KST 업로드 성공·Apple 패키지 처리 시작. 처리 완료·실기기 설치는 미확인 |
+| build 101 배포 확인 | 2026-12-03 iOS 15:34:34·macOS 15:34:32 KST 업로드 성공. 이후 ASC에서 양 플랫폼 `제출 준비 완료` 확인, 실제 설치는 미확인 |
 | build 101 확인 | 고정 commit `a8f1415`·543파일, 새 전체 게이트 exit 0·입력 불변: Debug 834통과·42skip / Release 829통과·10skip, 플랫폼 Debug/Release·내장 Watch·위젯 검사. 기능 입력 536개 SHA 동일로 직전 UI 11개·알림 hosted 6개 성공 결과 재사용. archive·Production 6번들·IPA/PKG와 SDK 27.2 독립 대조 |
 | build 100 변경 | 정식 Xcode 27.2(27B52)·Swift 6.4.2·SDK 27.2로 전환. build 99 기능과 기존 최소 OS·스키마·식별자를 유지하고 빌드 번호만 100으로 갱신 |
 | build 100 배포 확인 | 2026-12-02 iOS 16:55:33·macOS 16:55:12 KST 업로드 성공·Apple 패키지 처리 시작. 이번 업로드 로그에 ITMS-90725 없음. 처리 완료·실기기 설치는 미확인 |
@@ -134,6 +135,7 @@ CloudKit의 오프라인 충돌·재설치·재로그인·기기 간 왕복은 [
 
 | 기록 | 내용 |
 |---|---|
+| [TestFlight 1.0 (102)](releases/TESTFLIGHT_BUILD_102.md) | 앱 정보·개인정보·지원 진입점. 고정 소스 전체 게이트·서명·Production 패키지 검증 완료, 첫 업로드 계정 인증 오류로 재시도 대기 |
 | [TestFlight 1.0 (101)](releases/TESTFLIGHT_BUILD_101.md) | 2026-12-03 동시 편집·메모 초안·예상시간·동기화 상태·Focus/Watch/Mac 링크 보완. 고정 소스 전체 게이트·패키지 대조 및 iOS·macOS 업로드 성공·Apple 처리 시작 |
 | [TestFlight 1.0 (98)](releases/TESTFLIGHT_BUILD_98.md) | 2026-12-02 CarPlay·Watch Smart Stack 제목 카드, 전체 게이트·iOS 패키지 검증과 업로드 완료·Apple 처리 시작. macOS 최신 업로드는 97 유지 |
 | [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) | 2026-11-27 일정 추천 조회·계산과 갱신 배치 개선, 전체 게이트·패키지 검증 완료. Xcode 인증 후 iOS·macOS 업로드 완료·처리 중 확인 |

@@ -1,6 +1,6 @@
 # App Store 한국어 메타데이터 초안
 
-작성일: 2026-12-03. 기능 문구와 영어 심사 노트는 과거 업로드 빌드 1.0 (101)을 기준으로 한 준비 초안이다. 새 앱 정보 화면은 빌드 101에 포함되지 않으며, 실제 출시 빌드와 대조한 뒤 심사 노트를 갱신해야 한다. 이 문서는 App Store Connect 입력·심사 제출 완료를 뜻하지 않는다.
+작성일: 2026-12-03. build 101의 기능과 새 앱 정보 화면을 포함한 build 102 후보를 설명한다. 새 앱 정보 화면은 빌드 101에 포함되지 않는다. 아래 소개·심사 노트는 iOS·Mac ASC에 저장하고 원문과 대조했으며, 최종 후보 빌드 선택·실기기 인수·심사 제출은 별도다.
 
 기계 검사 원본은 [metadata-ko.json](metadata-ko.json)이다. 아래 코드 블록은 JSON의 해당 문자열과 같으며, 블록 밖 제목·설명은 스토어에 붙여넣지 않는다. 개인정보 처리방침 본문과 출시 체크리스트는 별도 문서에서 관리한다.
 
@@ -14,7 +14,7 @@
 | 보조 카테고리 | 미지정 (`null`) |
 | 심사용 앱 로그인 | 불필요 (`signInRequired=false`) |
 
-카테고리는 문구 준비를 위한 제안이며 App Store Connect에 반영됐다는 뜻은 아니다. 사용자는 무료·한국 첫 출시를 확정했다. 한국어 로컬라이제이션 `ko-KR`과 한국어 UI를 기준으로 준비하며, 실제 스토어 가격·국가 설정은 아직 반영하지 않았다.
+이름·부제·생산성 카테고리를 App Store Connect에 저장했다. 사용자가 확정한 무료·한국만 첫 출시 설정도 저장 후 재진입해 확인했다. 한국어 로컬라이제이션 `ko-KR`과 한국어 UI를 기준으로 하며 심사 제출·공개 완료와 구분한다.
 
 ## 한국어 홍보 문구
 
@@ -99,7 +99,7 @@ Mac 앱은 macOS 26 이상에서 Apple silicon과 Intel Mac을 지원합니다. 
 
 ## iOS·내장 watchOS 심사 노트
 
-JSON: `review.iosNotes`. 심사 연락처는 별도 필수 필드에 실제 값을 입력해야 한다. 아래는 최종 후보 대조 전의 초안이다. 빌드 번호와 미배포 앱 정보 화면 진입 방법은 노트에 넣지 않았으며, 실제 출시 후보 확인 뒤 갱신한다.
+JSON: `review.iosNotes`. 심사 연락처는 별도 비공개 필드에 등록했다. build 102 후보의 앱 정보 진입 방법을 포함했으며 실제 기기·OS 시험 결과는 최종 인수 후 추가한다.
 
 ```text
 PlanBase 1.0 is a personal task, calendar, memo and daily review app for iPhone and iPad, with an embedded Apple Watch app.
@@ -114,6 +114,7 @@ Suggested review flow:
 3. Open Calendar (캘린더) and add an event. These are PlanBase's internal events; the app does not import or edit Apple Calendar or Google Calendar events.
 4. Open Records (기록) to view completed work and write a daily review, optionally attaching an image with the system photo picker.
 5. Open Memo (메모) to create a text memo or checklist. Saved tasks and templates can be accessed from the Kanban workflow.
+6. To view the privacy policy and support information, open the theme sheet using the palette button, then App Info (앱 정보). Its website and email links use system apps; a support message is never sent automatically.
 
 Data and synchronization:
 Records are stored locally. When iCloud is available, supported records synchronize through the user's private CloudKit database in iCloud.com.soraul2.easytask, using the device's system Apple Account. There is no public feed or app-specific cloud account. Cross-device review requires the same iCloud account on the devices. Synchronization is automatic and asynchronous; network conditions and system scheduling can defer it. A recently saved item is not guaranteed to appear immediately on another device.
@@ -130,7 +131,7 @@ The minimum versions are iOS/iPadOS 18 and watchOS 10. Existing memo drawings, i
 
 ## macOS 심사 노트
 
-JSON: `review.macosNotes`. 심사 연락처는 별도 필수 필드에 실제 값을 입력해야 한다. 아래는 최종 후보 대조 전의 초안이다. 빌드 번호와 미배포 앱 정보 화면 진입 방법은 노트에 넣지 않았으며, 실제 출시 후보 확인 뒤 갱신한다.
+JSON: `review.macosNotes`. 심사 연락처는 별도 비공개 필드에 등록했다. build 102 후보의 앱 정보 진입 방법을 포함했으며 실제 기기·OS 시험 결과는 최종 인수 후 추가한다.
 
 ```text
 PlanBase 1.0 is a native macOS personal task, calendar, memo and daily review app. The minimum system version is macOS 26. The binary includes Apple silicon and Intel architectures.
@@ -145,6 +146,7 @@ Suggested review flow:
 3. Open Calendar (캘린더) to create an internal PlanBase event. This calendar does not import or modify Apple Calendar or Google Calendar events.
 4. Open Records (기록) to inspect completed work and create a daily review with text and optional photos. Its menu provides backup export and import using user-selected files.
 5. Open Memo (메모) to create text and checklist memos, and pin a memo if desired.
+6. Use the bottom App Info button (앱 정보 및 지원) to view the privacy policy and support information. Website and email links use system apps; a support message is never sent automatically.
 
 Data and synchronization:
 Records are persisted locally. When iCloud is available, supported records synchronize through the user's private CloudKit database in iCloud.com.soraul2.easytask, using the system Apple Account. No app-specific cloud login or public feed is involved. To compare devices, use the same iCloud account. Sync is automatic and asynchronous, and may be deferred by network conditions or system scheduling.
@@ -169,12 +171,14 @@ The app is sandboxed. Backup import/export and image import use files explicitly
 | `privacyPolicyURL` | [공개 개인정보처리방침](https://soraul2.github.io/easy_task/privacy.html) — HTTPS 200 확인 |
 | `supportURL` | [공개 지원 페이지](https://soraul2.github.io/easy_task/support.html) — HTTPS 200 확인 |
 | `copyright` | `2026 김태우` — 사용자 확정 |
-| `price` | `0` — 사용자 확정: 무료. 실제 스토어 가격 설정 대기 |
-| `territories` | `["KOR"]` — 사용자 확정: 한국 첫 출시. 실제 제공 국가 설정 대기 |
+| `price` | `0` — 무료 가격 저장 후 재진입 확인 |
+| `territories` | `["KOR"]` — 한국 1개 국가만 출시하도록 저장·확인 |
 | `reviewContact` | `{"status":"registered_privately_in_app_store_connect"}` — 비공개 ASC 등록 완료 상태만 기록. 담당자 이름·전화는 공개하지 않음 |
 | `businessModel` | `Free app without in-app purchases, subscriptions or ads` — 무료, 앱 내 구입·구독·광고 없음 |
 
-2026-12-03 지원·개인정보 두 실제 URL에 인증 없는 HTTPS GET을 보내 HTTP 200과 연락 이메일·문의 링크·페이지 간 링크를 확인했다. 응답 HTML의 SHA-256은 로컬 게시본과 일치한다. 독립 확인 결과는 `.local/app-store-launch-20261203/independent-site-review.json`에 보존했다. 이는 URL 공개 확인이며 App Store Connect에 해당 URL을 입력했다는 뜻은 아니다. 지원·개인정보 URL을 로컬 파일 경로나 임시 예시 URL로 대체하지 않는다. 현재 개인정보 manifest가 있다는 사실은 공개 개인정보 처리방침이나 App Privacy 답변 확정을 대신하지 않는다. 무료·앱 내 구입 없음·구독 없음·광고 없음과 한국 첫 출시는 사용자 결정 및 현재 코드 범위로 반영했다. 무제한 사용 등 그 밖의 조건은 약속하지 않는다.
+2026-12-03 지원·개인정보 두 실제 URL에 인증 없는 HTTPS GET을 보내 HTTP 200과 연락 이메일·문의 링크·페이지 간 링크를 확인했다. 응답 HTML의 SHA-256은 로컬 게시본과 일치한다. 독립 확인 결과는 `.local/app-store-launch-20261203/independent-site-review.json`에 보존했다. 지원 URL은 양 플랫폼 버전 정보에, 개인정보 URL은 App Privacy에 저장했다. 소유자는 별도 수집 서버 없이 개인 iCloud를 사용한다고 확인하고 개인정보 응답을 위임했다. 데이터 미수집 응답을 게시한 뒤 새로고침해 게시·미수집 표시 유지를 확인했다. 지원·개인정보 URL을 로컬 파일 경로나 임시 예시 URL로 대체하지 않는다. 현재 개인정보 manifest가 있다는 사실은 공개 개인정보 처리방침이나 App Privacy 답변 확정을 대신하지 않는다. 무료·앱 내 구입 없음·구독 없음·광고 없음과 한국 첫 출시는 사용자 결정 및 현재 코드 범위로 반영했다. 무제한 사용 등 그 밖의 조건은 약속하지 않는다.
+
+소유자는 타사 콘텐츠를 포함·표시·이용하지 않는다고 확인했다. ASC 콘텐츠 권리의 해당 `아니요` 응답은 최상단 저장 후 새로고침해 유지됨을 확인했다. 한국 연락처는 소유자가 이메일 인증을 완료한 뒤 활성화됐으며 연락 이메일과 한국 BRN 없음 응답도 새로고침 후 유지됐다. 개인정보·콘텐츠 권리 증거는 `.local/app-store-launch-20261203/asc/privacy-published-verify-05-persisted.json`과 `rights-final-verify-04-persisted.json`, 한국 연락처 증거는 `.local/asc/kr-contact-verified-20261203T085329Z.json`에 보존한다. 공개 문서에는 인증 코드나 비공개 연락처를 기록하지 않는다.
 
 ## 길이 검사 결과
 
@@ -188,8 +192,8 @@ Python 3로 JSON을 다시 읽어 `len(value)`와 `len(value.encode("utf-8"))`�
 | `ko-KR.keywords` | 35 | 93 | 100UTF-8 바이트 | 통과 |
 | `ko-KR.iosDescription` | 1146 | 2573 | 4,000자 | 통과 |
 | `ko-KR.macosDescription` | 952 | 2189 | 4,000자 | 통과 |
-| `review.iosNotes` | 2909 | 2927 | 4,000UTF-8 바이트 | 통과 |
-| `review.macosNotes` | 2664 | 2686 | 4,000UTF-8 바이트 | 통과 |
+| `review.iosNotes` | 3125 | 3149 | 4,000UTF-8 바이트 | 통과 |
+| `review.macosNotes` | 2850 | 2884 | 4,000UTF-8 바이트 | 통과 |
 
 ## 근거와 확인 범위
 
@@ -199,4 +203,4 @@ Python 3로 JSON을 다시 읽어 `len(value)`와 `len(value.encode("utf-8"))`�
 - Apple의 [Platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)에서 홍보 문구 170자·일반 텍스트 설명 4,000자·키워드 100바이트·심사 Notes 4,000바이트, 지원 URL·저작권·심사 연락처 항목을 확인했다. 따라서 한글 키워드는 문자 수가 아닌 UTF-8 바이트로 제한한다.
 - Apple의 [Creating your product page](https://developer.apple.com/app-store/product-page/)는 실제 기능을 알리는 설명, 가격을 직접 적지 않는 문구, 쉼표로 구분한 키워드를 안내한다. 제품 페이지 안내의 키워드 100자 표현보다 Help의 100바이트 제한을 엄격하게 적용했다.
 
-이 문서는 스토어 문구 초안이다. 공개 URL과 표시명·이메일은 위 범위에서 확인했으며 무료·한국 첫 출시·앱 내 구입/구독/광고 없음은 사용자 결정과 현재 코드에 맞춰 반영했다. 저작권은 위 표기로 사용자 확정했고 심사 연락처는 비공개 ASC 등록 완료 상태만 보존한다. 법적 운영 정보와 스크린샷, App Privacy·콘텐츠 권리·수출 규정 답변은 실제 출시 정보와 대조해 별도로 확인해야 한다. 연령 등급은 기술 설문 저장 후 Apple 계산 4+와 대한민국 전체가 표시됨을 확인했다. 이는 심사 제출 또는 공개 출시를 뜻하지 않는다. 실제 기기·OS 확인은 여전히 대기 중이며, 새 앱 정보 화면을 포함한 출시 바이너리와 최종 심사 노트도 다시 대조해야 한다.
+이 문서는 스토어 문구 초안이다. 공개 URL과 표시명·이메일은 위 범위에서 확인했으며 무료·한국 첫 출시·앱 내 구입/구독/광고 없음은 사용자 결정과 현재 코드에 맞춰 반영했다. 저작권은 위 표기로 사용자 확정했고 심사 연락처는 비공개 ASC 등록 완료 상태만 보존한다. App Privacy 미수집 게시와 콘텐츠 권리 없음·한국 연락처 활성 상태는 위 소유자 답변과 새로고침 증거로 확인했다. 그 밖의 법적 운영 정보와 스크린샷·수출 규정은 실제 출시 정보와 대조한다. 연령 등급은 기술 설문 저장 후 Apple 계산 4+와 대한민국 전체가 표시됨을 확인했다. 이는 심사 제출 또는 공개 출시를 뜻하지 않는다. 실제 기기·OS 확인은 여전히 대기 중이며, 새 앱 정보 화면을 포함한 출시 바이너리와 최종 심사 노트도 다시 대조해야 한다.
