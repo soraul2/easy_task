@@ -1,7 +1,7 @@
 # Dynamic Island 가독성 점검
 
 2026-12-15 작은 글씨, 제목의 정보 위계와 화면 폭 대응을 점검하고 UI를 보완했다.
-배포 번호 변경·TestFlight 업로드는 이번 작업에 포함하지 않는다.
+최초 UI 작업의 기능 확인과 아래 후속 TestFlight 배포 검증을 구분한다.
 
 ## 확인한 문제와 변경
 
@@ -63,3 +63,9 @@
 자료는 `.local/dynamic-island-readability-20261215/`에 보관한다. 주요 근거는
 `host-visual-review-01.json`, `ios-render-audit-01/verification-receipt.json`,
 `ios-render-audit-02/verification-receipt.json`, `ios-debug-final-build.log`다.
+
+## 배포 후속
+
+같은 날 [TestFlight 1.0(103)](../../releases/TESTFLIGHT_BUILD_103.md)에 포함해
+iOS·iPadOS·내장 Watch 업로드를 완료했다. 최종 소스의 새 전체 플랫폼 게이트와
+Release 패키지 검증이 통과했다. 위 실기기·시스템 호스트 미확인 범위는 유지한다.

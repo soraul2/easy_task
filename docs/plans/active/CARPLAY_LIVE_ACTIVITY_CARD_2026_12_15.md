@@ -1,7 +1,7 @@
 # CarPlay Live Activity 카드 디자인
 
-2026-12-15 제목만 표시하던 작은 Live Activity 카드를 개선했다. 소스 변경이며
-TestFlight 업로드·App Store 공개는 이번 작업에 포함하지 않는다.
+2026-12-15 제목만 표시하던 작은 Live Activity 카드를 개선했다. 최초 UI 작업은
+소스 변경과 기능 확인 범위이며, 아래 후속 TestFlight 배포 기록과 구분한다.
 
 ## 표시 방식
 
@@ -44,3 +44,9 @@ ActivityKit payload, SwiftData 스키마, CloudKit, 백업 형식의 변경은 �
 [Apple Live Activities 가이드](https://developer.apple.com/design/human-interface-guidelines/live-activities)의
 CarPlay 카드 크기와 Watch 크기를 참고했다. CarPlay에서는 Live Activity의 인터랙션이
 비활성화되므로 새 버튼을 추가하지 않고 제목과 완료 현황을 표시한다.
+
+## 배포 후속
+
+같은 날 [TestFlight 1.0(103)](../../releases/TESTFLIGHT_BUILD_103.md)에 포함해
+iOS·iPadOS·내장 Watch 업로드를 완료했다. 고정 소스의 새 전체 플랫폼 게이트와
+서명된 Release 검증은 위 배포 기록을 따른다. 실제 차량·Watch 확인은 여전히 남는다.
