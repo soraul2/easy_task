@@ -5,11 +5,14 @@
 
 ## 현재 상태
 
-기준일: 2026-12-03
+배포 확인 기준일: 2026-12-03. 이후 소스 변경은 각 항목의 날짜를 따른다.
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원·스크린샷 9장·한국어 소개·심사 연락처·무료·한국 설정 완료. 개인정보 게시·BRN 없음 등록. 소유자가 실기기 사용을 수용한 뒤 iOS·Mac 1.0(102) 심사 제출, 현재 `심사 대기 중`. 승인 후 수동 공개 |
+| build 103 배포 준비 | [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md): CarPlay 카드·Dynamic Island 가독성 개선을 iOS·iPadOS·내장 Watch 대상으로 준비. 소스 고정·전체 게이트·서명 검증 후 업로드 예정 |
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원·스크린샷 9장·한국어 소개·심사 연락처·무료·한국 설정 완료. 개인정보 게시·BRN 없음 등록. 소유자가 실기기 사용을 수용한 뒤 iOS·Mac 1.0(102) 심사 제출, 12월 3일 새로고침 후 `심사 대기 중` 확인. 승인 후 수동 공개 설정 |
+| CarPlay 디자인 후속 | [2026-12-15 작은 카드 개선](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마 강조색·아이콘·오늘 완료 현황, 긴 제목 우선 적응형 배치. Watch Smart Stack에도 적용. 소스 변경이며 미배포, 실제 차량·Watch 표시 확인 대기 |
+| Dynamic Island 가독성 | [2026-12-15 폰트·배치 개선](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 확장 제목 17pt·2줄, 기본 제목·시간 12pt, 최소·제한된 폭의 작은 시간 대신 상태 심볼. 소스 변경·미배포 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
 | 메모 개선 | 글 메모·체크리스트 중심 UI, 이전 필기 읽기 전용 보존, 입력·검색·진행률과 iPad 열 전환 개선(build 96). [구현·검증 기록](plans/completed/MEMO_TEXT_CHECKLIST_SIMPLIFICATION.md) |
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
@@ -99,6 +102,8 @@
 
 ### 위젯과 Live Activity
 
+- [2026-12-15 CarPlay 카드 디자인](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마색·오늘 완료 현황과 제목 우선 배치. 소스 변경·미배포
+- [2026-12-15 Dynamic Island 가독성](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 기본·확장 폰트와 긴 제목 개선, 최소·제한된 폭 상태 심볼
 - [CarPlay·Watch Smart Stack 제목 카드](releases/TESTFLIGHT_BUILD_98.md): build 98 iOS 업로드 완료, 최대 4줄 제목·개인정보 가림·격리 렌더 확인. 실제 차량·Watch 표시 확인 대기
 - [2026-09-29 Dynamic Island 작업 시간 멈춤 분석](plans/active/DYNAMIC_ISLAND_TASK_TIMER_ANALYSIS_2026_09_29.md): build 85 업로드 완료, iOS 27/26.5 연속 갱신 및 최소·가로 표시 검증, 실기기 확인 대기
 - [캘린더 위젯 밀도](plans/active/CALENDAR_WIDGET_DENSITY_PLAN.md)
