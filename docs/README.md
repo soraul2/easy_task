@@ -5,14 +5,15 @@
 
 ## 현재 상태
 
-배포 확인 기준일은 2026-12-16이다. 이전 빌드와 기능 검증은 각 항목에 적힌 날짜를 따른다.
+배포 확인 기준일은 2026-12-17이다. 이전 빌드와 기능 검증은 각 항목에 적힌 날짜를 따른다.
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| 최신 업로드 | [TestFlight 1.0 (104)](releases/TESTFLIGHT_BUILD_104.md) 초기 로딩 개선. 12월 16일 macOS 17:01:38·iOS·iPadOS·내장 Watch 17:02:26 KST 업로드 성공. 두 플랫폼 모두 Apple 처리 완료·`제출 준비 완료` 및 기존 내부 그룹 `지인`의 테스터 2명 연결 확인 |
+| 최신 업로드 | [TestFlight 1.0 (105)](releases/TESTFLIGHT_BUILD_105.md) 동기화 후 응답 지연 개선. 12월 17일 iOS·iPadOS·내장 Watch 04:10:54, macOS 04:11:00 KST 업로드 성공. 두 플랫폼 모두 Apple 처리 완료, 기존 내부 그룹 `지인`의 테스터 2명 연결과 한국어 테스트 내용 저장 확인 |
+| 빌드 105 검증 | 커밋 `4cc1d01`의 573개 파일로 전체 플랫폼 검사 통과. 공통 Debug 850개·Release 845개, iPhone 18개·iPad 2개 통과. iPhone 14 Pro 시뮬레이터에서 날짜 경계 포함 108회 검사 중 중복 생성 0건. 메모 생성 시 기존 화면 크기 경고가 남았고 실기기 종료 재발 여부는 확인 대기 |
 | 빌드 104 검증 | 커밋 `4fbf82c`의 571개 파일로 전체 플랫폼 검사 통과. 공통 Debug 842개 통과·42개 건너뜀, Release 837개 통과·10개 건너뜀. 시뮬레이터 UI 검사 iPhone 4개·iPad 2개 통과. 아카이브와 배포본의 번들 6개씩, IPA·PKG 검증 완료 |
 | 초기 로딩 최적화 | [시작 반복 작업 개선](plans/active/STARTUP_LOADING_2026_12_15.md)으로 날짜 검증 결과를 재사용하고 이전 회고 이미지 이관과 진행 기록 조회량을 줄였다. 합성 macOS 저장소에서 준비 시간 중앙값 6.29~8.56% 단축·저장 값 일치. 실기기 시작 속도는 미측정 |
-| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md)에 공개 정책과 지원, 한국어 소개, 스크린샷 9장, 심사와 등록 기록을 정리했다. 12월 16일 iOS·macOS 모두 1.0 (102) 선택과 `개발자 출시 대기 중`·수동 출시 설정을 확인했다. 심사 빌드 교체·공개 없음 |
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md)에 공개 정책과 지원, 한국어 소개, 스크린샷 9장, 심사와 등록 기록을 정리했다. 12월 17일 iOS·macOS 모두 1.0 (102) 선택과 `개발자 출시 대기 중`·수동 출시 설정을 확인했다. 심사 빌드 교체·공개 없음 |
 | CarPlay 디자인 후속 | [2026-12-15 작은 카드 개선](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마 강조색·아이콘·오늘 완료 현황, 긴 제목 우선 적응형 배치. Watch Smart Stack에도 적용. build 103 업로드 완료, 실제 차량·Watch 표시 확인 대기 |
 | Dynamic Island 가독성 | [2026-12-15 폰트·배치 개선](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 확장 제목 17pt·2줄, 기본 제목·시간 12pt, 최소·제한된 폭의 작은 시간 대신 상태 심볼. build 103 업로드 완료 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
@@ -143,6 +144,7 @@ CloudKit의 오프라인 충돌·재설치·재로그인·기기 간 왕복은 [
 
 | 기록 | 내용 |
 |---|---|
+| [TestFlight 1.0 (105)](releases/TESTFLIGHT_BUILD_105.md) | 2026-12-17 완료 기록 중복 생성 방지, 활성 기록 조회와 동기화 후 검사 개선. iOS·macOS 업로드, 내부 그룹 연결, 한국어 안내 등록 완료 |
 | [TestFlight 1.0 (104)](releases/TESTFLIGHT_BUILD_104.md) | 2026-12-16 초기 로딩 최적화. 전체 플랫폼 검사와 서명·배포 패키지 검증 완료. iOS·macOS 업로드 성공, Apple 처리 완료와 기존 내부 그룹 연결 확인 |
 | [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md) | 2026-12-15 CarPlay 카드·Dynamic Island 가독성 개선. 고정 소스 전체 게이트·서명·Production 패키지 독립 대조 및 iOS 업로드 성공·Apple 처리 완료·기존 내부 그룹 연결 확인. macOS는 102 유지 |
 | [TestFlight 1.0 (102)](releases/TESTFLIGHT_BUILD_102.md) | 앱 정보·개인정보·지원 진입점. 고정 소스 전체 게이트·서명·Production 패키지 검증 및 iOS·macOS 업로드 성공·ASC 제출 준비 완료 |

@@ -9,9 +9,11 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 보드에서 `/`로 후보를 찾거나 `/운동`처럼 지정한 입력어로 작업을 바로 추가할 수 있다.
 V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은 유지한다.
 
-CloudKit Production은 V11까지 배포됐다. 2026-12-16 iOS·iPadOS·내장 watchOS와 macOS에
-[TestFlight 1.0 (104)](docs/releases/TESTFLIGHT_BUILD_104.md)를 업로드했고 두 플랫폼 모두 Apple 처리가 끝났다.
-앱 시작 시 날짜 검증 결과를 재사용하고 이전 회고 사진 이관과 작업 진행 기록 조회에서 반복 작업을 줄였다.
+CloudKit Production은 V11까지 배포됐다. 2026-12-17 iOS·iPadOS·내장 watchOS와 macOS에
+[TestFlight 1.0 (105)](docs/releases/TESTFLIGHT_BUILD_105.md)를 배포했다. 두 플랫폼 모두 내부 그룹 연결과 한국어 테스트 안내를 확인했다.
+현지 날짜와 UTC 날짜가 다를 때 완료 기록이 반복 생성되는 문제를 수정하고 동기화 후 검사 범위를 줄였다.
+iPhone·iPad에서 앱이 비활성 상태이거나 글을 입력하는 동안에는 예약된 검사를 미룬다.
+[빌드 104](docs/releases/TESTFLIGHT_BUILD_104.md)에서는 앱 시작 시 날짜 검증과 이전 회고 사진 이관, 작업 진행 기록 조회의 반복 작업을 줄였다.
 [초기 로딩 측정 기록](docs/plans/active/STARTUP_LOADING_2026_12_15.md)에 합성 데이터 조건과 결과를 정리했다.
 App Store는 두 플랫폼 모두 1.0 (102)가 선택된 `개발자 출시 대기 중` 상태다.
 무료·한국 한정·수동 출시 설정을 유지한다.
@@ -28,9 +30,10 @@ watchOS 11 이상 독립 동기화를 유지한다. 총 12개 테마의 출처�
 [앱 테마](docs/THEMES.md)에 정리했다.
 작업·회고 동시 편집 보호, 메모 초안 복구와 알림·위젯 보완을 포함한다.
 
-빌드 104에서 전체 플랫폼 회귀 검사와 배포용 번들 6개 검사를 통과했다.
-공통 테스트는 Debug 842개·Release 837개가 통과했고, 각각 42개·10개는 실행 조건에 따라 건너뛰었다.
-iPhone·iPad 시뮬레이터 UI 검사 6개도 통과했다. 실기기에서 TestFlight 설치, 시작 속도,
+빌드 105에서 전체 플랫폼 회귀 검사와 배포용 번들 6개 검사를 통과했다.
+공통 테스트는 Debug 850개·Release 845개가 통과했고, 각각 42개·10개는 실행 조건에 따라 건너뛰었다.
+iPhone·iPad 시뮬레이터에서 앱 내부 검사 10개와 UI 검사 10개도 통과했다.
+메모 생성 시 이전 빌드에도 있던 화면 크기 경고가 남았다. 실기기에서 TestFlight 설치와 종료 재발 여부,
 CarPlay·Watch Smart Stack 표시와 원격 동기화 지연은 확인하지 않았다.
 최신 상태, 남은 확인, 기능별 계획과 과거 결과는 [문서 지도](docs/README.md)에 모았다.
 공개 정책·지원 페이지, 스토어 소개와 심사·출시 기록은
