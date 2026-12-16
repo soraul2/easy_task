@@ -10,6 +10,7 @@
 | 항목 | 기준과 확인 범위 |
 |---|---|
 | build 103 배포 | [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md): CarPlay 카드·Dynamic Island 가독성 개선. 12월 15일 16:13:38 KST iOS·iPadOS·내장 Watch 업로드 성공, 16:17 KST Apple 처리 완료·ASC `제출 준비 완료`·기존 내부 지인 그룹 연결 확인. macOS는 102 유지 |
+| 초기 로딩 최적화 | [2026-12-15 시작 반복 작업 개선](plans/active/STARTUP_LOADING_2026_12_15.md): 날짜 정규화 재사용·예전 이미지 이관 인덱스·호환 보정 조회 축소. 합성 macOS 코어 준비 시간 중앙값 6.29~8.56% 단축·저장 값 일치. 고정 570파일 전체 게이트 exit 0·iPhone 14 Pro Simulator 기능 2개 통과, 실기기 속도 미측정·미배포 |
 | App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원·스크린샷 9장·한국어 소개·심사 연락처·무료·한국 설정 완료. 개인정보 게시·BRN 없음 등록. iOS·Mac 1.0(102) 심사 제출 후 12월 15일 양 플랫폼 `개발자 출시 대기 중` 읽기 확인. 수동 공개 설정 유지, 이번 TestFlight 업로드에서 심사 빌드 교체·공개 없음 |
 | CarPlay 디자인 후속 | [2026-12-15 작은 카드 개선](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마 강조색·아이콘·오늘 완료 현황, 긴 제목 우선 적응형 배치. Watch Smart Stack에도 적용. build 103 업로드 완료, 실제 차량·Watch 표시 확인 대기 |
 | Dynamic Island 가독성 | [2026-12-15 폰트·배치 개선](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 확장 제목 17pt·2줄, 기본 제목·시간 12pt, 최소·제한된 폭의 작은 시간 대신 상태 심볼. build 103 업로드 완료 |

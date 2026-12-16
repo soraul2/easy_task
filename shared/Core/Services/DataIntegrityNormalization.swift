@@ -2,16 +2,16 @@ import Foundation
 
 @available(watchOS 11, *)
 extension DataIntegrityService {
-    static func normalizeEvent(_ event: CalendarEvent) -> Int {
+    static func normalizeEvent(_ event: CalendarEvent, dayKeys: IntegrityDayKeyLookup) -> Int {
         var changes = normalizeTimestamps(event)
         var startAt = isFinite(event.startAt) ? event.startAt : nil
         var endAt = isFinite(event.endAt) ? event.endAt : nil
 
         if startAt == nil {
-            startAt = validDayKey(event.startDayKey).flatMap(DayKey.date(from:)) ?? event.createdAt
+            startAt = dayKeys.date(from: event.startDayKey) ?? event.createdAt
         }
         if endAt == nil {
-            endAt = validDayKey(event.endDayKey).flatMap(DayKey.date(from:)) ?? event.updatedAt
+            endAt = dayKeys.date(from: event.endDayKey) ?? event.updatedAt
         }
         if let startAtValue = startAt, let endAtValue = endAt, startAtValue > endAtValue {
             swap(&startAt, &endAt)
@@ -20,13 +20,13 @@ extension DataIntegrityService {
         let dateDerivedStartAt = startAt ?? fallbackTimestamp
         let dateDerivedEndAt = endAt ?? dateDerivedStartAt
 
-        var startDayKey = validDayKey(event.startDayKey) ?? DayKey.key(for: dateDerivedStartAt)
-        var endDayKey = validDayKey(event.endDayKey) ?? DayKey.key(for: dateDerivedEndAt)
+        var startDayKey = dayKeys.validKey(event.startDayKey) ?? dayKeys.key(for: dateDerivedStartAt)
+        var endDayKey = dayKeys.validKey(event.endDayKey) ?? dayKeys.key(for: dateDerivedEndAt)
         if startDayKey > endDayKey {
             swap(&startDayKey, &endDayKey)
         }
-        let normalizedStartAt = DayKey.date(from: startDayKey) ?? dateDerivedStartAt
-        let normalizedEndAt = DayKey.date(from: endDayKey) ?? dateDerivedEndAt
+        let normalizedStartAt = dayKeys.date(from: startDayKey) ?? dateDerivedStartAt
+        let normalizedEndAt = dayKeys.date(from: endDayKey) ?? dateDerivedEndAt
         changes += assign(event, \.startAt, normalizedStartAt)
         changes += assign(event, \.endAt, normalizedEndAt)
         changes += assign(event, \.startDayKey, startDayKey)
@@ -63,15 +63,15 @@ extension DataIntegrityService {
         return changes
     }
 
-    static func normalizePlacement(_ placement: TemplatePlacement) -> Int {
+    static func normalizePlacement(_ placement: TemplatePlacement, dayKeys: IntegrityDayKeyLookup) -> Int {
         var changes = normalizeTimestamps(placement)
-        if validDayKey(placement.dayKey) == nil {
-            changes += assign(placement, \.dayKey, DayKey.key(for: placement.createdAt))
+        if dayKeys.validKey(placement.dayKey) == nil {
+            changes += assign(placement, \.dayKey, dayKeys.key(for: placement.createdAt))
         }
         return changes
     }
 
-    static func normalizeTask(_ task: Task) -> Int {
+    static func normalizeTask(_ task: Task, dayKeys: IntegrityDayKeyLookup) -> Int {
         var changes = normalizeTimestamps(task)
         let hasCompletionEvidence = task.completedAt != nil ||
             task.completedDayKey != nil ||
@@ -92,10 +92,10 @@ extension DataIntegrityService {
         changes += assign(task, \.reminderAt, reminderAt)
 
         let dateDerivedPlannedAt = isFinite(task.plannedAt) ? task.plannedAt : task.createdAt
-        let plannedDayKey = validDayKey(task.plannedDayKey)
-            ?? DayKey.key(for: dateDerivedPlannedAt)
-        let plannedAt = DayKey.date(from: plannedDayKey)
-            ?? DayKey.startOfDay(for: dateDerivedPlannedAt)
+        let plannedDayKey = dayKeys.validKey(task.plannedDayKey)
+            ?? dayKeys.key(for: dateDerivedPlannedAt)
+        let plannedAt = dayKeys.date(from: plannedDayKey)
+            ?? dayKeys.startOfDay(for: dateDerivedPlannedAt)
         changes += assign(task, \.plannedAt, plannedAt)
         changes += assign(task, \.plannedDayKey, plannedDayKey)
 
@@ -108,23 +108,23 @@ extension DataIntegrityService {
         }
 
         let completedAt = finiteDate(task.completedAt)
-            ?? validDayKey(task.completedDayKey ?? "").flatMap(DayKey.date(from:))
+            ?? dayKeys.date(from: task.completedDayKey ?? "")
             ?? task.updatedAt
         changes += assign(task, \.completedAt, completedAt)
-        if validDayKey(task.completedDayKey ?? "") == nil {
-            changes += assign(task, \.completedDayKey, DayKey.key(for: completedAt))
+        if dayKeys.validKey(task.completedDayKey ?? "") == nil {
+            changes += assign(task, \.completedDayKey, dayKeys.key(for: completedAt))
         }
 
         if task.archivedAt != nil || task.archivedDayKey != nil {
             var archivedAt = finiteDate(task.archivedAt)
-                ?? validDayKey(task.archivedDayKey ?? "").flatMap(DayKey.date(from:))
+                ?? dayKeys.date(from: task.archivedDayKey ?? "")
                 ?? completedAt
             if archivedAt < completedAt {
                 archivedAt = completedAt
             }
             changes += assign(task, \.archivedAt, archivedAt)
-            if validDayKey(task.archivedDayKey ?? "") == nil {
-                changes += assign(task, \.archivedDayKey, DayKey.key(for: archivedAt))
+            if dayKeys.validKey(task.archivedDayKey ?? "") == nil {
+                changes += assign(task, \.archivedDayKey, dayKeys.key(for: archivedAt))
             }
         }
         return changes
@@ -146,18 +146,18 @@ extension DataIntegrityService {
         return changes
     }
 
-    static func normalizeReview(_ review: DailyReview) -> Int {
+    static func normalizeReview(_ review: DailyReview, dayKeys: IntegrityDayKeyLookup) -> Int {
         var changes = normalizeTimestamps(review)
-        if validDayKey(review.dayKey) == nil {
-            changes += assign(review, \.dayKey, DayKey.key(for: review.createdAt))
+        if dayKeys.validKey(review.dayKey) == nil {
+            changes += assign(review, \.dayKey, dayKeys.key(for: review.createdAt))
         }
         return changes
     }
 
-    static func normalizeDiaryBlock(_ block: DiaryBlock) -> Int {
+    static func normalizeDiaryBlock(_ block: DiaryBlock, dayKeys: IntegrityDayKeyLookup) -> Int {
         var changes = normalizeTimestamps(block)
-        if validDayKey(block.dayKey) == nil {
-            changes += assign(block, \.dayKey, DayKey.key(for: block.createdAt))
+        if dayKeys.validKey(block.dayKey) == nil {
+            changes += assign(block, \.dayKey, dayKeys.key(for: block.createdAt))
         }
         if !block.order.isFinite {
             changes += assign(block, \.order, 0)
@@ -271,10 +271,8 @@ extension DataIntegrityService {
 @available(watchOS 11, *)
 extension DataIntegrityService {
     static func validDayKey(_ value: String) -> String? {
-        guard let date = DayKey.date(from: value), DayKey.key(for: date) == value else {
-            return nil
-        }
-        return value
+        // DayKey.date already rejects keys that do not round-trip exactly.
+        DayKey.date(from: value) == nil ? nil : value
     }
 
     static func normalizedNaturalKey(_ value: String?) -> String? {

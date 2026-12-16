@@ -73,6 +73,7 @@ public enum DataIntegrityService {
         let memoChecklistItems = try context.fetch(FetchDescriptor<MemoChecklistItem>())
 
         var report = Report()
+        let dayKeys = IntegrityDayKeyLookup()
 
         _ = mergeActive(
             events,
@@ -136,14 +137,14 @@ public enum DataIntegrityService {
             report: &report
         )
 
-        normalizeActive(events, with: normalizeEvent, report: &report)
+        normalizeActive(events, with: { normalizeEvent($0, dayKeys: dayKeys) }, report: &report)
         normalizeActive(templates, with: normalizeTemplate, report: &report)
         normalizeActive(templateItems, with: normalizeTemplateItem, report: &report)
-        normalizeActive(placements, with: normalizePlacement, report: &report)
-        normalizeActive(tasks, with: normalizeTask, report: &report)
+        normalizeActive(placements, with: { normalizePlacement($0, dayKeys: dayKeys) }, report: &report)
+        normalizeActive(tasks, with: { normalizeTask($0, dayKeys: dayKeys) }, report: &report)
         normalizeActive(checklistItems, with: normalizeChecklistItem, report: &report)
-        normalizeActive(reviews, with: normalizeReview, report: &report)
-        normalizeActive(diaryBlocks, with: normalizeDiaryBlock, report: &report)
+        normalizeActive(reviews, with: { normalizeReview($0, dayKeys: dayKeys) }, report: &report)
+        normalizeActive(diaryBlocks, with: { normalizeDiaryBlock($0, dayKeys: dayKeys) }, report: &report)
         // Attachment normalization runs in the reference loop so the same
         // actual inspection result can be used locally without retaining N Data.
         normalizeActive(memos, with: normalizeMemo, report: &report)
@@ -272,7 +273,8 @@ public enum DataIntegrityService {
             groupedBy: { $0.id },
             report: &report
         )
-        normalizeActive(events, with: normalizeEvent, report: &report)
+        let dayKeys = IntegrityDayKeyLookup()
+        normalizeActive(events, with: { normalizeEvent($0, dayKeys: dayKeys) }, report: &report)
         if report.hasChanges && saveChanges {
             try context.save()
         }

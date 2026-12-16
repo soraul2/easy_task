@@ -766,6 +766,17 @@ public enum LegacyDiaryAttachmentMigrationService {
             }
         let existing = try context.fetch(FetchDescriptor<DiaryAttachment>())
             .filter { $0.supersededAt == nil }
+        let blocksByReview = Dictionary(grouping: blocks, by: \.reviewId)
+        var attachmentByID: [UUID: DiaryAttachment] = [:]
+        var attachmentCountByReview: [UUID: Int] = [:]
+        for attachment in existing {
+            // Preserve first-match selection and physical counts even before
+            // duplicate CloudKit records have converged.
+            if attachmentByID[attachment.id] == nil {
+                attachmentByID[attachment.id] = attachment
+            }
+            attachmentCountByReview[attachment.reviewId, default: 0] += 1
+        }
         var report = LegacyDiaryAttachmentMigrationReport()
         var knownIDs = Set(existing.map(\.id))
 
@@ -774,8 +785,7 @@ public enum LegacyDiaryAttachmentMigrationService {
 
         for review in reviews.sorted(by: { $0.dayKey < $1.dayKey }) {
             if !saveChanges { try Swift.Task.checkCancellation() }
-            let reviewBlocks = blocks
-                .filter { $0.reviewId == review.id }
+            let reviewBlocks = (blocksByReview[review.id] ?? [])
                 .sorted {
                     if $0.order != $1.order { return $0.order < $1.order }
                     return $0.instanceID.uuidString < $1.instanceID.uuidString
@@ -787,9 +797,7 @@ public enum LegacyDiaryAttachmentMigrationService {
             guard !candidates.isEmpty else { continue }
 
             var didResolveAllCandidates = true
-            var activeAttachmentCount = existing.lazy.filter {
-                $0.reviewId == review.id
-            }.count
+            var activeAttachmentCount = attachmentCountByReview[review.id, default: 0]
             for (index, candidate) in candidates.enumerated() {
                 if !saveChanges { try Swift.Task.checkCancellation() }
                 let fileName = candidate.fileName
@@ -799,7 +807,7 @@ public enum LegacyDiaryAttachmentMigrationService {
                     occurrence: candidate.occurrence
                 )
                 if knownIDs.contains(attachmentID) {
-                    if let attachment = existing.first(where: { $0.id == attachmentID }) {
+                    if let attachment = attachmentByID[attachmentID] {
                         attachment.order = Double(index) * 100
                     }
                     continue

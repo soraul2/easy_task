@@ -23,6 +23,10 @@ public enum DayKey {
     }
 
     public static func date(from key: String) -> Date? {
+        date(from: key, calendar: calendar)
+    }
+
+    static func date(from key: String, calendar: Calendar) -> Date? {
         let parts = key.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3,
               parts[0].count == 4,
@@ -34,7 +38,6 @@ public enum DayKey {
             return nil
         }
 
-        let calendar = calendar
         guard let date = calendar.date(from: DateComponents(
             calendar: calendar,
             timeZone: calendar.timeZone,
@@ -45,7 +48,7 @@ public enum DayKey {
             return nil
         }
         let normalized = calendar.startOfDay(for: date)
-        return self.key(for: normalized) == key ? normalized : nil
+        return self.key(for: normalized, calendar: calendar) == key ? normalized : nil
     }
 
     public static var today: String {
@@ -120,5 +123,41 @@ public enum DayKey {
 
     public static func weekdaySymbols() -> [String] {
         ["일", "월", "화", "수", "목", "금", "토"]
+    }
+}
+
+/// One synchronous reconciliation owns this lookup. It retains only date values,
+/// never models, and is discarded before the next pass or CloudKit import.
+/// Capturing the calendar also keeps one pass consistent across a time-zone change.
+final class IntegrityDayKeyLookup {
+    private let calendar: Calendar
+    private var dates: [String: Date] = [:]
+    private var invalidKeys: Set<String> = []
+    private let maximumCachedKeys = 512
+
+    init(calendar: Calendar = DayKey.calendar) {
+        self.calendar = calendar
+    }
+
+    func date(from key: String) -> Date? {
+        if let date = dates[key] { return date }
+        if invalidKeys.contains(key) { return nil }
+        let date = DayKey.date(from: key, calendar: calendar)
+        if dates.count + invalidKeys.count < maximumCachedKeys {
+            if let date { dates[key] = date } else { invalidKeys.insert(key) }
+        }
+        return date
+    }
+
+    func validKey(_ key: String) -> String? {
+        date(from: key) == nil ? nil : key
+    }
+
+    func key(for date: Date) -> String {
+        DayKey.key(for: date, calendar: calendar)
+    }
+
+    func startOfDay(for date: Date) -> Date {
+        calendar.startOfDay(for: date)
     }
 }

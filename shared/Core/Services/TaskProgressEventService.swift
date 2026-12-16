@@ -145,17 +145,18 @@ public enum TaskProgressCompatibilityService {
         tasks: [Task],
         in context: ModelContext
     ) throws -> Report {
-        let activeTasks = tasks.filter { $0.supersededAt == nil }
+        let candidates = tasks.filter {
+            $0.supersededAt == nil && (TaskStatus(rawValue: $0.status) ?? .todo) != .doing
+        }
         let events = try TaskProgressEventService.events(
-            forTaskIDs: Set(activeTasks.map(\.id)),
+            forTaskIDs: Set(candidates.map(\.id)),
             in: context
         )
         let eventsByTask = Dictionary(grouping: events, by: \.taskId)
         var report = Report()
 
-        for task in activeTasks {
+        for task in candidates {
             let status = TaskStatus(rawValue: task.status) ?? .todo
-            guard status != .doing else { continue }
             let projection = TaskProgressEventRules.projection(for: eventsByTask[task.id] ?? [])
             guard let startedAt = projection.currentStartedAt else { continue }
             let preferredBoundary = status == .done ? (task.completedAt ?? task.updatedAt) : task.updatedAt

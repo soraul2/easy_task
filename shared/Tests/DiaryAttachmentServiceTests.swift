@@ -488,6 +488,109 @@ func diaryAttachmentIndexGroupsAndSortsRecordsPerReview() {
     #expect(index.unresolvedLegacyImageFileNames(for: secondReview) == ["second-legacy.jpg"])
 }
 
+@Test
+@MainActor
+func legacyMigrationCountsPhysicalDuplicatesWhenEnforcingAttachmentLimit() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    context.autosaveEnabled = false
+    let review = DailyReview(dayKey: "2026-12-15", content: "", imageFileNames: ["new.png"])
+    context.insert(review)
+    let png = try #require(encodedTestImage(type: .png))
+    let duplicateID = UUID()
+    for index in 0..<DiaryAttachmentService.maximumAttachmentCount {
+        context.insert(DiaryAttachment(
+            id: duplicateID, reviewId: review.id, order: Double(index) * 100,
+            mimeType: "image/png", byteCount: png.count, sha256: "", data: png
+        ))
+    }
+    try context.save()
+
+    // No file read should occur: ten active physical records already fill this
+    // review, even though they currently share one logical CloudKit identity.
+    let report = try LegacyDiaryAttachmentMigrationService.migrateIfNeeded(
+        context: context, appSupportFolder: "UnusedStartupIndexTestFolder",
+        imageDirectoryURL: FileManager.default.temporaryDirectory
+    )
+
+    #expect(report.importedCount == 0)
+    #expect(report.deferredFileNames == ["new.png"])
+    #expect(report.missingFileNames.isEmpty)
+    #expect(review.imageFileNames == ["new.png"])
+    let attachments = try context.fetch(FetchDescriptor<DiaryAttachment>())
+    #expect(attachments.count == DiaryAttachmentService.maximumAttachmentCount)
+    #expect(Set(attachments.map(\.id)) == [duplicateID])
+}
+
+@Test
+@MainActor
+func legacyMigrationPreservesFirstDuplicateSelectionAndBlockTieOrder() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    context.autosaveEnabled = false
+    let review = DailyReview(dayKey: "2026-12-15", content: "")
+    context.insert(review)
+    let firstBlock = DiaryBlock(
+        instanceID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+        reviewId: review.id, dayKey: review.dayKey, type: .image,
+        imageFileName: "first.png", order: 100
+    )
+    let secondBlock = DiaryBlock(
+        instanceID: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+        reviewId: review.id, dayKey: review.dayKey, type: .image,
+        imageFileName: "second.png", order: 100
+    )
+    context.insert(secondBlock)
+    context.insert(firstBlock)
+    let png = try #require(encodedTestImage(type: .png))
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PlanBaseLegacyIndex-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try png.write(to: directory.appendingPathComponent("first.png"))
+    try png.write(to: directory.appendingPathComponent("second.png"))
+    try context.save()
+    // Obtain real legacy identities through the production API, then model
+    // an unconverged duplicate arriving before a later migration pass.
+    let initial = try LegacyDiaryAttachmentMigrationService.migrateIfNeeded(
+        context: context, appSupportFolder: "UnusedStartupIndexTestFolder", imageDirectoryURL: directory
+    )
+    #expect(initial.importedCount == 2)
+    let imported = try context.fetch(FetchDescriptor<DiaryAttachment>())
+    let original = try #require(imported.first { $0.originalFileName == "first.png" })
+    let second = try #require(imported.first { $0.originalFileName == "second.png" })
+    let duplicateID = original.id
+    original.order = 900
+    second.order = 800
+    context.insert(DiaryAttachment(
+        id: duplicateID, reviewId: review.id, order: 1_000,
+        mimeType: "image/png", byteCount: png.count, sha256: "", data: png
+    ))
+    firstBlock.supersededAt = nil
+    secondBlock.supersededAt = nil
+    try context.save()
+    // The public migration must tolerate unconverged IDs and preserve the same
+    // first physical row selected by its original fetch-order first(where:).
+    let duplicates = try context.fetch(FetchDescriptor<DiaryAttachment>()).filter { $0.id == duplicateID }
+    let first = try #require(duplicates.first)
+    let other = try #require(duplicates.last)
+    #expect(first.instanceID != other.instanceID)
+    let otherOrder = other.order
+
+    let report = try LegacyDiaryAttachmentMigrationService.migrateIfNeeded(
+        context: context, appSupportFolder: "UnusedStartupIndexTestFolder",
+        imageDirectoryURL: directory
+    )
+
+    #expect(report == LegacyDiaryAttachmentMigrationReport())
+    #expect(first.order == 0)
+    #expect(other.order == otherOrder)
+    #expect(second.order == 100)
+    #expect(firstBlock.supersededAt != nil)
+    #expect(secondBlock.supersededAt != nil)
+    #expect(try context.fetch(FetchDescriptor<DiaryAttachment>()).count == 3)
+}
+
 private func encodedTestImage(type: UTType, marker: UInt8? = nil) -> Data? {
     let pixel = Data([0xF0, 0x30, 0x50, 0xFF])
     guard let provider = CGDataProvider(data: pixel as CFData),

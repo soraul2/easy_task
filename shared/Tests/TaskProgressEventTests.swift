@@ -232,6 +232,48 @@ func compatibilityReconciliationIsDeterministicAndIdempotent() throws {
 
 @Test
 @MainActor
+func compatibilityReconciliationKeepsArchivedInvalidStatusAndDoingSemantics() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    context.autosaveEnabled = false
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let boundary = start.addingTimeInterval(600)
+    let archived = Task(title: "보관된 완료", status: .done, plannedAt: start, order: 0,
+                        updatedAt: boundary.addingTimeInterval(100))
+    archived.completedAt = boundary
+    archived.archivedAt = boundary.addingTimeInterval(200)
+    let invalid = Task(title: "이전 상태값", status: .todo, plannedAt: start, order: 100,
+                       updatedAt: boundary)
+    invalid.status = "unknown-legacy-status"
+    let doing = Task(title: "계속 진행", status: .doing, plannedAt: start, order: 200,
+                     updatedAt: boundary)
+    let superseded = Task(title: "이전 물리 작업", status: .todo, plannedAt: start, order: 300,
+                          updatedAt: boundary)
+    superseded.supersededAt = boundary
+    let tasks = [archived, invalid, doing, superseded]
+    for task in tasks {
+        context.insert(task)
+        context.insert(TaskProgressEvent(taskId: task.id, kind: .started, occurredAt: start))
+    }
+    try context.save()
+
+    let first = try TaskProgressCompatibilityService.reconcile(tasks: tasks, in: context)
+    let second = try TaskProgressCompatibilityService.reconcile(tasks: tasks, in: context)
+    let events = try TaskProgressEventService.events(forTaskIDs: Set(tasks.map(\.id)), in: context)
+    let boundaries = events.filter { $0.originRawValue == TaskProgressEventOrigin.compatibilityBoundary.rawValue }
+
+    #expect(first.insertedBoundaries == 2)
+    #expect(second.insertedBoundaries == 0)
+    #expect(Set(boundaries.map(\.taskId)) == [archived.id, invalid.id])
+    #expect(boundaries.allSatisfy { $0.occurredAt == boundary })
+    #expect(TaskProgressEventRules.projection(for: events.filter { $0.taskId == doing.id }).currentStartedAt == start)
+    #expect(TaskProgressEventRules.projection(for: events.filter { $0.taskId == superseded.id }).currentStartedAt == start)
+    #expect(archived.archivedAt == boundary.addingTimeInterval(200))
+    #expect(invalid.status == "unknown-legacy-status")
+}
+
+@Test
+@MainActor
 func progressIntegritySupersedesInvalidAndDuplicateEventsWithoutDeletingOrphans() throws {
     let container = try PlanBaseContainerFactory.makeInMemory()
     let context = container.mainContext
