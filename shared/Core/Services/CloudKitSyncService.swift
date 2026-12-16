@@ -340,7 +340,8 @@ public enum CloudKitSyncService {
     @MainActor
     public static func reconcileIfNeeded(
         after summary: CloudKitSyncEventSummary,
-        context: ModelContext
+        context: ModelContext,
+        activityCoordinator: TaskActivityImportCoordinator? = nil
     ) throws {
         guard shouldReconcile(after: summary) else { return }
         // Imported rows may already be saved even when convergence makes no edits.
@@ -352,6 +353,7 @@ public enum CloudKitSyncService {
                 inspectDiaryAttachment: DiaryAttachmentService.inspectReusingSuccessfulDecode
             )
         }
+        activityCoordinator?.didReconcile(summary, in: context)
     }
 
     @MainActor

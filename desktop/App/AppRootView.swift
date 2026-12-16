@@ -470,7 +470,8 @@ struct AppRootView: View {
         do {
             try CloudKitSyncService.reconcileIfNeeded(
                 after: summary,
-                context: modelContext
+                context: modelContext,
+                activityCoordinator: activityImportCoordinator
             )
             reconcileFocusSession()
         } catch {

@@ -9,13 +9,18 @@ import UIKit
 final class MobileTextInputActivity {
     private(set) var isEditing = false {
         didSet {
-            if oldValue != isEditing { onEditingChange?(isEditing) }
+            if oldValue != isEditing { updateImportDeferral() }
         }
     }
 
     // Suspend an already scheduled main-actor job in the UIKit callback itself,
     // before SwiftUI's next body/onChange pass can run.
-    @ObservationIgnored var onEditingChange: (@MainActor (Bool) -> Void)?
+    @ObservationIgnored var onImportDeferralChange: (@MainActor (Bool) -> Void)? {
+        didSet { updateImportDeferral() }
+    }
+    @ObservationIgnored var sceneIsActive = true {
+        didSet { if oldValue != sceneIsActive { updateImportDeferral() } }
+    }
 
     @ObservationIgnored private let center: NotificationCenter
     @ObservationIgnored private let applicationIsActive: @MainActor () -> Bool
@@ -24,7 +29,14 @@ final class MobileTextInputActivity {
     @ObservationIgnored private var observers: [MobileTextInputNotificationObserver] = []
     @ObservationIgnored private var pendingEnd: Swift.Task<Void, Never>?
     @ObservationIgnored private weak var activeInput: UIView?
-    @ObservationIgnored private var isSuspended = false
+    @ObservationIgnored private var isSuspended = false {
+        didSet { if oldValue != isSuspended { updateImportDeferral() } }
+    }
+
+    private func updateImportDeferral() {
+        // Keyboard dismissal may arrive before the scene phase changes.
+        onImportDeferralChange?(isSuspended || !sceneIsActive || isEditing)
+    }
 
     init(
         center: NotificationCenter = .default,
@@ -73,10 +85,12 @@ final class MobileTextInputActivity {
     func refresh() {
         guard !observers.isEmpty else { return }
         guard applicationIsActive() else { suspend(); return }
-        isSuspended = false
         if let input = currentTextInput() {
+            // Restore the responder before lifting suspension to avoid a false idle gap.
             beginEditing(input)
+            isSuspended = false
         } else {
+            isSuspended = false
             scheduleEnd()
         }
     }

@@ -192,7 +192,6 @@ struct MobileAppRootView: View {
             await handlePendingFocusNotificationRoutes()
         }
         .onChange(of: textInputActivity.isEditing) { _, _ in
-            updateImportDeferral()
 #if DEBUG
             scheduleTypingSyncAuditIfNeeded()
 #endif
@@ -219,6 +218,7 @@ struct MobileAppRootView: View {
             }
         }
         .onChange(of: scenePhase) {
+            textInputActivity.sceneIsActive = scenePhase == .active
             guard scenePhase == .active else { return }
             let syncedThemeID = themePreferences.refreshFromCloud()
             if syncedThemeID != selectedThemeID {
@@ -798,7 +798,6 @@ struct MobileAppRootView: View {
     private func handleCloudKitSummary(_ summary: CloudKitSyncEventSummary) {
         syncMonitor.record(summary)
         prepareActivityImportCoordinatorIfNeeded()
-        updateImportDeferral()
         activityImportCoordinator?.schedule(after: summary)
         importReconciliationCoordinator?.schedule(after: summary)
     }
@@ -813,6 +812,7 @@ struct MobileAppRootView: View {
         if importReconciliationCoordinator == nil {
             importReconciliationCoordinator = CloudKitImportReconciliationCoordinator(
                 context: modelContext,
+                activityCoordinator: activityImportCoordinator,
                 onCompletion: { _ in
 #if DEBUG
                     if usesTypingSyncAudit { typingSyncAuditCompleted += 1 }
@@ -823,18 +823,13 @@ struct MobileAppRootView: View {
                 onFailure: { error in syncMonitor.recordReconciliationFailure(error) }
             )
         }
+        textInputActivity.sceneIsActive = scenePhase == .active
         let imports = importReconciliationCoordinator
         let activities = activityImportCoordinator
-        textInputActivity.onEditingChange = { [weak imports, weak activities] isEditing in
-            imports?.setDefersProcessing(isEditing)
-            activities?.setDefersProcessing(isEditing)
+        textInputActivity.onImportDeferralChange = { [weak imports, weak activities] shouldDefer in
+            imports?.setDefersProcessing(shouldDefer)
+            activities?.setDefersProcessing(shouldDefer)
         }
-        updateImportDeferral()
-    }
-
-    private func updateImportDeferral() {
-        importReconciliationCoordinator?.setDefersProcessing(textInputActivity.isEditing)
-        activityImportCoordinator?.setDefersProcessing(textInputActivity.isEditing)
     }
 
 #if DEBUG

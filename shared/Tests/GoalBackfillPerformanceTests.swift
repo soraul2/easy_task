@@ -193,6 +193,8 @@ private func goalBackfillDirtyPendingControl(completion: Date, createdAt: Date) 
     fixture.tasks[4].supersededAt = createdAt
     fixture.activities[5].supersededAt = createdAt
     fixture.activities[6].activityDayKey = TaskActivityRules.legacyDayKey(for: completion.addingTimeInterval(86_400))
+    // These represent other occurrences, so the five missing completions still need backfill.
+    for index in [5, 6] { fixture.activities[index].occurredAt.addTimeInterval(-60) }
     let missing = goalBackfillTask(index: 100, completion: completion)
     let covered = goalBackfillTask(index: 101, completion: completion)
     context.insert(missing)
@@ -222,6 +224,7 @@ private func goalBackfillPreflightCounterexamples(completion: Date, createdAt: D
     fixture.activities[1].originRawValue = "unknown-origin"
     fixture.activities[2].activityDayKey = TaskActivityRules.legacyDayKey(for: completion.addingTimeInterval(86_400))
     fixture.activities[3].supersededAt = createdAt
+    for index in [2, 3] { fixture.activities[index].occurredAt.addTimeInterval(-60) }
     for index in 0..<2 {
         let duplicate = goalBackfillCaptured(fixture.tasks[0], instanceID: goalBackfillID(namespace: 0, index: index))
         duplicate.originRawValue = TaskCompletionActivityOrigin.legacyBackfill.rawValue

@@ -5,12 +5,16 @@ import Testing
 
 /// Ordinary production-path regressions. The opt-in SDK diagnostic continues
 /// to exercise the intentionally unsafe original saved-only fetch separately.
-@Test @MainActor
-func goalBackfillPreservesDirtyTasksActivitiesAndPageBoundaries() throws {
+@Test(arguments: [false, true]) @MainActor
+func goalBackfillPreservesDirtyTasksActivitiesAndPageBoundaries(sameOccurrence: Bool) throws {
     for count in [100, 240] {
         var fixture = try goalSafeBackfillFixture(count: count, captured: true)
         let context = fixture.context
         goalSafeBackfillApplyDirty(&fixture)
+        // A superseded or moved capture only suppresses its own occurrence.
+        if !sameOccurrence {
+            for index in [5, 6] { fixture.activities[index].occurredAt.addTimeInterval(-60) }
+        }
         let pendingTaskIDs = Set((context.insertedModelsArray + context.changedModelsArray)
             .compactMap { ($0 as? Task)?.persistentModelID })
         let deletedIDs = Set(context.deletedModelsArray.map(\.persistentModelID))
@@ -18,8 +22,9 @@ func goalBackfillPreservesDirtyTasksActivitiesAndPageBoundaries() throws {
         let taskValues = fixture.tasks.filter { !$0.isDeleted }.map(goalSafeTaskValue).sorted()
         let oldActivities = fixture.activities.filter { !$0.isDeleted }
         let preserved = oldActivities.map(goalSafePhysicalActivityValue)
+        let missing = sameOccurrence ? [0, 1, count] : [0, 1, 5, 6, count]
         let expectedActivities = oldActivities.map(goalSafeActivityValue)
-            + [0, 1, 5, 6, count].map { goalSafeLegacyValue(fixture.tasks[$0], createdAt: fixture.createdAt) }
+            + missing.map { goalSafeLegacyValue(fixture.tasks[$0], createdAt: fixture.createdAt) }
 
         let reader = ModelContext(fixture.container)
         reader.autosaveEnabled = false
@@ -30,10 +35,10 @@ func goalBackfillPreservesDirtyTasksActivitiesAndPageBoundaries() throws {
         #expect(fixture.tasks.filter { !$0.isDeleted }.map(goalSafeTaskValue).sorted() == taskValues)
 
         let report = try TaskActivityBackfillService.backfillLegacyCompletions(in: context, createdAt: fixture.createdAt)
-        #expect(report == TaskActivityBackfillReport(scannedTasks: count - 1, insertedActivities: 5))
+        #expect(report == TaskActivityBackfillReport(scannedTasks: count - 1, insertedActivities: missing.count))
         #expect(fixture.tasks.filter { !$0.isDeleted }.map(goalSafeTaskValue).sorted() == taskValues)
         let rows = try context.fetch(FetchDescriptor<TaskCompletionActivity>())
-        #expect(rows.count == count + 5)
+        #expect(rows.count == count + missing.count)
         #expect(rows.map(goalSafeActivityValue).sorted() == expectedActivities.sorted())
         #expect(Set(preserved).isSubset(of: Set(rows.map(goalSafePhysicalActivityValue))))
         #expect(Set(context.deletedModelsArray.map(\.persistentModelID)) == deletedIDs)
@@ -179,8 +184,8 @@ func goalBackfillCleanCapturedAndMissingRemainIdempotentAcrossPages() throws {
     }
 }
 
-@Test @MainActor
-func goalBackfillPositiveProofMissesKeepNaturalKeyRecordMeaning() throws {
+@Test(arguments: [false, true]) @MainActor
+func goalBackfillPositiveProofMissesKeepNaturalKeyRecordMeaning(sameOccurrence: Bool) throws {
     let fixture = try goalSafeBackfillFixture(count: 6, captured: true)
     let context = fixture.context
     fixture.activities[0].id = goalSafeID(9, 0) // Wrong logical activity ID, but same natural key blocks.
@@ -188,15 +193,19 @@ func goalBackfillPositiveProofMissesKeepNaturalKeyRecordMeaning() throws {
     fixture.activities[2].activityDayKey = TaskActivityRules.legacyDayKey(for: fixture.completion.addingTimeInterval(86_400))
     fixture.activities[3].originRawValue = "unknown-origin" // Existing legacy record semantics still block.
     fixture.activities[4].supersededAt = fixture.createdAt
+    if !sameOccurrence {
+        for index in [2, 4] { fixture.activities[index].occurredAt.addTimeInterval(-60) }
+    }
     fixture.activities[5].occurredAt = fixture.completion.addingTimeInterval(86_400) // Wrong timestamp day: fallback.
     try context.save()
     let preserved = fixture.activities.map(goalSafePhysicalActivityValue)
     let report = try TaskActivityBackfillService.backfillLegacyCompletions(in: context, createdAt: fixture.createdAt)
-    #expect(report == TaskActivityBackfillReport(scannedTasks: 6, insertedActivities: 3))
+    let missing = sameOccurrence ? [1] : [1, 2, 4]
+    #expect(report == TaskActivityBackfillReport(scannedTasks: 6, insertedActivities: missing.count))
     let rows = try context.fetch(FetchDescriptor<TaskCompletionActivity>())
-    #expect(rows.count == 9)
+    #expect(rows.count == 6 + missing.count)
     #expect(Set(preserved).isSubset(of: Set(rows.map(goalSafePhysicalActivityValue))))
-    for index in [1, 2, 4] {
+    for index in missing {
         #expect(rows.contains { goalSafeActivityValue($0) == goalSafeLegacyValue(fixture.tasks[index], createdAt: fixture.createdAt) })
     }
 }
@@ -226,8 +235,8 @@ func goalBackfillCappedDuplicatePrefixDoesNotProveMissingKeysAbsent() throws {
     withExtendedLifetime(copies) {}
 }
 
-@Test @MainActor
-func goalBackfillIgnoresEarlierPositiveProofAfterContextBecomesDirty() throws {
+@Test(arguments: [false, true]) @MainActor
+func goalBackfillIgnoresEarlierPositiveProofAfterContextBecomesDirty(sameOccurrence: Bool) throws {
     let fixture = try goalSafeBackfillFixture(count: 3, captured: true)
     let context = fixture.context
     context.delete(fixture.activities[0])
@@ -236,16 +245,43 @@ func goalBackfillIgnoresEarlierPositiveProofAfterContextBecomesDirty() throws {
     let report = try TaskActivityBackfillService.backfillLegacyCompletions(
         in: context, createdAt: fixture.createdAt, isCancelled: {
             checks += 1
-            if checks == 3 { fixture.activities[1].supersededAt = fixture.createdAt }
+            if checks == 3 {
+                fixture.activities[1].supersededAt = fixture.createdAt
+                if !sameOccurrence { fixture.activities[1].occurredAt.addTimeInterval(-60) }
+            }
             return false
         })
-    #expect(report == TaskActivityBackfillReport(scannedTasks: 3, insertedActivities: 2))
+    let missing = sameOccurrence ? [0] : [0, 1]
+    #expect(report == TaskActivityBackfillReport(scannedTasks: 3, insertedActivities: missing.count))
     #expect(fixture.activities[1].supersededAt == fixture.createdAt)
     let rows = try context.fetch(FetchDescriptor<TaskCompletionActivity>())
-    #expect(rows.count == 4)
-    for index in [0, 1] {
+    #expect(rows.count == 2 + missing.count)
+    for index in missing {
         #expect(rows.contains { goalSafeActivityValue($0) == goalSafeLegacyValue(fixture.tasks[index], createdAt: fixture.createdAt) })
     }
+}
+
+@Test @MainActor
+func goalBackfillRechecksAfterCallbackSavesAndLeavesContextClean() throws {
+    let fixture = try goalSafeBackfillFixture(count: 3, captured: true)
+    let context = fixture.context
+    var checks = 0
+    let report = try TaskActivityBackfillService.backfillLegacyCompletions(
+        in: context, createdAt: fixture.createdAt, isCancelled: {
+            checks += 1
+            if checks == 3 {
+                context.delete(fixture.activities[1])
+                do { try context.save() } catch { Issue.record(error) }
+                #expect(!context.hasChanges)
+            }
+            return false
+        })
+    #expect(report == TaskActivityBackfillReport(scannedTasks: 3, insertedActivities: 1))
+    let rows = try context.fetch(FetchDescriptor<TaskCompletionActivity>())
+    #expect(rows.count == 3)
+    #expect(rows.contains {
+        goalSafeActivityValue($0) == goalSafeLegacyValue(fixture.tasks[1], createdAt: fixture.createdAt)
+    })
 }
 
 @Test @MainActor

@@ -161,10 +161,12 @@ public enum TaskActivityRules {
         return DayKey.key(for: date, calendar: calendar)
     }
 
+    public static let completionTolerance: TimeInterval = 1
+
     public static func representsSameCompletion(
         _ lhs: Date,
         _ rhs: Date,
-        tolerance: TimeInterval = 1
+        tolerance: TimeInterval = completionTolerance
     ) -> Bool {
         guard lhs.timeIntervalSinceReferenceDate.isFinite,
               rhs.timeIntervalSinceReferenceDate.isFinite else {

@@ -28,6 +28,7 @@ public final class CloudKitImportReconciliationCoordinator {
     public convenience init(
         context: ModelContext,
         debounce: Duration = productionDebounce,
+        activityCoordinator: TaskActivityImportCoordinator? = nil,
         onCompletion: @escaping @MainActor (CloudKitSyncEventSummary) -> Void,
         onFailure: @escaping @MainActor (any Error) -> Void = { _ in }
     ) {
@@ -36,7 +37,9 @@ public final class CloudKitImportReconciliationCoordinator {
             debounce: debounce,
             waitForDelay: { try await Swift.Task.sleep(for: $0) },
             reconcile: { summary, context in
-                try CloudKitSyncService.reconcileIfNeeded(after: summary, context: context)
+                try CloudKitSyncService.reconcileIfNeeded(
+                    after: summary, context: context, activityCoordinator: activityCoordinator
+                )
             },
             onCompletion: onCompletion,
             onFailure: onFailure

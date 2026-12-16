@@ -17,7 +17,7 @@ final class MobileTextInputActivityTests: XCTestCase {
             applicationIsActive: { true }, currentTextInput: { fixture.currentInput }
         )
         defer { monitor.stop(); fixture.close() }
-        monitor.onEditingChange = { coordinator.setDefersProcessing($0) }
+        monitor.onImportDeferralChange = { coordinator.setDefersProcessing($0) }
         monitor.start()
         coordinator.schedule(after: CloudKitSyncEventSummary(
             kind: .import, isCompleted: true, succeeded: true
@@ -35,6 +35,48 @@ final class MobileTextInputActivityTests: XCTestCase {
         }
         XCTAssertEqual(completions, 1)
         XCTAssertFalse(coordinator.isPending)
+    }
+
+    func testBackgroundAndInactiveSceneKeepBothImportRequestsUntilReturn() async throws {
+        let center = NotificationCenter()
+        let lifecycle = TextInputLifecycleFixture()
+        let monitor = MobileTextInputActivity(
+            center: center, applicationIsActive: { lifecycle.isActive }, currentTextInput: { nil }
+        )
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let activities = TaskActivityImportCoordinator(context: container.mainContext, debounce: .milliseconds(30))
+        var completed = 0
+        let imports = CloudKitImportReconciliationCoordinator(
+            context: container.mainContext, debounce: .milliseconds(10), activityCoordinator: activities,
+            onCompletion: { _ in completed += 1 }
+        )
+        monitor.onImportDeferralChange = {
+            imports.setDefersProcessing($0)
+            activities.setDefersProcessing($0)
+        }
+        monitor.start()
+        defer { monitor.stop() }
+        let event = CloudKitSyncEventSummary(kind: .import, isCompleted: true, succeeded: true)
+        activities.schedule(after: event)
+        imports.schedule(after: event)
+        lifecycle.isActive = false
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        XCTAssertTrue(imports.isDeferringProcessing && activities.isDeferringProcessing)
+        monitor.sceneIsActive = false
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.post(name: UIResponder.keyboardDidHideNotification, object: nil)
+        lifecycle.isActive = true
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await Swift.Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(imports.isPending && activities.isPending)
+        XCTAssertEqual(completed, 0)
+        XCTAssertNil(activities.lastReport)
+        monitor.sceneIsActive = true
+        for _ in 0..<100 where imports.isPending || activities.isPending {
+            try await Swift.Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(completed, 1)
+        XCTAssertNotNil(activities.lastReport)
     }
 
     func testRealTextFieldNotificationsBeginAndEndInput() async throws {
@@ -136,6 +178,8 @@ final class MobileTextInputActivityTests: XCTestCase {
         monitor.start()
         try begin(fixture.firstField, center: center)
         XCTAssertTrue(monitor.isEditing)
+        var paused: [Bool] = []
+        monitor.onImportDeferralChange = { paused.append($0) }
 
         lifecycle.isActive = false
         center.post(name: UIApplication.willResignActiveNotification, object: nil)
@@ -150,6 +194,8 @@ final class MobileTextInputActivityTests: XCTestCase {
         lifecycle.isActive = true
         center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         XCTAssertTrue(monitor.isEditing)
+        XCTAssertEqual(paused.first, true)
+        XCTAssertFalse(paused.contains(false))
     }
 
     func testStartRefreshFindsExistingResponderAndStopRemovesObservers() async throws {

@@ -8,9 +8,11 @@ import EasyTaskCore
 // Deliberately synchronous: no yields, sleeps, save, or user callback is hidden
 // inside a default invocation. Autosave remains enabled on both caller/readers.
 
-@Test(arguments: ["memory", "local-file"])
+@Test(arguments: ["memory", "local-file"], [false, true])
 @MainActor
-func goalBackfillStableDefaultMatchesExplicitWithoutSavingOrReplacingDrafts(storage: String) throws {
+func goalBackfillStableDefaultMatchesExplicitWithoutSavingOrReplacingDrafts(
+    storage: String, sameOccurrence: Bool
+) throws {
     var results: [(TaskActivityBackfillReport, GoalStableSemanticStore)] = []
     for explicit in [false, true] {
         let result = try goalStableWithFixture(storage: storage, count: 12) { fixture in
@@ -29,6 +31,7 @@ func goalBackfillStableDefaultMatchesExplicitWithoutSavingOrReplacingDrafts(stor
             fixture.activities[1].updatedAt = goalStableCreated.addingTimeInterval(100)
             context.delete(fixture.activities[2])
             fixture.activities[3].supersededAt = goalStableCreated
+            if !sameOccurrence { fixture.activities[3].occurredAt.addTimeInterval(-60) }
             fixture.tasks[4].status = TaskStatus.todo.rawValue
             fixture.tasks[4].completedAt = nil
             let blocked = goalStableTask(12)
@@ -57,7 +60,8 @@ func goalBackfillStableDefaultMatchesExplicitWithoutSavingOrReplacingDrafts(stor
             #expect(fixture.sourceSaves.count == 0 && fixture.readerSaves.count == 0)
 
             let report = try goalStableInvoke(in: context, explicit: explicit)
-            #expect(report == TaskActivityBackfillReport(scannedTasks: 13, insertedActivities: 5))
+            let expected = sameOccurrence ? 4 : 5
+            #expect(report == TaskActivityBackfillReport(scannedTasks: 13, insertedActivities: expected))
             #expect(fixture.sourceSaves.count == 0 && fixture.readerSaves.count == 0)
             #expect(retainedTasks.map(goalStableTaskFields) == taskFields)
             #expect(retainedActivities.map { goalStableActivityFields($0) } == activityFields)
@@ -70,7 +74,7 @@ func goalBackfillStableDefaultMatchesExplicitWithoutSavingOrReplacingDrafts(stor
             goalStableExpectRegistered([fixture.memo, draft], in: context)
 
             let generated = GoalStablePending(context).inserted.subtracting(pendingBefore.inserted)
-            #expect(generated.count == 5)
+            #expect(generated.count == expected)
             #expect(GoalStablePending(context).removing(generated) == pendingBefore)
             #expect(try goalStableSavedStore(fixture) == savedBefore)
             #expect(context.hasChanges && !fixture.reader.hasChanges)
@@ -199,9 +203,11 @@ func goalBackfillStableSnapshotLeavesCommitAndFullRollbackToCommand(storage: Str
     }
 }
 
-@Test(arguments: ["memory", "local-file"])
+@Test(arguments: ["memory", "local-file"], [false, true])
 @MainActor
-func goalBackfillExplicitCallbackRechecksChangedDeletedInsertedAndExternalKeys(storage: String) throws {
+func goalBackfillExplicitCallbackRechecksChangedDeletedInsertedAndExternalKeys(
+    storage: String, sameOccurrence: Bool
+) throws {
     try goalStableWithFixture(storage: storage, count: 6,
         activityIndices: [1, 2, 3], duplicateTaskIndices: [5]) { fixture in
         let context = fixture.source
@@ -231,6 +237,7 @@ func goalBackfillExplicitCallbackRechecksChangedDeletedInsertedAndExternalKeys(s
                     fixture.activities[0].updatedAt = goalStableCreated.addingTimeInterval(100)
                     context.delete(fixture.activities[1])
                     external.supersededAt = goalStableCreated
+                    if !sameOccurrence { external.occurredAt.addTimeInterval(-60) }
                     external.updatedAt = goalStableCreated.addingTimeInterval(101)
                     // The Bool callback cannot throw, so report a failed fixture
                     // write as an issue instead of ignoring it or weakening facts.
@@ -244,7 +251,8 @@ func goalBackfillExplicitCallbackRechecksChangedDeletedInsertedAndExternalKeys(s
                 return false
             })
         #expect(didMutate)
-        #expect(report == TaskActivityBackfillReport(scannedTasks: 6, insertedActivities: 4))
+        let missing = sameOccurrence ? [0, 1, 2] : [0, 1, 2, 3]
+        #expect(report == TaskActivityBackfillReport(scannedTasks: 6, insertedActivities: missing.count))
         #expect(fixture.sourceSaves.count == 0 && fixture.readerSaves.count == 0 && writerSaves.count == 1)
         #expect(goalStableMemoFields(fixture.memo) == memoBefore)
         let blocker = try #require(pendingBlocker)
@@ -254,14 +262,15 @@ func goalBackfillExplicitCallbackRechecksChangedDeletedInsertedAndExternalKeys(s
         #expect(Set(context.deletedModelsArray.map(\.persistentModelID)) == Set([fixture.activities[1].persistentModelID]))
         let inserted = context.insertedModelsArray.compactMap { $0 as? TaskCompletionActivity }
         let legacy = inserted.filter { $0.originRawValue == TaskCompletionActivityOrigin.legacyBackfill.rawValue }
-        #expect(legacy.count == 4)
-        #expect(Set(legacy.map(\.taskId)) == Set((0...3).map { fixture.tasks[$0].id }))
+        #expect(legacy.count == missing.count)
+        #expect(Set(legacy.map(\.taskId)) == Set(missing.map { fixture.tasks[$0].id }))
         #expect(legacy.allSatisfy { $0.occurredAt == goalStableCompletion && $0.createdAt == goalStableCreated })
         #expect(inserted.filter { $0.taskId == fixture.tasks[0].id }.count == 1)
         let expectedSaved = GoalStableSemanticStore(tasks: savedBefore.tasks,
             activities: savedBefore.activities.map { fields in
                 guard fields[1] == externalInstance.uuidString else { return fields }
                 var changed = fields
+                if !sameOccurrence { changed[4] = goalStableDate(goalStableCompletion.addingTimeInterval(-60)) }
                 changed[7] = goalStableDate(goalStableCreated.addingTimeInterval(101))
                 changed[8] = goalStableDate(goalStableCreated)
                 return changed

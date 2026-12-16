@@ -33,7 +33,7 @@ public enum TaskActivityBackfillService {
         isCancelled: () -> Bool
     ) throws -> TaskActivityBackfillReport {
         // Caller callbacks can edit/delete/save pending activities even when
-        // they return false; keep the fully dynamic record path for this API.
+        // they return false; rebuild the pending evidence after each callback.
         try backfillLegacyCompletions(in: context, createdAt: createdAt,
                                       isCancelled: isCancelled, stablePendingScope: false)
     }
@@ -89,7 +89,12 @@ public enum TaskActivityBackfillService {
                 pageContext = context
             }
             let batch = try pageContext.fetch(descriptor).map(SavedCompletionCandidate.init)
-            var knownCompletions: Set<PersistentIdentifier>?
+            // A caller callback can also save changes and leave the context clean.
+            // Only reuse a page's positive matches in the no-callback overload.
+            let knownCompletions: Set<PersistentIdentifier> = stablePendingScope
+                ? knownRecordedCompletions(
+                    in: context, candidates: batch, excluding: pendingIdentifiers, doneStatus: doneStatus
+                ) : []
 
             for task in batch where
                 !pendingIdentifiers.contains(task.persistentModelID) &&
@@ -97,13 +102,8 @@ public enum TaskActivityBackfillService {
                 task.status == doneStatus {
                 if isCancelled() { throw CancellationError() }
                 guard let completedAt = task.completedAt else { continue }
-                // Advisory positive proof only. A miss or a newly dirty context
-                // still uses record(), which owns pending activity semantics.
-                if knownCompletions == nil {
-                    knownCompletions = knownRecordedCompletions(
-                        in: context, candidates: batch, excluding: pendingIdentifiers, doneStatus: doneStatus)
-                }
-                if !context.hasChanges, knownCompletions?.contains(task.persistentModelID) == true {
+                // A miss or a newly dirty context needs the current overlay.
+                if !context.hasChanges, knownCompletions.contains(task.persistentModelID) {
                     report.scannedTasks += 1
                     continue
                 }
@@ -160,7 +160,7 @@ private extension TaskActivityBackfillService {
     struct CompletionProofTarget {
         let persistentModelID: PersistentIdentifier
         let key: TaskActivitySnapshot
-        let activityID: UUID
+        let completedAt: Date
     }
 
     static func knownRecordedCompletions(
@@ -177,28 +177,26 @@ private extension TaskActivityBackfillService {
             return CompletionProofTarget(
                 persistentModelID: task.persistentModelID,
                 key: TaskActivitySnapshot(taskID: task.id, activityDayKey: day),
-                activityID: TaskActivityRules.logicalID(taskID: task.id, activityDayKey: day))
+                completedAt: completion)
         }
         guard !targets.isEmpty else { return [] }
-        let byActivityID = Dictionary(grouping: targets, by: \.activityID)
-        let ids = Array(byActivityID.keys)
+        // A capture and its UTC legacy projection can have different logical IDs.
+        // Fetch by task instead. A capped page can only prove presence, not absence.
+        let byTask = Dictionary(grouping: targets, by: \.key.taskID)
+        let ids = Array(byTask.keys)
         var descriptor = FetchDescriptor<TaskCompletionActivity>(
-            predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.id) },
+            predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.taskId) },
             sortBy: [SortDescriptor(\TaskCompletionActivity.instanceID)])
         descriptor.fetchLimit = batchSize
         descriptor.includePendingChanges = false
-        // A failed advisory read proves nothing; let the unchanged record path
-        // perform the authoritative natural-key query and propagate its errors.
+        // A failed advisory read falls back to the authoritative queries.
         guard let rows = try? context.fetch(descriptor), !context.hasChanges else { return [] }
         var proven: Set<PersistentIdentifier> = []
         for row in rows {
-            guard row.supersededAt == nil, TaskActivityRules.origin(for: row.originRawValue) != nil,
-                  row.occurredAt.timeIntervalSinceReferenceDate.isFinite,
-                  row.createdAt.timeIntervalSinceReferenceDate.isFinite,
-                  row.updatedAt.timeIntervalSinceReferenceDate.isFinite,
-                  TaskActivityRules.legacyDayKey(for: row.occurredAt) == row.activityDayKey,
-                  let matches = byActivityID[row.id] else { continue }
-            for target in matches where row.taskId == target.key.taskID && row.activityDayKey == target.key.activityDayKey {
+            guard row.supersededAt == nil, let matches = byTask[row.taskId] else { continue }
+            for target in matches where row.activityDayKey == target.key.activityDayKey ||
+                (TaskActivityRules.representsSameCompletion(row.occurredAt, target.completedAt) &&
+                    TaskActivityService.isValidCapture(row)) {
                 proven.insert(target.persistentModelID)
             }
         }
@@ -215,16 +213,10 @@ private extension TaskActivityBackfillService {
     ) throws {
         report.scannedTasks += 1
         let activityDayKey = TaskActivityRules.legacyDayKey(for: completedAt)
-        let inserted: TaskCompletionActivity?
-        if let stablePending {
-            inserted = try TaskActivityService.recordLegacyCompletion(
-                taskID: taskID, activityDayKey: activityDayKey, occurredAt: completedAt,
-                createdAt: createdAt, in: context, pending: stablePending)
-        } else {
-            inserted = try TaskActivityService.record(
-                taskID: taskID, activityDayKey: activityDayKey, occurredAt: completedAt,
-                origin: .legacyBackfill, createdAt: createdAt, in: context)
-        }
+        let pending = stablePending ?? TaskActivityService.StableLegacyPendingProof(in: context)
+        let inserted = try TaskActivityService.recordLegacyCompletion(
+            taskID: taskID, activityDayKey: activityDayKey, occurredAt: completedAt,
+            createdAt: createdAt, in: context, pending: pending)
         if inserted != nil { report.insertedActivities += 1 }
     }
 }

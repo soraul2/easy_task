@@ -52,11 +52,17 @@ public enum TaskActivityIntegrityService {
 
         while true {
             if isCancelled() { throw CancellationError() }
-            var descriptor = FetchDescriptor<TaskCompletionActivity>(sortBy: [
-                SortDescriptor(\TaskCompletionActivity.taskId),
-                SortDescriptor(\TaskCompletionActivity.activityDayKey),
-                SortDescriptor(\TaskCompletionActivity.instanceID)
-            ])
+            // Page the saved active set, not every historical duplicate. The reader
+            // excludes pending edits and counts saved offsets until the caller saves.
+            // A pending revival is still handled in reconcilePendingNaturalGroups.
+            var descriptor = FetchDescriptor<TaskCompletionActivity>(
+                predicate: #Predicate { $0.supersededAt == nil },
+                sortBy: [
+                    SortDescriptor(\TaskCompletionActivity.taskId),
+                    SortDescriptor(\TaskCompletionActivity.activityDayKey),
+                    SortDescriptor(\TaskCompletionActivity.instanceID)
+                ]
+            )
             descriptor.fetchOffset = offset
             descriptor.fetchLimit = resolvedPageSize
             let page = try SavedModelPageReader.read(
@@ -159,7 +165,8 @@ private extension TaskActivityIntegrityService {
             let dayKey = key.dayKey
             let descriptor = FetchDescriptor<TaskCompletionActivity>(
                 predicate: #Predicate<TaskCompletionActivity> { activity in
-                    activity.taskId == taskID &&
+                    activity.supersededAt == nil &&
+                        activity.taskId == taskID &&
                         activity.activityDayKey == dayKey
                 }
             )
@@ -240,30 +247,9 @@ private extension TaskActivityIntegrityService {
         in context: ModelContext,
         report: inout TaskActivityIntegrityReport
     ) throws {
-        let taskID = legacy.taskId
-        let lowerBound = legacy.occurredAt.addingTimeInterval(-1)
-        let upperBound = legacy.occurredAt.addingTimeInterval(1)
-        let capturedOrigin = TaskCompletionActivityOrigin.captured.rawValue
-        let candidatesDescriptor = FetchDescriptor<TaskCompletionActivity>(
-            predicate: #Predicate<TaskCompletionActivity> { activity in
-                activity.taskId == taskID &&
-                    activity.originRawValue == capturedOrigin &&
-                    activity.occurredAt >= lowerBound &&
-                activity.occurredAt <= upperBound
-            }
+        let candidates = try TaskActivityService.matchingCaptures(
+            taskID: legacy.taskId, occurredAt: legacy.occurredAt, in: context
         )
-        var seen: Set<PersistentIdentifier> = []
-        // A canceled captured completion must also suppress a delayed legacy
-        // copy of the same occurrence. Its inactive physical record is retained.
-        let candidates = try context.fetch(candidatesDescriptor).filter { activity in
-            activity.taskId == taskID &&
-                activity.originRawValue == capturedOrigin &&
-                DataIntegrityService.validDayKey(activity.activityDayKey) != nil &&
-                DataIntegrityService.isFinite(activity.occurredAt) &&
-                activity.occurredAt >= lowerBound &&
-                activity.occurredAt <= upperBound &&
-                seen.insert(activity.persistentModelID).inserted
-        }
         guard let captured = candidates.max(by: precedes) else {
             return
         }

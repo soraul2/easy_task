@@ -150,6 +150,8 @@ private func goalPendingBackfillFixture() throws -> GoalPendingBackfillFixture {
     tasks[4].supersededAt = createdAt
     activities[5].supersededAt = createdAt
     activities[6].activityDayKey = TaskActivityRules.legacyDayKey(for: completion.addingTimeInterval(86_400))
+    // Keep the original 99/5 control by moving these captures to a distinct occurrence.
+    for index in [5, 6] { activities[index].occurredAt.addTimeInterval(-60) }
     for index in [100, 101] {
         let task = goalPendingTask(index, completion: completion)
         context.insert(task)

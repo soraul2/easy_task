@@ -41,12 +41,12 @@ public enum TaskActivityService {
                               createdAt: createdAt, in: context)
     }
 
-    /// Invocation-local pending values for synchronous backfill without a caller
-    /// callback, await, or save. Never reused by public record() or across calls.
+    /// Invocation-local pending values, valid only until a callback, await, or save.
     final class StableLegacyPendingProof {
         let contextID: ObjectIdentifier
         private(set) var physicalIDs: Set<PersistentIdentifier>
         private(set) var activeKeys: Set<TaskActivitySnapshot>
+        let capturedTimes: [UUID: [Date]]
 
         init(in context: ModelContext) {
             contextID = ObjectIdentifier(context)
@@ -56,6 +56,9 @@ public enum TaskActivityService {
             let pending = (context.insertedModelsArray + context.changedModelsArray)
                 .compactMap { $0 as? TaskCompletionActivity }
             physicalIDs = Set(pending.map(\.persistentModelID)).union(deleted)
+            capturedTimes = Dictionary(grouping: pending.filter {
+                !deleted.contains($0.persistentModelID) && isValidCapture($0)
+            }, by: \.taskId).mapValues { $0.map(\.occurredAt) }
             activeKeys = Set(pending.compactMap { activity in
                 guard !deleted.contains(activity.persistentModelID),
                       activity.supersededAt == nil else { return nil }
@@ -90,6 +93,15 @@ public enum TaskActivityService {
             pending.activeKeys.contains(key) {
             return nil
         }
+        // A capture on a different local day can represent this UTC backfill.
+        // Do not insert a new physical row just to retire it on every import.
+        if pending.capturedTimes[taskID]?.contains(where: {
+            TaskActivityRules.representsSameCompletion($0, occurredAt)
+        }) == true { return nil }
+        let captures = try matchingCaptures(taskID: taskID, occurredAt: occurredAt, in: reader)
+        if captures.contains(where: { !pending.physicalIDs.contains($0.persistentModelID) }) {
+            return nil
+        }
         let activity = insertActivity(taskID: taskID, activityDayKey: activityDayKey,
                                       occurredAt: occurredAt, origin: .legacyBackfill,
                                       createdAt: createdAt, in: context)
@@ -97,6 +109,35 @@ public enum TaskActivityService {
         // reference owner avoids copying growing Set storage on each insert.
         pending.inserted(activity, key: key)
         return activity
+    }
+
+    static func isValidCapture(_ activity: TaskCompletionActivity) -> Bool {
+        activity.originRawValue == TaskCompletionActivityOrigin.captured.rawValue &&
+            DataIntegrityService.isFinite(activity.occurredAt) &&
+            DataIntegrityService.validDayKey(activity.activityDayKey) != nil
+    }
+
+    /// The same evidence decides whether to create a legacy row and whether
+    /// to retire an imported one. A cancelled capture still suppresses its copy.
+    static func matchingCaptures(
+        taskID: UUID, occurredAt: Date, in context: ModelContext
+    ) throws -> [TaskCompletionActivity] {
+        guard DataIntegrityService.isFinite(occurredAt) else { return [] }
+        let lower = occurredAt.addingTimeInterval(-TaskActivityRules.completionTolerance)
+        let upper = occurredAt.addingTimeInterval(TaskActivityRules.completionTolerance)
+        let captured = TaskCompletionActivityOrigin.captured.rawValue
+        let descriptor = FetchDescriptor<TaskCompletionActivity>(
+            predicate: #Predicate {
+                $0.taskId == taskID && $0.originRawValue == captured &&
+                    $0.occurredAt >= lower && $0.occurredAt <= upper
+            }
+        )
+        var seen: Set<PersistentIdentifier> = []
+        return try context.fetch(descriptor).filter {
+            !$0.isDeleted && $0.taskId == taskID && isValidCapture($0) &&
+                TaskActivityRules.representsSameCompletion($0.occurredAt, occurredAt) &&
+                seen.insert($0.persistentModelID).inserted
+        }
     }
 
     private static func insertActivity(
