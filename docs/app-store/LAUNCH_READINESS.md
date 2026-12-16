@@ -203,6 +203,12 @@ CarPlay·Dynamic Island 변경은 별도 [TestFlight 1.0(103)](../releases/TESTF
 업로드했다. 승인된 App Store 빌드를 교체하거나 출시·출시 취소 버튼을 누르지 않았다.
 공개 출시와 새 변경의 App Store 반영은 TestFlight 업로드와 별개다.
 
+## 2026-12-16 후속 확인
+
+초기 로딩을 개선한 [TestFlight 1.0 (104)](../releases/TESTFLIGHT_BUILD_104.md)를 업로드한 뒤
+App Store Connect의 iOS·macOS 배포 화면을 각각 확인했다. 두 플랫폼 모두 1.0 (102)가
+선택돼 있고 `개발자 출시 대기 중`과 수동 출시 설정을 유지한다. 심사 빌드 교체와 공개는 수행하지 않았다.
+
 ## Apple 공식 확인 자료
 
 - [심사 가이드라인](https://developer.apple.com/app-store/review/guidelines/): 1.5 지원 연락처, 2.1 완성도, 2.3 정확한 소개, 5.1.1 개인정보처리방침·보관/삭제.

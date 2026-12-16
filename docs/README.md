@@ -5,20 +5,20 @@
 
 ## 현재 상태
 
-배포 확인 기준일: 2026-12-15. 이전 빌드와 기능 검증은 각 항목에 적힌 날짜를 따른다.
+배포 확인 기준일은 2026-12-16이다. 이전 빌드와 기능 검증은 각 항목에 적힌 날짜를 따른다.
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| build 103 배포 | [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md): CarPlay 카드·Dynamic Island 가독성 개선. 12월 15일 16:13:38 KST iOS·iPadOS·내장 Watch 업로드 성공, 16:17 KST Apple 처리 완료·ASC `제출 준비 완료`·기존 내부 지인 그룹 연결 확인. macOS는 102 유지 |
-| 초기 로딩 최적화 | [2026-12-15 시작 반복 작업 개선](plans/active/STARTUP_LOADING_2026_12_15.md): 날짜 정규화 재사용·예전 이미지 이관 인덱스·호환 보정 조회 축소. 합성 macOS 코어 준비 시간 중앙값 6.29~8.56% 단축·저장 값 일치. 고정 570파일 전체 게이트 exit 0·iPhone 14 Pro Simulator 기능 2개 통과, 실기기 속도 미측정·미배포 |
-| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md), 공개 정책·지원·스크린샷 9장·한국어 소개·심사 연락처·무료·한국 설정 완료. 개인정보 게시·BRN 없음 등록. iOS·Mac 1.0(102) 심사 제출 후 12월 15일 양 플랫폼 `개발자 출시 대기 중` 읽기 확인. 수동 공개 설정 유지, 이번 TestFlight 업로드에서 심사 빌드 교체·공개 없음 |
+| 최신 업로드 | [TestFlight 1.0 (104)](releases/TESTFLIGHT_BUILD_104.md) 초기 로딩 개선. 12월 16일 macOS 17:01:38·iOS·iPadOS·내장 Watch 17:02:26 KST 업로드 성공. 두 플랫폼 모두 Apple 처리 완료·`제출 준비 완료` 및 기존 내부 그룹 `지인`의 테스터 2명 연결 확인 |
+| 빌드 104 검증 | 커밋 `4fbf82c`의 571개 파일로 전체 플랫폼 검사 통과. 공통 Debug 842개 통과·42개 건너뜀, Release 837개 통과·10개 건너뜀. 시뮬레이터 UI 검사 iPhone 4개·iPad 2개 통과. 아카이브와 배포본의 번들 6개씩, IPA·PKG 검증 완료 |
+| 초기 로딩 최적화 | [시작 반복 작업 개선](plans/active/STARTUP_LOADING_2026_12_15.md)으로 날짜 검증 결과를 재사용하고 이전 회고 이미지 이관과 진행 기록 조회량을 줄였다. 합성 macOS 저장소에서 준비 시간 중앙값 6.29~8.56% 단축·저장 값 일치. 실기기 시작 속도는 미측정 |
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md)에 공개 정책과 지원, 한국어 소개, 스크린샷 9장, 심사와 등록 기록을 정리했다. 12월 16일 iOS·macOS 모두 1.0 (102) 선택과 `개발자 출시 대기 중`·수동 출시 설정을 확인했다. 심사 빌드 교체·공개 없음 |
 | CarPlay 디자인 후속 | [2026-12-15 작은 카드 개선](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마 강조색·아이콘·오늘 완료 현황, 긴 제목 우선 적응형 배치. Watch Smart Stack에도 적용. build 103 업로드 완료, 실제 차량·Watch 표시 확인 대기 |
 | Dynamic Island 가독성 | [2026-12-15 폰트·배치 개선](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 확장 제목 17pt·2줄, 기본 제목·시간 12pt, 최소·제한된 폭의 작은 시간 대신 상태 심볼. build 103 업로드 완료 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
 | 메모 개선 | 글 메모·체크리스트 중심 UI, 이전 필기 읽기 전용 보존, 입력·검색·진행률과 iPad 열 전환 개선(build 96). [구현·검증 기록](plans/completed/MEMO_TEXT_CHECKLIST_SIMPLIFICATION.md) |
 | 일정 추천 구현 | 편집 세션의 최근 200개 값 snapshot·같은 정규화 검색 재사용, 일정 변경·성공 import 시 만료, 로딩 중 이전 카드 배치 유지와 적용 차단. [TestFlight 1.0 (97)](releases/TESTFLIGHT_BUILD_97.md) 업로드 완료 |
 | 일정 추천 후속 검증 | 2026-11-27 전체 게이트 exit 0: Debug 787통과·42skip / Release 782통과·10skip, iOS·macOS Debug/Release와 내장 Watch·위젯 검사. 추천 선택 테스트 24개, iPhone 3개·iPad 2개 UI 통과. 합성 230ms 간격 5회 입력에서 조회 5→1, 격리 Mac 공통 뷰의 갱신 전후 600×503pt 유지·이전 후보 AX 버튼 0개 확인. 실기기 입력 지연·프레임 개선 수치는 미측정 |
-| 최신 업로드 | iOS·iPadOS·내장 watchOS [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md), macOS [1.0 (102)](releases/TESTFLIGHT_BUILD_102.md) |
 | build 103 확인 | 고정 commit `c20c43d`·568파일, 전체 게이트 exit 0: Debug 834통과·42skip / Release 829통과·10skip. iOS archive·Production 각각 4번들·6slice·dSYM·IPA 핵심 8파일 독립 대조, 업로드 전 실제 원격 commit·clean 상태 확인. 실기기 UI·TestFlight 설치는 미확인 |
 | build 102 변경·검증 | 앱 정보·개인정보·지원 진입점. 고정 소스 565개·전체 게이트 exit 0: Debug 834통과·42skip / Release 829통과·10skip, archive·Production 6+6번들·IPA/PKG 독립 검증. 기능 입력 447개 SHA 일치로 준비 snapshot UI 2개 성공 결과 재사용 |
 | build 102 배포 확인 | 업로드 01의 Xcode 인증 오류를 로그인으로 해결. 2026-12-03 iOS 17:59:44·macOS 17:59:57 KST 업로드 02 성공·Apple 처리 완료. 18:13 KST 양 플랫폼 App Store 심사 제출, 새로고침 후 `심사 대기 중` 확인. 실기기 사용은 소유자 수용, 독립 설치 시험·공개 완료와 구분 |
@@ -143,6 +143,7 @@ CloudKit의 오프라인 충돌·재설치·재로그인·기기 간 왕복은 [
 
 | 기록 | 내용 |
 |---|---|
+| [TestFlight 1.0 (104)](releases/TESTFLIGHT_BUILD_104.md) | 2026-12-16 초기 로딩 최적화. 전체 플랫폼 검사와 서명·배포 패키지 검증 완료. iOS·macOS 업로드 성공, Apple 처리 완료와 기존 내부 그룹 연결 확인 |
 | [TestFlight 1.0 (103)](releases/TESTFLIGHT_BUILD_103.md) | 2026-12-15 CarPlay 카드·Dynamic Island 가독성 개선. 고정 소스 전체 게이트·서명·Production 패키지 독립 대조 및 iOS 업로드 성공·Apple 처리 완료·기존 내부 그룹 연결 확인. macOS는 102 유지 |
 | [TestFlight 1.0 (102)](releases/TESTFLIGHT_BUILD_102.md) | 앱 정보·개인정보·지원 진입점. 고정 소스 전체 게이트·서명·Production 패키지 검증 및 iOS·macOS 업로드 성공·ASC 제출 준비 완료 |
 | [TestFlight 1.0 (101)](releases/TESTFLIGHT_BUILD_101.md) | 2026-12-03 동시 편집·메모 초안·예상시간·동기화 상태·Focus/Watch/Mac 링크 보완. 고정 소스 전체 게이트·패키지 대조 및 iOS·macOS 업로드 성공·Apple 처리 시작 |
