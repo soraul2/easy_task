@@ -10,9 +10,12 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은 유지한다.
 
 CloudKit Production은 V11까지 배포됐다. 2026-12-18 iOS·iPadOS·내장 watchOS와 macOS용
-[TestFlight 1.0 (107)](docs/releases/TESTFLIGHT_BUILD_107.md)을 업로드했다.
+[TestFlight 1.0 (108)](docs/releases/TESTFLIGHT_BUILD_108.md)을 업로드했다.
 두 플랫폼 모두 기존 내부 그룹(2명)에서 `테스트 중`이며 한국어 안내를 저장했다.
-First Snow·Pink Frost·Polar Night를 추가했다. iPhone·iPad의 Pink Frost 칸반에서
+iPhone·iPad의 기록 화면에서 활동 기록·회고 선택 막대 아래에 보이던 분홍색 띠를 없앴다.
+
+[빌드 107](docs/releases/TESTFLIGHT_BUILD_107.md)에서 First Snow·Pink Frost·Polar Night를 추가했다.
+iPhone·iPad의 Pink Frost 칸반에서
 일정 이름은 연분홍 바탕에 표시하고, 달력 아이콘에는 일정 분류색을 유지한다.
 
 [빌드 106](docs/releases/TESTFLIGHT_BUILD_106.md)부터 동기화 중 사진과 체크리스트를 보존하고
@@ -24,7 +27,7 @@ iPhone·iPad에서 앱이 비활성 상태이거나 글을 입력하는 동안�
 [빌드 104](docs/releases/TESTFLIGHT_BUILD_104.md)에서는 앱 시작 시 날짜 검증과 이전 회고 사진 이관, 작업 진행 기록 조회의 반복 작업을 줄였다.
 [초기 로딩 측정 기록](docs/plans/active/STARTUP_LOADING_2026_12_15.md)에 합성 데이터 조건과 결과를 정리했다.
 
-12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107은 TestFlight용이다.
+12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107과 108은 TestFlight용이다.
 무료·한국 한정·수동 출시 설정을 유지한다.
 
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.
@@ -40,9 +43,10 @@ Polar Night를 포함해 총 15개 테마가 있다. 테마의 출처와 배색 
 [앱 테마](docs/THEMES.md)에 정리했다.
 작업·회고 동시 편집 보호, 메모 초안 복구와 알림·위젯 보완을 포함한다.
 
-빌드 107은 iOS·watchOS·macOS의 Debug·Release 빌드 6개와 배포용 번들 6개 검사를 통과했다.
+빌드 108은 iOS·watchOS·macOS의 Debug·Release 빌드 6개와 배포용 번들 6개 검사를 통과했다.
 공통 테스트는 Debug 909개·Release 901개가 통과했고 각각 41개·10개는 조건에 따라 건너뛰었다.
-iOS·iPadOS 27.2 시뮬레이터에서 앱 내부 검사 64개와 iPhone·iPad 화면 검사 7개가 통과했다.
+iOS 27.2 시뮬레이터에서 앱 내부 검사 64개가 통과했고 파일 보호 등급 검사 1개는 건너뛰었다.
+iPhone 14 Pro와 iPad (A16) 시뮬레이터에서 26.5·27.2 화면 검사 16개가 통과했다.
 실기기 설치, 기기 간 테마 동기화와 위젯 갱신 시점은 확인하지 않았다.
 최신 상태, 남은 확인, 기능별 계획과 과거 결과는 [문서 지도](docs/README.md)에 모았다.
 공개 정책·지원 페이지, 스토어 소개와 심사·출시 기록은
