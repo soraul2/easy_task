@@ -90,7 +90,7 @@ struct BoardEventStrip: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(events) { event in
-                            accessibleEventRow(event)
+                            eventLabel(event, in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -98,7 +98,7 @@ struct BoardEventStrip: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(events) { event in
-                                compactEventLabel(event)
+                                eventLabel(event, in: Capsule())
                             }
                         }
                         .padding(.horizontal, 16)
@@ -109,36 +109,34 @@ struct BoardEventStrip: View {
         }
     }
 
-    private func accessibleEventRow(_ event: CalendarEvent) -> some View {
-        Label {
-            Text(event.title)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("board-event-summary")
+    private func eventLabel(_ event: CalendarEvent, in shape: some InsettableShape) -> some View {
+        let expanded = dynamicTypeSize.isAccessibilitySize
+        let category = CalendarEventPalette.color(for: event.color)
+        let surface = AppTheme.colors.boardEventBackground
+        return Label {
+            if expanded {
+                Text(event.title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("board-event-summary")
+            } else {
+                Text(event.title)
+            }
         } icon: {
             Image(systemName: "calendar")
+                .foregroundStyle(surface == nil ? AppTheme.primaryText : category)
         }
-        .font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(
-            CalendarEventPalette.color(for: event.color).opacity(0.18),
-            in: RoundedRectangle(cornerRadius: 12)
-        )
-        .foregroundStyle(AppTheme.primaryText)
-    }
-
-    private func compactEventLabel(_ event: CalendarEvent) -> some View {
-        Label(event.title, systemImage: "calendar")
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                CalendarEventPalette.color(for: event.color).opacity(0.18),
-                in: Capsule()
-            )
-            .foregroundStyle(AppTheme.primaryText)
+        .font((expanded ? Font.subheadline : Font.caption).weight(.semibold))
+        .padding(.horizontal, expanded ? 12 : 10)
+        .padding(.vertical, expanded ? 10 : 7)
+        .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? 44 : nil, alignment: .leading)
+        .background(surface?.color ?? category.opacity(0.18), in: shape)
+        .overlay {
+            if surface != nil {
+                shape.strokeBorder(AppTheme.border, lineWidth: 1)
+            }
+        }
+        .foregroundStyle(surface == nil ? AppTheme.primaryText : AppTheme.accent)
     }
 }
 

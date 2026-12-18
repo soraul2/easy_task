@@ -140,6 +140,14 @@ struct PlanBaseMobileApp: App {
 
     @MainActor
     init() {
+#if DEBUG
+        // Seed the stored ID before the loading view or root reads @AppStorage.
+        // Legacy fixtures must go through the same migration as an upgraded app.
+        if PlanBaseLaunchEnvironment.isUITesting,
+           let themeID = PlanBaseLaunchEnvironment.themeFixtureID {
+            UserDefaults.standard.set(themeID, forKey: AppTheme.storageKey)
+        }
+#endif
         let session = PlanBaseStartupSession()
         _startup = State(initialValue: session)
         PlanBaseTaskIntentRuntime.install(startup: session) {

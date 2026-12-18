@@ -89,7 +89,7 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
         light(id: "pinkFrost", name: "Pink Frost",
               middle: "#FFD5E5", bottom: "#F6DFF9", input: "#FFF0F6", border: "#E5B5CE",
               selection: "#FFD6E8", column: "#FFE6F0", doing: "#FFD1E2",
-              fill: "#B62560", ink: "#8D1E54", darkInk: "#FFAACD"),
+              fill: "#B62560", ink: "#8D1E54", darkInk: "#FFAACD", boardEventBackground: "#FFE6F0"),
         dark(id: "midnightBlue", name: "Midnight Blue",
              top: "#08101D", bottom: "#101B30", panel: "#121E32", input: "#17253B",
              border: "#314763", text: "#F4F8FF", muted: "#BAC8DB",
@@ -123,7 +123,8 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
 
     private static func light(
         id: String, name: String, middle: String? = nil, bottom: String, input: String, border: String,
-        selection: String, column: String, doing: String, fill: String, ink: String, darkInk: String
+        selection: String, column: String, doing: String, fill: String, ink: String, darkInk: String,
+        boardEventBackground: String? = nil
     ) -> AppThemePreset {
         let white = ThemeColorToken(hex: "#FFFFFF")
         let text = ThemeColorToken(hex: "#202127")
@@ -141,7 +142,8 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
             columnTodo: ThemeColorToken(hex: "#F1F3F6"), columnDoing: ThemeColorToken(hex: column),
             columnDone: ThemeColorToken(hex: "#EAF3EE"),
             todo: ThemeColorToken(hex: "#F8FAFC"), doing: ThemeColorToken(hex: doing),
-            done: ThemeColorToken(hex: "#E3F0E8"), event: calendarColors[0], eventPalette: calendarColors
+            done: ThemeColorToken(hex: "#E3F0E8"), event: calendarColors[0], eventPalette: calendarColors,
+            boardEventBackground: boardEventBackground.map(ThemeColorToken.init(hex:))
         ))
     }
 

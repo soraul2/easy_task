@@ -3192,6 +3192,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
             XCTAssertTrue(done.waitForNonExistence(timeout: 5))
         }
         app.terminate()
+
+        app.launchArguments = ["--ui-testing", "--ui-testing-theme=pinkFrost", "--ui-testing-accessibility-text-size"]
+        app.launch()
+        defer { app.terminate() }
+        let event = app.staticTexts["board-event-summary"].firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 15))
+        XCTAssertTrue(event.label.contains("TodoApp MVP 설계"))
+        XCTAssertTrue(isHorizontallyContained(event, in: app.windows.firstMatch))
+        addReferenceScreenshot(named: "winter-pinkFrost-accessibility")
     }
 
     @MainActor
@@ -5114,6 +5123,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-accessibility-text-size"]
         app.launch()
+        defer { app.terminate() }
 
         let memoTab = app.buttons["메모"].firstMatch
         XCTAssertTrue(memoTab.waitForExistence(timeout: 15))
@@ -5153,23 +5163,39 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testLegacyThemeSelectionOpensCanonicalThemeAndPreview() {
+        let app = XCUIApplication()
+        let picker = app.buttons["board-theme-button"]
+        let current = app.staticTexts["theme-current-selection"]
+
+        // A clean install already shows Clean White. Start dark and alternate
+        // expected themes so a missed migration cannot pass with the prior ID.
+        app.launchArguments = ["--ui-testing", "--ui-testing-theme=polarNight"]
+        app.launch()
+        XCTAssertTrue(picker.waitForExistence(timeout: 15))
+        picker.tap()
+        XCTAssertTrue(current.wait(for: \.label, toEqual: "Polar Night", timeout: 5))
+        app.terminate()
+
         for (legacy, canonical, title) in [
             ("apple2020", "appleSystem", "Clean White"),
-            ("navyBlush", "appleSystem", "Clean White"),
-            ("solarBerry", "maroonEmber", "Apricot")
+            ("solarBerry", "maroonEmber", "Apricot"),
+            ("navyBlush", "appleSystem", "Clean White")
         ] {
-            let app = XCUIApplication()
-            app.launchArguments = ["--ui-testing", "--ui-testing-theme=\(legacy)"]
-            app.launch()
-            XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 15))
-            app.buttons["board-theme-button"].tap()
-            let current = app.staticTexts["theme-current-selection"]
-            XCTAssertTrue(current.wait(for: \.label, toEqual: title, timeout: 10))
-            let preset = app.buttons["theme-preset-\(canonical)"]
-            XCTAssertTrue(scrollToHittable(preset, in: app.scrollViews.firstMatch))
-            XCTAssertEqual(preset.value as? String, "선택됨")
-            addReferenceScreenshot(named: "theme-migration-\(legacy)")
-            app.terminate()
+            for migrating in [true, false] {
+                app.launchArguments = migrating
+                    ? ["--ui-testing", "--ui-testing-theme=\(legacy)"]
+                    : ["--ui-testing"]
+                app.launch()
+                XCTAssertTrue(picker.waitForExistence(timeout: 15))
+                picker.tap()
+                XCTAssertTrue(current.wait(for: \.label, toEqual: title, timeout: 5),
+                              "\(legacy) expected \(title) on \(migrating ? "migration" : "relaunch"), got \(current.label)")
+                let preset = app.buttons["theme-preset-\(canonical)"]
+                XCTAssertTrue(scrollToHittable(preset, in: app.scrollViews.firstMatch))
+                XCTAssertEqual(preset.value as? String, "선택됨")
+                if migrating { addReferenceScreenshot(named: "theme-migration-\(legacy)") }
+                app.terminate()
+            }
         }
     }
 

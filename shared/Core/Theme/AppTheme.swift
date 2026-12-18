@@ -90,6 +90,9 @@ public struct AppThemeColorSet: Hashable, Sendable {
     public var done: ThemeColorToken
     public var event: ThemeColorToken
     public var eventPalette: [ThemeColorToken]
+    /// An opaque strip background keeps category colors on the calendar symbol.
+    /// Other themes tint the whole label with the event color.
+    public var boardEventBackground: ThemeColorToken?
 
     var backgroundStops: [ThemeColorToken] {
         if let backgroundMiddle {

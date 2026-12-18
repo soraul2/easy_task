@@ -168,6 +168,23 @@ func winterThemesUseTheirOwnSkyGradientsAndAccents() {
 }
 
 @Test
+func pinkFrostBoardEventsKeepTheCategoryOnAReadablePinkSurface() throws {
+    let colors = AppThemePreset.preset(for: "pinkFrost").colorSet(for: .light)
+    let surface = try #require(colors.boardEventBackground)
+    #expect(surface.hexString == "#FFE6F0")
+    #expect(colors.border.hexString == "#E5B5CE")
+    #expect(colors.resolvedAccentForeground.contrastRatio(to: surface) >= 4.5)
+    let defaults = AppThemePreset.preset(for: "appleSystem").colorSet(for: .light)
+    #expect(colors.eventPalette == defaults.eventPalette)
+    for category in colors.eventPalette {
+        #expect(category.contrastRatio(to: surface) >= 4.5)
+    }
+    for preset in AppThemePreset.all where preset.id != "pinkFrost" {
+        #expect(preset.colorSet(for: .light).boardEventBackground == nil)
+    }
+}
+
+@Test
 func roseLilacThemeUsesRequestedBrightPinkPalette() {
     let preset = AppThemePreset.preset(for: "roseLilac")
 

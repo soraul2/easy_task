@@ -418,15 +418,9 @@ struct MobileAppRootView: View {
         if migratedThemeID != selectedThemeID {
             selectedThemeID = migratedThemeID
         }
-        var syncedThemeID = themePreferences.start(
+        let syncedThemeID = themePreferences.start(
             syncsWithICloud: themePreferenceCloudSyncEnabled
         )
-#if DEBUG
-        if let themeFixtureID = PlanBaseLaunchEnvironment.themeFixtureID {
-            syncedThemeID = themeFixtureID
-            themePreferences.setSelectedThemeID(syncedThemeID)
-        }
-#endif
         if syncedThemeID != selectedThemeID {
             selectedThemeID = syncedThemeID
         }
