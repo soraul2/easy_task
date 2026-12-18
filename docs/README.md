@@ -45,7 +45,7 @@
 | build 91 배포 확인 | 2026-10-13 iOS 20:04:51·macOS 20:04:53 KST 업로드 성공·Apple 패키지 처리 시작. 두 플랫폼 처리 완료·내부 지인 그룹 연결·한국어 업데이트 공지 저장 완료 |
 | build 90 배포 확인 | 2026-10-03 iOS 23:48:07·macOS 23:47:08 KST 업로드 성공·Apple 패키지 처리 시작. 설치 가능 상태·외부 테스트 심사·공개 출시는 확인 범위 밖 |
 | 데이터 계약 | `EasyTaskSchemaV11`, CloudKit V11 Production, 캘린더 위젯 snapshot v5, 백업 package V10 |
-| 최근 변경 | 앱 정보·개인정보처리방침·지원 진입점(build 102), 동시 편집 보호·메모 초안 복구·알림과 위젯 안정성 보완(build 101), SDK 27.2 전환(build 100), iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드·[테마 12개](THEMES.md)는 유지 |
+| 최근 변경 | 앱 정보·개인정보처리방침·지원 진입점(build 102), 동시 편집 보호·메모 초안 복구·알림과 위젯 안정성 보완(build 101), SDK 27.2 전환(build 100), iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드 유지. 소스에는 기존 12개에 [겨울 테마 3개](THEMES.md)를 추가 |
 | build 96 확인 | Debug 777통과·42skip / Release 772통과·10skip, 전체 게이트 exit 0. 고정 commit `f231ee8`·소스 525파일·양 플랫폼 signed archive 및 Production 6번들 검증. 첫 계약 오류 해결 후 동일 archive 재시도 두 플랫폼 exit 0 |
 | build 95 확인 | 공통 Debug 771통과·42skip / Release 766통과·10skip, 전체 플랫폼 게이트 exit 0. Mac 실제 격리 화면·iPhone/iPad Simulator UI와 분할 창 확인. 두 플랫폼 서명 archive·Production 패키지 6번들 및 커밋 `5391aa7` 일치 검증 |
 | build 93 확인 | 관련 선택 테스트 23개·macOS Debug/Release 빌드·전체 플랫폼 게이트 exit 0. 서명된 Release archive·Production 패키지 2번들·커밋과 고정 소스 520개 일치 확인. 실제 한글 입력 체감 비교는 포커스 문제로 미완료 |
@@ -69,7 +69,7 @@
 | [아키텍처](ARCHITECTURE.md) | 모듈 경계, 데이터 흐름, 화면 갱신, 무결성·백업 |
 | [CloudKit 동기화](CLOUDKIT_SYNC.md) | entitlement, schema 배포, 수렴 진단과 운영 인수 절차 |
 | [Apple Watch](WATCHOS.md) | watchOS 10 iPhone 연동·11 이상 독립 실행·컴플리케이션 흐름과 SE 1 인수 |
-| [앱 테마](THEMES.md) | 라이트 8개·다크 4개, 새 인기 팔레트 출처·순위·색상 조정과 위젯 적용 경로. build 89 포함 |
+| [앱 테마](THEMES.md) | 밝은 테마 10개·다크 테마 5개, 겨울 테마 First Snow, Pink Frost, Polar Night, 배색 기준과 위젯 적용 경로 |
 
 ## 구현·검증 후속 작업
 

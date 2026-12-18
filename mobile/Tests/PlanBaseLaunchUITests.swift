@@ -3145,14 +3145,58 @@ final class PlanBaseLaunchUITests: XCTestCase {
         }
     }
 
+    private static let themePresets: [(id: String, name: String)] = [
+        ("appleSystem", "Clean White"), ("maroonEmber", "Apricot"),
+        ("plumNight", "Lavender Cloud"), ("roseLilac", "Blush Pink"),
+        ("forestCream", "Mint Cream"), ("tealPaper", "Aqua Mist"),
+        ("oliveLinen", "Olive Linen"), ("burgundyIvory", "Burgundy Ivory"),
+        ("firstSnow", "First Snow"), ("pinkFrost", "Pink Frost"),
+        ("midnightBlue", "Midnight Blue"),
+        ("charcoalRose", "Charcoal Rose"), ("forestGold", "Forest Gold"),
+        ("cocoaCopper", "Cocoa Copper"), ("polarNight", "Polar Night"),
+    ]
+
+    @MainActor
+    func testWinterThemesCanBeSelectedAndReopened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
+        app.launch()
+        let picker = app.buttons["board-theme-button"]
+        let done = app.navigationBars["테마"].buttons["완료"]
+
+        for (id, name) in [("firstSnow", "First Snow"), ("pinkFrost", "Pink Frost"), ("polarNight", "Polar Night")] {
+            XCTAssertTrue(picker.waitForExistence(timeout: 15))
+            picker.tap()
+            let card = app.buttons["theme-preset-\(id)"]
+            XCTAssertTrue(scrollToHittable(card, in: app.scrollViews.firstMatch))
+            XCTAssertEqual(card.label, "\(name) 테마")
+            card.tap()
+            XCTAssertTrue(waitForSelected(card))
+            addReferenceScreenshot(named: "winter-\(id)-picker")
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+            addReferenceScreenshot(named: "winter-\(id)-board")
+
+            app.buttons["캘린더"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["일정 추가"].waitForExistence(timeout: 10))
+            addReferenceScreenshot(named: "winter-\(id)-calendar")
+
+            app.terminate()
+            app.launchArguments = ["--ui-testing"]
+            app.launch()
+            XCTAssertTrue(picker.waitForExistence(timeout: 15))
+            picker.tap()
+            let current = app.staticTexts["theme-current-selection"]
+            XCTAssertTrue(current.wait(for: \.label, toEqual: name, timeout: 5))
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        }
+        app.terminate()
+    }
+
     @MainActor
     func testKanbanEveryThemeVisuals() {
-        let themes = [
-            "appleSystem", "maroonEmber", "plumNight", "roseLilac",
-            "forestCream", "tealPaper", "midnightBlue", "charcoalRose",
-            "oliveLinen", "burgundyIvory", "forestGold", "cocoaCopper",
-        ]
-        for theme in themes {
+        for (theme, _) in Self.themePresets {
             let app = XCUIApplication()
             app.launchArguments = ["--ui-testing", "--ui-testing-theme=\(theme)"]
             app.launch()
@@ -3165,7 +3209,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
             XCTAssertTrue(scrollToHittable(title, in: app.scrollViews["board-accessibility-scroll"]))
             XCTAssertTrue(isHorizontallyContained(title, in: app.windows.firstMatch))
             addReferenceScreenshot(named: "kanban-\(theme)-todo")
-            if ["appleSystem", "midnightBlue", "charcoalRose"].contains(theme) {
+            if ["appleSystem", "midnightBlue", "charcoalRose", "firstSnow", "pinkFrost", "polarNight"].contains(theme) {
                 app.buttons["board-status-filter-doing"].tap()
                 XCTAssertTrue(app.buttons["카드 상태 컨트롤 확인 작업 편집"].waitForExistence(timeout: 5))
                 addReferenceScreenshot(named: "kanban-\(theme)-doing")
@@ -5089,12 +5133,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let themeScrollView = app.scrollViews.firstMatch
         XCTAssertTrue(themeScrollView.exists)
-        let presetNames = [
-            "Clean White", "Apricot", "Lavender Cloud", "Blush Pink",
-            "Mint Cream", "Aqua Mist", "Midnight Blue", "Charcoal Rose",
-        ]
-        for presetName in presetNames {
-            let preset = app.buttons["\(presetName) 테마"]
+        for (id, name) in Self.themePresets {
+            let preset = app.buttons["theme-preset-\(id)"]
             XCTAssertTrue(
                 scrollToHittable(
                     preset,
@@ -5102,6 +5142,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
                     attempts: 10
                 )
             )
+            XCTAssertEqual(preset.label, "\(name) 테마")
             XCTAssertGreaterThanOrEqual(preset.frame.width, 44)
             XCTAssertGreaterThanOrEqual(preset.frame.height, 44)
         }
@@ -5122,7 +5163,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 15))
             app.buttons["board-theme-button"].tap()
-            XCTAssertEqual(app.staticTexts["theme-current-selection"].label, title)
+            let current = app.staticTexts["theme-current-selection"]
+            XCTAssertTrue(current.wait(for: \.label, toEqual: title, timeout: 10))
             let preset = app.buttons["theme-preset-\(canonical)"]
             XCTAssertTrue(scrollToHittable(preset, in: app.scrollViews.firstMatch))
             XCTAssertEqual(preset.value as? String, "선택됨")

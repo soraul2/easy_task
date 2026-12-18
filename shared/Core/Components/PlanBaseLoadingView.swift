@@ -55,8 +55,7 @@ public struct PlanBaseLoadingView: View {
         }
         .foregroundStyle(colors.primaryText.color)
         .background {
-            LinearGradient(colors: [colors.backgroundTop.color, colors.backgroundBottom.color],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            colors.backgroundGradient(from: .topLeading, to: .bottomTrailing)
                 .ignoresSafeArea()
         }
         .preferredColorScheme(preset.preferredColorScheme)

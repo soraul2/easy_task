@@ -50,11 +50,7 @@ public struct ThemePalettePreview: View {
             }
         }
         .padding(10)
-        .background(
-            LinearGradient(colors: [colors.backgroundTop.color, colors.backgroundBottom.color],
-                           startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: 12)
-        )
+        .background(colors.backgroundGradient(), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityHidden(true)
     }
 }

@@ -62,6 +62,7 @@ public enum AppThemeAppearance: CaseIterable {
 @available(watchOS 11, *)
 public struct AppThemeColorSet: Hashable, Sendable {
     public var backgroundTop: ThemeColorToken
+    public var backgroundMiddle: ThemeColorToken?
     public var backgroundBottom: ThemeColorToken
     public var panel: ThemeColorToken
     public var input: ThemeColorToken
@@ -89,6 +90,17 @@ public struct AppThemeColorSet: Hashable, Sendable {
     public var done: ThemeColorToken
     public var event: ThemeColorToken
     public var eventPalette: [ThemeColorToken]
+
+    var backgroundStops: [ThemeColorToken] {
+        if let backgroundMiddle {
+            return [backgroundTop, backgroundMiddle, backgroundBottom]
+        }
+        return [backgroundTop, backgroundBottom]
+    }
+
+    public func backgroundGradient(from start: UnitPoint = .top, to end: UnitPoint = .bottom) -> LinearGradient {
+        LinearGradient(colors: backgroundStops.map(\.color), startPoint: start, endPoint: end)
+    }
 
     public var accentForeground: ThemeColorToken {
         panel.relativeLuminance < 0.5 ? accentOnDark : accentOnLight
@@ -218,11 +230,7 @@ public enum AppTheme {
     }
 
     public static var background: LinearGradient {
-        LinearGradient(
-            colors: [colors.backgroundTop.color, colors.backgroundBottom.color],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        colors.backgroundGradient()
     }
 
     public static var primaryText: Color { colors.primaryText.color }

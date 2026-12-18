@@ -7,8 +7,10 @@ import Testing
 func unfilledControlsAndPrimaryButtonsRemainReadableInEveryPalette() {
     for preset in AppThemePreset.all {
         let colors = preset.colorSet(for: .light)
-        for surface in [colors.backgroundTop, colors.backgroundBottom, colors.panel, colors.input,
-                        colors.floatingBar, colors.selectedTab, colors.todo, colors.doing, colors.done] {
+        for surface in colors.backgroundStops + [
+            colors.panel, colors.input, colors.floatingBar, colors.selectedTab,
+            colors.todo, colors.doing, colors.done
+        ] {
             #expect(colors.resolvedAccentForeground.contrastRatio(to: surface) >= 4.5)
         }
         #expect(colors.resolvedEventForeground.contrastRatio(to: colors.event) >= 4.5)
@@ -40,9 +42,7 @@ func appThemePresetsMeetTextContrastTarget() {
     for preset in AppThemePreset.all {
         for appearance in AppThemeAppearance.allCases {
             let colors = preset.colorSet(for: appearance)
-            let sharedSurfaces = [
-                colors.backgroundTop,
-                colors.backgroundBottom,
+            let sharedSurfaces = colors.backgroundStops + [
                 colors.panel,
                 colors.input,
                 colors.floatingBar,
@@ -109,7 +109,7 @@ func themeColorSetsStayFixedAcrossSystemAppearances() {
 func fixedThemePalettesUseTheirCanonicalBrightSurfaces() {
     let expectedBackgroundTop = Dictionary(uniqueKeysWithValues:
         ["appleSystem", "maroonEmber", "plumNight", "roseLilac", "forestCream", "tealPaper",
-         "oliveLinen", "burgundyIvory"]
+         "oliveLinen", "burgundyIvory", "firstSnow", "pinkFrost"]
             .map { ($0, ThemeColorToken(hex: "#FFFFFF")) })
 
     let brightPresets = AppThemePreset.all.filter { !$0.isDarkTheme }
@@ -132,7 +132,8 @@ func fixedDarkThemesUseLowLuminanceSurfacesAndDarkSystemChrome() {
         "midnightBlue": ThemeColorToken(hex: "#08101D"),
         "charcoalRose": ThemeColorToken(hex: "#121014"),
         "forestGold": ThemeColorToken(hex: "#081C17"),
-        "cocoaCopper": ThemeColorToken(hex: "#1C1310")
+        "cocoaCopper": ThemeColorToken(hex: "#1C1310"),
+        "polarNight": ThemeColorToken(hex: "#0C1226")
     ]
     let darkPresets = AppThemePreset.all.filter(\.isDarkTheme)
 
@@ -146,6 +147,24 @@ func fixedDarkThemesUseLowLuminanceSurfacesAndDarkSystemChrome() {
         #expect(colors.primaryText.contrastRatio(to: colors.panel) >= 4.5)
         #expect(preset.preferredColorScheme == .dark)
     }
+}
+
+@Test
+func winterThemesUseTheirOwnSkyGradientsAndAccents() {
+    let snow = AppThemePreset.preset(for: "firstSnow")
+    let frost = AppThemePreset.preset(for: "pinkFrost")
+    let night = AppThemePreset.preset(for: "polarNight")
+    #expect(snow.name == "First Snow")
+    #expect(frost.name == "Pink Frost")
+    #expect(night.name == "Polar Night")
+    #expect(snow.colorSet(for: .dark).backgroundStops.map(\.hexString) == ["#FFFFFF", "#D5ECFF", "#F2E6F6"])
+    #expect(frost.colorSet(for: .dark).backgroundStops.map(\.hexString) == ["#FFFFFF", "#FFD5E5", "#F6DFF9"])
+    #expect(night.colorSet(for: .light).backgroundStops.map(\.hexString) == ["#0C1226", "#262549", "#0F3A40"])
+    #expect(snow.sourcePaletteHexes == ["#FFFFFF", "#F2E6F6", "#D1E9FC", "#17679D"])
+    #expect(frost.sourcePaletteHexes == ["#FFFFFF", "#F6DFF9", "#FFD6E8", "#B62560"])
+    #expect(night.sourcePaletteHexes == ["#161F37", "#0F3A40", "#1A454D", "#68D4C4"])
+    let original = AppThemePreset.preset(for: "appleSystem").colorSet(for: .light)
+    #expect(original.backgroundStops == [original.backgroundTop, original.backgroundBottom])
 }
 
 @Test
@@ -170,10 +189,11 @@ func roseLilacThemeUsesRequestedBrightPinkPalette() {
 
 @Test
 func consolidatedThemesResolveLegacySelectionAndWidgetIdentifiers() {
-    #expect(AppThemePreset.all.count == 12)
+    #expect(AppThemePreset.all.count == 15)
     #expect(Set(AppThemePreset.all.map(\.name)) == Set([
         "Clean White", "Apricot", "Lavender Cloud", "Blush Pink", "Mint Cream", "Aqua Mist",
-        "Midnight Blue", "Charcoal Rose", "Olive Linen", "Burgundy Ivory", "Forest Gold", "Cocoa Copper"
+        "Midnight Blue", "Charcoal Rose", "Olive Linen", "Burgundy Ivory", "Forest Gold", "Cocoa Copper",
+        "First Snow", "Pink Frost", "Polar Night"
     ]))
     for (legacy, canonical) in [("apple2020", "appleSystem"), ("navyBlush", "appleSystem"),
                                 ("solarBerry", "maroonEmber")] {
@@ -204,9 +224,10 @@ func persistedWidgetSnapshotsResolveRetiredThemeIDsWithoutRewritingPayloads() th
 func themeAccentsRetainColorAndContrastOnActualApplicationAndSystemSurfaces() {
     for preset in AppThemePreset.all {
         let colors = preset.colorSet(for: .light)
-        for surface in [colors.backgroundTop, colors.backgroundBottom, colors.panel, colors.input,
-                        colors.floatingBar, colors.selectedTab, colors.columnTodo, colors.columnDoing,
-                        colors.columnDone, colors.todo, colors.doing, colors.done] {
+        for surface in colors.backgroundStops + [
+            colors.panel, colors.input, colors.floatingBar, colors.selectedTab,
+            colors.columnTodo, colors.columnDoing, colors.columnDone, colors.todo, colors.doing, colors.done
+        ] {
             #expect(colors.accentForeground.contrastRatio(to: surface) >= 4.5, "\(preset.id)")
         }
         #expect(colors.onAccent.contrastRatio(to: colors.accentFill) >= 4.5)
@@ -270,9 +291,7 @@ func archiveSemanticColorsRemainReadableAcrossEveryTheme() {
     for preset in AppThemePreset.all {
         for appearance in AppThemeAppearance.allCases {
             let colors = preset.colorSet(for: appearance)
-            let essentialSurfaces = [
-                colors.backgroundTop,
-                colors.backgroundBottom,
+            let essentialSurfaces = colors.backgroundStops + [
                 colors.panel,
                 colors.input,
                 colors.floatingBar,

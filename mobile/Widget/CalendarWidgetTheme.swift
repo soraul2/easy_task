@@ -19,11 +19,7 @@ struct CalendarWidgetTheme {
     }
 
     var background: LinearGradient {
-        LinearGradient(
-            colors: [colors.backgroundTop.color, colors.backgroundBottom.color],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        colors.backgroundGradient(from: .topLeading, to: .bottomTrailing)
     }
 
     var primaryText: Color {

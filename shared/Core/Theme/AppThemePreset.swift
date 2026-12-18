@@ -82,6 +82,14 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
               bottom: "#FFF9F2", input: "#FCF5EF", border: "#DCC5BF",
               selection: "#F3E6D5", column: "#F7EDE5", doing: "#F2DDDC",
               fill: "#800020", ink: "#800020", darkInk: "#F2A1B4"),
+        light(id: "firstSnow", name: "First Snow",
+              middle: "#D5ECFF", bottom: "#F2E6F6", input: "#ECF5FD", border: "#B6CFE5",
+              selection: "#D1E9FC", column: "#E2F1FD", doing: "#C9E6FF",
+              fill: "#17679D", ink: "#12527E", darkInk: "#86CEFF"),
+        light(id: "pinkFrost", name: "Pink Frost",
+              middle: "#FFD5E5", bottom: "#F6DFF9", input: "#FFF0F6", border: "#E5B5CE",
+              selection: "#FFD6E8", column: "#FFE6F0", doing: "#FFD1E2",
+              fill: "#B62560", ink: "#8D1E54", darkInk: "#FFAACD"),
         dark(id: "midnightBlue", name: "Midnight Blue",
              top: "#08101D", bottom: "#101B30", panel: "#121E32", input: "#17253B",
              border: "#314763", text: "#F4F8FF", muted: "#BAC8DB",
@@ -101,7 +109,12 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
              top: "#1C1310", bottom: "#2C1C16", panel: "#2D201B", input: "#37271F",
              border: "#6B4D3E", text: "#FFF1E1", muted: "#DAC6B8",
              selection: "#50362A", columnTodo: "#30251F", columnDoing: "#3B2B20",
-             todo: "#281D18", doing: "#563A2B", accent: "#E8B08D", lightInk: "#814625")
+             todo: "#281D18", doing: "#563A2B", accent: "#E8B08D", lightInk: "#814625"),
+        dark(id: "polarNight", name: "Polar Night",
+             top: "#0C1226", middle: "#262549", bottom: "#0F3A40", panel: "#161F37", input: "#202D49",
+             border: "#425875", text: "#F7FBFF", muted: "#BECCE3",
+             selection: "#1A454D", columnTodo: "#181F37", columnDoing: "#20334E",
+             todo: "#141C32", doing: "#174650", accent: "#68D4C4", lightInk: "#075F59")
     ]
 
     /// Classification colors deliberately retain their hue across all themes.
@@ -109,14 +122,15 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
         .map(ThemeColorToken.init(hex:))
 
     private static func light(
-        id: String, name: String, bottom: String, input: String, border: String,
+        id: String, name: String, middle: String? = nil, bottom: String, input: String, border: String,
         selection: String, column: String, doing: String, fill: String, ink: String, darkInk: String
     ) -> AppThemePreset {
         let white = ThemeColorToken(hex: "#FFFFFF")
         let text = ThemeColorToken(hex: "#202127")
         let muted = ThemeColorToken(hex: "#565A65")
         return AppThemePreset(id: id, name: name, isDarkTheme: false, palette: AppThemeColorSet(
-            backgroundTop: white, backgroundBottom: ThemeColorToken(hex: bottom),
+            backgroundTop: white, backgroundMiddle: middle.map(ThemeColorToken.init(hex:)),
+            backgroundBottom: ThemeColorToken(hex: bottom),
             panel: white, input: ThemeColorToken(hex: input), floatingBar: white,
             border: ThemeColorToken(hex: border), primaryText: text, secondaryText: muted,
             cardText: text, cardMutedText: muted, eventText: white,
@@ -132,7 +146,7 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
     }
 
     private static func dark(
-        id: String, name: String, top: String, bottom: String, panel: String, input: String,
+        id: String, name: String, top: String, middle: String? = nil, bottom: String, panel: String, input: String,
         border: String, text: String, muted: String, selection: String,
         columnTodo: String, columnDoing: String, todo: String, doing: String, accent: String, lightInk: String
     ) -> AppThemePreset {
@@ -140,7 +154,8 @@ public struct AppThemePreset: Identifiable, Hashable, Sendable {
         let secondary = ThemeColorToken(hex: muted)
         let highlight = ThemeColorToken(hex: accent)
         return AppThemePreset(id: id, name: name, isDarkTheme: true, palette: AppThemeColorSet(
-            backgroundTop: ThemeColorToken(hex: top), backgroundBottom: ThemeColorToken(hex: bottom),
+            backgroundTop: ThemeColorToken(hex: top), backgroundMiddle: middle.map(ThemeColorToken.init(hex:)),
+            backgroundBottom: ThemeColorToken(hex: bottom),
             panel: ThemeColorToken(hex: panel), input: ThemeColorToken(hex: input),
             floatingBar: ThemeColorToken(hex: panel), border: ThemeColorToken(hex: border),
             primaryText: ink, secondaryText: secondary, cardText: ink, cardMutedText: secondary,

@@ -137,9 +137,10 @@ watchOS 11 이상에 적용한다. 상세 전송·충돌·실기기 인수 절�
 이 경로는 Task·회고 등의 SwiftData/CloudKit private database 동기화와 분리된다.
 위젯은 key-value store에 직접 접근하지 않고 기존 App Group snapshot만 읽는다.
 
-테마 목록은 밝은 8개·다크 4개로 구성된다. `apple2020`·`navyBlush`는 `appleSystem`
-(Clean White), `solarBerry`는 `maroonEmber`(Apricot)의 별칭으로 인식한다. 기존 정식 ID와
-별칭을 유지하고 `oliveLinen`·`burgundyIvory`·`forestGold`·`cocoaCopper`를 추가했다.
+테마 목록은 밝은 10개·다크 5개로 구성된다. `apple2020`·`navyBlush`는 `appleSystem`
+(Clean White), `solarBerry`는 `maroonEmber`(Apricot)의 별칭으로 인식한다.
+앱과 위젯은 `AppThemeColorSet.backgroundGradient(from:to:)`로 배경을 그린다.
+겨울 테마 `firstSnow`, `pinkFrost`, `polarNight`는 중간색을 지정한다. 기존 테마는 양 끝 색을 유지한다.
 새 ID를 모르는 구버전 앱은 기본 테마로 해석한다. 저장된 snapshot의 테마 ID는 수정하지
 않고 팔레트를 조회할 때 별칭을 해석한다. 출처와 배색 기준은 [앱 테마](THEMES.md)를 따른다.
 
