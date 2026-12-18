@@ -84,9 +84,11 @@ App Store Connect에서 양 플랫폼 102의 `제출 준비 완료`를 확인했
 없는 사실을 기준으로 답한다. 개인 메모 작성은 Apple 설문의 광범위한 UGC 배포와 구분한다.
 등급은 설문 결과를 사용하며 직접 `4+`로 확정하지 않는다. Kids 카테고리를 전제로 하지 않는다.
 
-`ITSAppUsesNonExemptEncryption=false`를 유지한다. 확인된 암호 기능은 Apple 제공 CloudKit과
-무결성 검사용 CryptoKit SHA-256이며 독자 암호 알고리즘은 발견되지 않았다.
-이는 비면제 암호 없음 판단의 근거이며 암호 사용 자체가 전혀 없다는 뜻은 아니다.
+빌드 106도 `ITSAppUsesNonExemptEncryption=false`를 유지했다. CloudKit과 SHA-256 검증 외에
+백업 비밀번호 보호에 Apple의 CommonCrypto(PBKDF2)와 CryptoKit(AES-GCM)을 사용한다.
+별도의 암호 알고리즘 구현이나 외부 암호 라이브러리를 앱에 포함하지 않았다.
+[Apple의 암호화 문서 제출 기준](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)에서
+운영체제가 제공하는 암호 기능만 사용하는 경우를 확인했다. 향후 구현이나 배포 지역이 달라지면 적용 범위를 다시 확인한다.
 DSA trader 여부·국가별 규정·소유자 계약을 에이전트가 임의로 진술하지 않는다.
 
 ## 제출용 이미지 규격
@@ -215,6 +217,12 @@ App Store Connect의 iOS·macOS 배포 화면을 각각 확인했다. 두 플랫
 두 플랫폼의 내부 그룹 연결과 한국어 테스트 내용 저장을 확인했다. App Store Connect의 iOS와 macOS 배포 화면에서
 1.0 (102)가 선택돼 있고 `개발자 출시 대기 중`과 수동 출시 설정이 유지됨을 확인했다.
 심사 빌드를 교체하거나 공개 출시하지 않았다.
+
+## 2026-12-18 후속 확인
+
+동기화 데이터 보존과 백업·편집 안정성을 개선한 [TestFlight 1.0 (106)](../releases/TESTFLIGHT_BUILD_106.md)을 업로드했다.
+두 플랫폼 모두 기존 내부 그룹(2명)에서 `테스트 중`이며 한국어 안내를 저장했다.
+iOS와 macOS의 App Store 빌드 1.0 (102)는 모두 수동 출시 대기 상태다. 심사와 공개 설정을 유지했다.
 
 ## Apple 공식 확인 자료
 
