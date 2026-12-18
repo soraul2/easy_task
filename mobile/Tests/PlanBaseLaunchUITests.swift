@@ -57,6 +57,48 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testArchivePaneBackgroundContinuity() throws {
+        let app = launchDiscoveryApp(additionalArguments: ["--ui-testing-theme=firstSnow"])
+        tapRootDestination("기록", in: app)
+        let picker = app.segmentedControls["archive-pane-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+
+        func checkBackground(_ pane: String) throws {
+            let frame = picker.frame
+            let shot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = "archive-first-snow-\(pane)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            // Sample the empty gutter from the middle of the picker into the list.
+            // Compare neighboring pixels so this doesn't depend on exact theme colors.
+            let image = shot.image
+            let scale = image.scale
+            let strip = CGRect(x: ((frame.minX - 6) * scale).rounded(), y: (frame.midY * scale).rounded(),
+                               width: 1, height: (frame.height * scale).rounded())
+            let column = try XCTUnwrap(image.cgImage?.cropping(to: strip))
+            var rgba = [UInt8](repeating: 0, count: column.height * 4)
+            try rgba.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: 1, height: column.height, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.draw(column, in: CGRect(origin: .zero, size: strip.size))
+            }
+            let largestStep = try XCTUnwrap((4..<rgba.count).map { abs(Int(rgba[$0]) - Int(rgba[$0 - 4])) }.max())
+            XCTAssertLessThanOrEqual(largestStep, 8, "\(pane) 선택 막대와 목록 사이에서 배경색이 끊깁니다")
+        }
+
+        XCTAssertTrue(app.buttons["archive-overview-disclosure"].waitForExistence(timeout: 10))
+        try checkBackground("activity")
+        picker.buttons["회고"].tap()
+        XCTAssertTrue(app.buttons["review-open-\(localDayKey(Date()))"].waitForExistence(timeout: 10))
+        try checkBackground("reviews")
+    }
+
+    @MainActor
     func testDiscoveryReviewReadActivityAndIndependentSearch() {
         let app = launchDiscoveryApp()
         app.buttons["기록"].firstMatch.tap()
@@ -185,7 +227,11 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testDiscoveryReviewEditAndAdaptiveNavigation() throws {
-        let app = launchDiscoveryApp(additionalArguments: ["--ui-testing-adaptive-layout", "--ui-testing-theme=charcoalRose"])
+        // Only iPad uses the resize controls. Forcing regular width on an iPhone
+        // can hide the archive list behind the detail column in landscape.
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let layout = isPad ? ["--ui-testing-adaptive-layout"] : []
+        let app = launchDiscoveryApp(additionalArguments: layout + ["--ui-testing-theme=charcoalRose"])
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["기록"].firstMatch.tap()
@@ -199,7 +245,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let edit = app.buttons["회고 수정"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         addReferenceScreenshot(named: "discovery-review-wide-dark")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if isPad {
             app.buttons["layout-test-compact"].tap()
             XCTAssertTrue(edit.waitForExistence(timeout: 5))
             XCTAssertTrue(edit.isHittable)

@@ -394,6 +394,7 @@ class Run:
                 "testArchiveReviewImageCarouselShowsCanonicalLegacyAndMissingStates",
                 "testDailyActivityLoadFailureCanRetryWithoutShowingEmptyState",
                 "testDailyActivityWithoutReviewSearchAndDateNavigation",
+                "testArchivePaneBackgroundContinuity",
                 "testDiscoveryReviewReadActivityAndIndependentSearch",
                 "testDiscoveryReviewScrollSurvivesPaneSwitch",
                 "testUXLargestTextLandscapeCanOpenReview",
@@ -466,6 +467,7 @@ class Run:
                 "testAdaptiveArchivePreservesReviewDraftAcrossRotation",
                 "testAdaptiveFocusRetainsPausedSessionAcrossRotation",
                 "testIPadUsesNativeWindowInPortraitAndLandscape",
+                "testArchivePaneBackgroundContinuity",
                 "testDiscoveryReviewReadActivityAndIndependentSearch",
                 "testDiscoveryReviewScrollSurvivesPaneSwitch",
             ])

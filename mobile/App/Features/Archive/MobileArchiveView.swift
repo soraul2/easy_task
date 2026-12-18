@@ -163,7 +163,6 @@ struct MobileArchiveView: View {
             .archiveRestoringScrollPosition(id: $state.scrollDayKey)
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
             .modifier(MobileArchivePaneHeader(selection: $state.pane))
             .safeAreaInset(edge: .bottom) {
                 Color.clear.frame(height: MobileLayout.bottomTabClearance)
@@ -488,10 +487,12 @@ struct MobileArchivePaneHeader: ViewModifier {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(AppTheme.background)
             }
             content
         }
+        // Draw one gradient across the picker and either pane so the colors
+        // don't restart at the top of the scrolling content.
+        .background(AppTheme.background)
     }
 }
 

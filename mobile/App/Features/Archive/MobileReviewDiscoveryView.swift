@@ -88,7 +88,6 @@ struct MobileReviewDiscoveryView: View {
                 id: $state.reviewScrollDayKey, initialTarget: readingPosition.target
             )
             .scrollDismissesKeyboard(.interactively)
-            .background(AppTheme.background)
             .modifier(MobileArchivePaneHeader(selection: $state.pane))
             // Keep the drawer mode stable across rotation. Switching it can stall
             // search activation at accessibility sizes with increased contrast.
