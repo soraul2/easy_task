@@ -10,16 +10,21 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은 유지한다.
 
 CloudKit Production은 V11까지 배포됐다. 2026-12-18 iOS·iPadOS·내장 watchOS와 macOS용
-[TestFlight 1.0 (106)](docs/releases/TESTFLIGHT_BUILD_106.md)을 업로드했다.
+[TestFlight 1.0 (107)](docs/releases/TESTFLIGHT_BUILD_107.md)을 업로드했다.
 두 플랫폼 모두 기존 내부 그룹(2명)에서 `테스트 중`이며 한국어 안내를 저장했다.
-동기화 중 사진과 체크리스트를 보존하고 숨겨진 항목의 선택 복구를 지원한다. 대용량 백업, 사진 제외와
-비밀번호 보호를 제공하며 일정 편집 충돌 시 초안을 보존한다. 알림 예약 실패를 구분하고 다시 시도할 수 있다.
+First Snow·Pink Frost·Polar Night를 추가했다. iPhone·iPad의 Pink Frost 칸반에서
+일정 이름은 연분홍 바탕에 표시하고, 달력 아이콘에는 일정 분류색을 유지한다.
+
+[빌드 106](docs/releases/TESTFLIGHT_BUILD_106.md)부터 동기화 중 사진과 체크리스트를 보존하고
+숨겨진 항목의 선택 복구를 지원한다. 대용량 백업, 사진 제외와 비밀번호 보호를 제공하며
+일정 편집 충돌 시 초안을 보존한다. 알림 예약 실패를 구분하고 다시 시도할 수 있다.
 
 [빌드 105](docs/releases/TESTFLIGHT_BUILD_105.md)에서는 현지 날짜와 UTC 날짜가 다를 때 완료 기록이 반복 생성되는 문제를 수정하고 동기화 후 검사 범위를 줄였다.
 iPhone·iPad에서 앱이 비활성 상태이거나 글을 입력하는 동안에는 예약된 검사를 미룬다.
 [빌드 104](docs/releases/TESTFLIGHT_BUILD_104.md)에서는 앱 시작 시 날짜 검증과 이전 회고 사진 이관, 작업 진행 기록 조회의 반복 작업을 줄였다.
 [초기 로딩 측정 기록](docs/plans/active/STARTUP_LOADING_2026_12_15.md)에 합성 데이터 조건과 결과를 정리했다.
-App Store는 두 플랫폼 모두 1.0 (102)가 선택된 `개발자 출시 대기 중` 상태다.
+
+12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107은 TestFlight용이다.
 무료·한국 한정·수동 출시 설정을 유지한다.
 
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.
@@ -35,11 +40,10 @@ Polar Night를 포함해 총 15개 테마가 있다. 테마의 출처와 배색 
 [앱 테마](docs/THEMES.md)에 정리했다.
 작업·회고 동시 편집 보호, 메모 초안 복구와 알림·위젯 보완을 포함한다.
 
-빌드 106은 iOS·watchOS·macOS의 Debug·Release 빌드 6개와 배포용 번들 6개 검사를 통과했다.
-공통 테스트는 Debug 907개·Release 899개가 통과했고 각각 41개·10개는 조건에 따라 건너뛰었다.
-iOS 27.2 시뮬레이터에서 앱 내부 검사 64개와 iPhone·iPad 화면 검사 11개가 통과했다.
-이번 검사에서 메모 화면 크기 경고는 재현되지 않았다. 실기기에서 TestFlight 설치와 종료 재발 여부,
-CarPlay·Watch Smart Stack 표시와 원격 동기화 지연은 확인하지 않았다.
+빌드 107은 iOS·watchOS·macOS의 Debug·Release 빌드 6개와 배포용 번들 6개 검사를 통과했다.
+공통 테스트는 Debug 909개·Release 901개가 통과했고 각각 41개·10개는 조건에 따라 건너뛰었다.
+iOS·iPadOS 27.2 시뮬레이터에서 앱 내부 검사 64개와 iPhone·iPad 화면 검사 7개가 통과했다.
+실기기 설치, 기기 간 테마 동기화와 위젯 갱신 시점은 확인하지 않았다.
 최신 상태, 남은 확인, 기능별 계획과 과거 결과는 [문서 지도](docs/README.md)에 모았다.
 공개 정책·지원 페이지, 스토어 소개와 심사·출시 기록은
 [App Store 출시 준비](docs/app-store/LAUNCH_READINESS.md)를 따른다.
