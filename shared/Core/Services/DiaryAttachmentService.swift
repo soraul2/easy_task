@@ -239,7 +239,6 @@ public enum DiaryAttachmentService {
             }
     }
 
-    @MainActor
     public static func unresolvedLegacyImageFileNames(
         for review: DailyReview,
         blocks: [DiaryBlock],
@@ -272,10 +271,10 @@ public enum DiaryAttachmentService {
         }
     }
 
-    @MainActor
     public static func validateActiveAttachmentCounts(in context: ModelContext) throws {
-        let activeAttachments = try context.fetch(FetchDescriptor<DiaryAttachment>())
-            .filter { $0.supersededAt == nil }
+        var descriptor = FetchDescriptor<DiaryAttachment>()
+        descriptor.propertiesToFetch = [\.reviewId, \.supersededAt]
+        let activeAttachments = try context.fetch(descriptor).filter { $0.supersededAt == nil }
         let countsByReview = Dictionary(grouping: activeAttachments, by: \.reviewId)
         if let overflow = countsByReview.values.first(where: {
             $0.count > maximumAttachmentCount
@@ -340,6 +339,18 @@ public enum DiaryAttachmentService {
             }
         }
 
+        let removed = existing.filter { !retainedIDs.contains($0.id) }
+        if !removed.isEmpty {
+            let reviewID = review.id
+            let removedIDs = removed.map(\.id)
+            let hidden = try context.fetch(FetchDescriptor<DiaryAttachment>(
+                predicate: #Predicate {
+                    $0.reviewId == reviewID && $0.supersededAt != nil && removedIDs.contains($0.id)
+                }
+            ))
+            DataIntegrityService.markRemovedDuplicates(of: removed, among: hidden, at: now)
+        }
+
         let resolved = prepared.enumerated().map { index, value in
             let (draft, metadata) = value
             if let id = draft.id, let attachment = existingByID[id] {
@@ -376,7 +387,7 @@ public enum DiaryAttachmentService {
             context.insert(attachment)
             return attachment
         }
-        for attachment in existing where !retainedIDs.contains(attachment.id) {
+        for attachment in removed {
             context.delete(attachment)
         }
         review.updatedAt = now
@@ -666,7 +677,6 @@ private extension DiaryAttachmentService {
     }
 }
 
-@MainActor
 @available(watchOS 11, *)
 public struct DiaryAttachmentIndex {
     private let attachmentsByReviewID: [UUID: [DiaryAttachment]]

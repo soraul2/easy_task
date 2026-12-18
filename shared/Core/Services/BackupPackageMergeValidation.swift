@@ -97,7 +97,6 @@ extension BackupPackageCodec {
             (dto.quickEntryAlias == nil || (template.quickEntryAlias ?? "") == dto.quickEntryAlias)
     }
 
-    @MainActor
     static func sameTemplateItem(
         _ dto: TaskTemplateItemDTO,
         _ item: TaskTemplateItem,
@@ -117,7 +116,6 @@ extension BackupPackageCodec {
             item.order == dto.order
     }
 
-    @MainActor
     static func sameChecklistItem(
         _ dto: TaskChecklistItemDTO,
         _ item: TaskChecklistItem,
@@ -133,7 +131,6 @@ extension BackupPackageCodec {
             item.completedAt == (dto.isCompleted ? (dto.completedAt ?? dto.updatedAt) : nil)
     }
 
-    @MainActor
     static func samePlacement(
         _ dto: TemplatePlacementDTO,
         _ placement: TemplatePlacement,
@@ -147,7 +144,6 @@ extension BackupPackageCodec {
             placement.dayKey == dto.dayKey
     }
 
-    @MainActor
     static func sameTask(
         _ dto: TaskDTO,
         _ task: Task,
@@ -201,7 +197,6 @@ extension BackupPackageCodec {
         )
     }
 
-    @MainActor
     static func sameDiaryBlock(
         _ dto: DiaryBlockDTO,
         _ block: DiaryBlock,
@@ -222,14 +217,13 @@ extension BackupPackageCodec {
             block.order == dto.order
     }
 
-    @MainActor
     static func sameAttachment(
         _ record: BackupPackageAttachmentRecord,
         data: Data,
         _ attachment: DiaryAttachment,
         allRecords: [BackupPackageAttachmentRecord],
         context: ModelContext,
-        parents: BackupPackageParentLookup
+        parents: BackupPackageParentLookup, savedPhotos: SavedBackupPhotos?
     ) throws -> Bool {
         let canonicalReview = attachment.supersededAt == nil
             ? try parents.review(for: record.reviewId)
@@ -241,27 +235,27 @@ extension BackupPackageCodec {
                 sourceReviewID: record.reviewId,
                 canonicalReviewID: expectedReviewID,
                 allRecords: allRecords,
-                context: context
+                context: context, savedPhotos: savedPhotos
             )
             : false
         let orderMatches = reviewWasRewritten
             ? preservesRelativeOrder
             : attachment.order == record.order
-        return attachment.reviewId == expectedReviewID &&
-            orderMatches &&
-            attachment.originalFileName == record.originalFileName &&
-            attachment.mimeType == record.mimeType &&
-            attachment.byteCount == record.byteCount &&
-            attachment.sha256 == record.sha256 &&
-            attachment.data == data
+        guard attachment.reviewId == expectedReviewID, orderMatches,
+              attachment.originalFileName == record.originalFileName,
+              attachment.mimeType == record.mimeType, attachment.byteCount == record.byteCount,
+              attachment.sha256 == record.sha256 else { return false }
+        if let savedPhotos {
+            return try autoreleasepool { try savedPhotos.read(attachment) == data }
+        }
+        return attachment.data == data
     }
 
-    @MainActor
     static func preservesRelativeAttachmentOrder(
         sourceReviewID: UUID,
         canonicalReviewID: UUID,
         allRecords: [BackupPackageAttachmentRecord],
-        context: ModelContext
+        context: ModelContext, savedPhotos: SavedBackupPhotos?
     ) throws -> Bool {
         let incomingInstanceIDs = allRecords
             .filter { $0.reviewId == sourceReviewID }
@@ -272,7 +266,7 @@ extension BackupPackageCodec {
             .map(\.instanceID)
         guard !incomingInstanceIDs.isEmpty else { return false }
         let incomingInstanceIDSet = Set(incomingInstanceIDs)
-        let localInstanceIDs = try context.fetch(FetchDescriptor<DiaryAttachment>())
+        let localInstanceIDs = try context.fetch(savedPhotos?.metadataDescriptor ?? FetchDescriptor<DiaryAttachment>())
             .filter {
                 $0.supersededAt == nil &&
                     $0.reviewId == canonicalReviewID &&
@@ -290,12 +284,16 @@ extension BackupPackageCodec {
         return localInstanceIDs == commonIncomingInstanceIDs
     }
 
-    @MainActor
     static func validateImportedAttachmentRelativeOrder(
-        _ contents: BackupPackageContents,
-        context: ModelContext
+        _ contents: BackupPackageSource,
+        context: ModelContext, savedPhotos: SavedBackupPhotos?
     ) throws {
-        let localAttachments = try context.fetch(FetchDescriptor<DiaryAttachment>())
+        guard !contents.records.attachments.isEmpty else { return }
+        let active = try context.fetch(savedPhotos?.metadataDescriptor ?? FetchDescriptor<DiaryAttachment>()).filter { $0.supersededAt == nil }
+        let activeLocalByInstanceID = try uniqueByInstanceID(
+            active, recordType: "DiaryAttachment", instanceID: \.instanceID
+        )
+        let byReview = Dictionary(grouping: active, by: \.reviewId)
         let parents = BackupPackageParentLookup(context: context)
         for (sourceReviewID, records) in Dictionary(
             grouping: contents.records.attachments,
@@ -309,13 +307,6 @@ extension BackupPackageCodec {
                     if $0.order != $1.order { return $0.order < $1.order }
                     return $0.instanceID.uuidString < $1.instanceID.uuidString
                 }
-            let activeLocalByInstanceID = Dictionary(
-                uniqueKeysWithValues: localAttachments.compactMap { attachment in
-                    attachment.supersededAt == nil
-                        ? (attachment.instanceID, attachment)
-                        : nil
-                }
-            )
             let expectedInstanceIDs: [UUID] = orderedIncomingRecords.compactMap { record -> UUID? in
                 guard let local = activeLocalByInstanceID[record.instanceID],
                       local.updatedAt <= record.updatedAt else {
@@ -324,12 +315,8 @@ extension BackupPackageCodec {
                 return record.instanceID
             }
             let expectedInstanceIDSet = Set(expectedInstanceIDs)
-            let actualInstanceIDs = localAttachments
-                .filter {
-                    $0.supersededAt == nil &&
-                        $0.reviewId == canonicalReview.id &&
-                        expectedInstanceIDSet.contains($0.instanceID)
-                }
+            let actualInstanceIDs = (byReview[canonicalReview.id] ?? [])
+                .filter { expectedInstanceIDSet.contains($0.instanceID) }
                 .sorted {
                     if $0.order != $1.order { return $0.order < $1.order }
                     return $0.instanceID.uuidString < $1.instanceID.uuidString

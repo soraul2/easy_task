@@ -102,7 +102,7 @@ private extension CloudKitConvergenceProbe {
         try PersistenceCommandService.perform(in: context) {
             context.insert(marker)
         }
-        log("ACTIVITY_LOCAL_SAVED token=\(token.uuidString)")
+        log("ACTIVITY_LOCAL_SAVED")
     }
 
     @MainActor
@@ -121,7 +121,7 @@ private extension CloudKitConvergenceProbe {
                 $0.originRawValue == TaskCompletionActivityOrigin.captured.rawValue
         }
         guard markers.count == records.count else {
-            log("ACTIVITY_LOCAL_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("ACTIVITY_LOCAL_DELETE_SKIPPED")
             return
         }
         try PersistenceCommandService.perform(in: context) {
@@ -129,7 +129,7 @@ private extension CloudKitConvergenceProbe {
                 context.delete(marker)
             }
         }
-        log("ACTIVITY_LOCAL_DELETED token=\(token.uuidString) count=\(markers.count)")
+        log("ACTIVITY_LOCAL_DELETED")
     }
 
     @MainActor

@@ -131,7 +131,11 @@ private extension MobileMemoView {
     @ViewBuilder
     var memoList: some View {
         let memos = querySession?.memos ?? []
-        if querySession?.isLoading == true, memos.isEmpty {
+        // The first visible refresh creates the session. Presenting an empty
+        // list before that can swap two ContentUnavailableViews during the
+        // initial navigation layout and stall the main thread at large type.
+        let isLoading = querySession?.isLoading ?? true
+        if isLoading, memos.isEmpty {
             ProgressView("메모 불러오는 중")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppTheme.background)
@@ -449,6 +453,31 @@ private extension MobileMemoView {
     }
 }
 
+// On iOS 26, rebuilding the segmented picker between touch down and
+// selection can restore the previous segment. Observe the mode separately
+// so an autosave updating the editor's status does not rebuild this control.
+private struct MobileMemoModePicker: View {
+    let editorSession: MemoEditorSession
+
+    var body: some View {
+        Picker("편집 방식", selection: Binding(
+            get: { editorSession.preferredMode },
+            set: { mode in editorSession.updatePreferredMode(mode) }
+        )) {
+            ForEach(editorSession.availableModes) { mode in
+                Label(mode == .drawing ? "이전 필기" : mode.title, systemImage: mode.systemImage)
+                    .tag(mode)
+            }
+        }
+        .planBaseAdaptiveSegmentedPicker()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .accessibilityLabel("메모 편집 방식")
+        .accessibilityIdentifier("memo-editor-mode")
+        .disabled(editorSession.loadErrorMessage != nil)
+    }
+}
+
 private struct MobileMemoEditorView: View {
     @Bindable var route: MobileMemoRoute
     var onClose: () -> Void
@@ -467,37 +496,30 @@ private struct MobileMemoEditorView: View {
     @State private var deletionFailure: String?
     @FocusState private var editorFocused: Bool
 
+    // A second scrolling panel competes with the editor for the space above
+    // the keyboard. Keep all three actions on the status row while typing.
+    private var usesRecoveryMenu: Bool {
+        guard dynamicTypeSize.isAccessibilitySize,
+              case .failed? = editorSession.visibleSaveState else { return false }
+        return editorFocused || route.checklistItemID != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if editorSession.availableModes.count > 1 {
-                Picker("편집 방식", selection: Binding(
-                    get: { editorSession.preferredMode },
-                    set: { mode in
-                        editorSession.updatePreferredMode(mode)
+                MobileMemoModePicker(editorSession: editorSession)
+                    .onChange(of: editorSession.preferredMode) { _, mode in
                         editorFocused = mode == .text
                         if mode != .checklist { route.checklistItemID = nil }
                     }
-                )) {
-                    ForEach(editorSession.availableModes) { mode in
-                        Label(mode == .drawing ? "이전 필기" : mode.title, systemImage: mode.systemImage)
-                            .tag(mode)
-                    }
-                }
-                .planBaseAdaptiveSegmentedPicker()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .accessibilityLabel("메모 편집 방식")
-                .accessibilityIdentifier("memo-editor-mode")
-                .disabled(editorSession.loadErrorMessage != nil)
 
                 Divider()
-
             }
 
             mobileEditorContent(editorSession)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            if editorSession.needsDraftRecovery {
+            if editorSession.needsDraftRecovery && !usesRecoveryMenu {
                 if dynamicTypeSize.isAccessibilitySize {
                     ScrollView {
                         draftRecoveryActions
@@ -508,18 +530,35 @@ private struct MobileMemoEditorView: View {
                 }
             }
 
-            HStack(spacing: 7) {
-                saveStateIcon(editorSession.saveState)
-                Text(saveStateText(editorSession.saveState))
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("memo-save-state")
-                Spacer()
+            if let state = editorSession.visibleSaveState {
+                HStack(spacing: 7) {
+                    saveStateIcon(state)
+                    Text(saveStateText(state))
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("memo-save-state")
+                    Spacer()
+                    if usesRecoveryMenu {
+                        Menu {
+                            recoverAsNewMemoButton
+                            otherDraftActions
+                        } label: {
+                            Text("복구")
+                                .font(.caption.weight(.semibold))
+                                .fixedSize()
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .foregroundStyle(AppTheme.accent)
+                        .accessibilityLabel("초안 복구 방법")
+                        .accessibilityIdentifier("memo-draft-options")
+                    }
+                }
+                .foregroundStyle(saveStateColor(state))
+                .frame(minHeight: 38)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
             }
-            .foregroundStyle(saveStateColor(editorSession.saveState))
-            .frame(minHeight: 38)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 16)
             if let deletionFailure {
                 MobileNoticeBanner(message: deletionFailure, tone: .error)
                     .padding(.horizontal, 16)
@@ -532,6 +571,11 @@ private struct MobileMemoEditorView: View {
         .navigationTitle(editorSession.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .planBaseKeyboardActions(isPresented: editorFocused && editorSession.preferredMode == .text) {
+            Button("완료") { editorFocused = false }
+                .accessibilityLabel("키보드 닫기")
+                .accessibilityIdentifier("memo-text-keyboard-dismiss")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
@@ -542,7 +586,7 @@ private struct MobileMemoEditorView: View {
                 }
                 .accessibilityIdentifier("memo-editor-back")
             }
-            if case .failed = editorSession.saveState {
+            if case .failed? = editorSession.visibleSaveState {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         editorSession.flush()
@@ -592,14 +636,6 @@ private struct MobileMemoEditorView: View {
                 }
                 .disabled(editorSession.memo == nil || editorSession.loadErrorMessage != nil)
                 .accessibilityLabel("메모 삭제")
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                if editorSession.preferredMode == .text {
-                    Spacer()
-                    Button("완료") { editorFocused = false }
-                        .accessibilityLabel("키보드 닫기")
-                        .accessibilityIdentifier("memo-text-keyboard-dismiss")
-                }
             }
         }
         .alert("메모 삭제", isPresented: $showingDeleteConfirmation) {
@@ -663,25 +699,11 @@ private struct MobileMemoEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             layout {
-                Button { showingDraftRecoveryConfirmation = true } label: {
-                    Text("새 메모로 복구")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                recoverAsNewMemoButton
                     .buttonStyle(PlanBaseButtonStyle(.secondary))
-                    .disabled(!editorSession.hasRecoverableContent)
-                    .accessibilityIdentifier("memo-draft-recover")
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 Menu("다른 방법") {
-                    Button("텍스트 복사") {
-                        UIPasteboard.general.string = editorSession.draftCopyText
-                        draftNotice = "글과 체크 항목을 복사했어요. 이전 필기는 새 메모로 복구할 때 보존됩니다."
-                    }
-                    .disabled(editorSession.draftCopyText.isEmpty)
-                    .accessibilityIdentifier("memo-draft-copy-text")
-                    Button("초안 버리고 나가기", role: .destructive) {
-                        showingDraftDiscardConfirmation = true
-                    }
-                    .accessibilityIdentifier("memo-draft-discard")
+                    otherDraftActions
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
@@ -691,6 +713,29 @@ private struct MobileMemoEditorView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(AppTheme.input)
+    }
+
+    private var recoverAsNewMemoButton: some View {
+        Button { showingDraftRecoveryConfirmation = true } label: {
+            Text("새 메모로 복구")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(!editorSession.hasRecoverableContent)
+        .accessibilityIdentifier("memo-draft-recover")
+    }
+
+    @ViewBuilder
+    private var otherDraftActions: some View {
+        Button("텍스트 복사") {
+            UIPasteboard.general.string = editorSession.draftCopyText
+            draftNotice = "글과 체크 항목을 복사했어요. 이전 필기는 새 메모로 복구할 때 보존됩니다."
+        }
+        .disabled(editorSession.draftCopyText.isEmpty)
+        .accessibilityIdentifier("memo-draft-copy-text")
+        Button("초안 버리고 나가기", role: .destructive) {
+            showingDraftDiscardConfirmation = true
+        }
+        .accessibilityIdentifier("memo-draft-discard")
     }
 
     private func recoverDraft() {
@@ -710,9 +755,8 @@ private struct MobileMemoEditorView: View {
     private func mobileEditorContent(_ session: MemoEditorSession) -> some View {
         if let message = session.loadErrorMessage {
             ContentUnavailableView {
-                Label("메모를 불러오지 못했어요", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
             } actions: {
                 Button("다시 시도") { session.retryLoad() }
                     .buttonStyle(PlanBaseButtonStyle(.primary))
@@ -738,13 +782,20 @@ private struct MobileMemoEditorView: View {
             .padding(.top, 8)
             .focused($editorFocused)
             .accessibilityLabel("메모 내용")
+            .accessibilityHint("첫 줄은 제목이 됩니다.")
             .overlay(alignment: .topLeading) {
                 if session.content.isEmpty {
-                    Text("첫 줄은 제목이 됩니다.\n생각을 자유롭게 적어보세요.")
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .padding(.horizontal, 17).padding(.top, 16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    ViewThatFits(in: .vertical) {
+                        Text("첫 줄은 제목이 됩니다.\n생각을 자유롭게 적어보세요.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("첫 줄은 제목이 됩니다.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("메모 내용")
+                    }
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .padding(.horizontal, 17).padding(.top, 16)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
 
@@ -864,50 +915,25 @@ private struct MobileMemoLegacyDrawingPreview: View {
     @State private var preview: UIImage?
     @State private var hasLoaded = false
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("이전 필기", systemImage: "doc.text.image")
-                .font(.headline)
-                .foregroundStyle(AppTheme.primaryText)
-            Text("이전에 작성한 필기입니다. 보기만 할 수 있어요.")
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+    // A fixed-height description at the largest text size can consume the
+    // whole preview on a compact phone. Keep the drawing scrollable first.
+    private let minimumPreviewHeight: CGFloat = 168
 
-            Group {
-                if let preview {
-                    GeometryReader { geometry in
-                        ScrollView {
-                            Image(uiImage: preview)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: max(geometry.size.width - 32, 1))
-                                .padding(16)
-                                .accessibilityLabel("이전에 작성한 필기")
-                                .accessibilityIdentifier("memo-legacy-drawing-image")
-                        }
-                    }
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(AppTheme.border, lineWidth: 1)
-                    }
-                    .accessibilityLabel("이전에 작성한 필기 미리보기")
-                } else if !hasLoaded {
-                    ProgressView("필기 불러오는 중")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView(
-                        data.isEmpty ? "저장된 필기가 없습니다" : "필기를 표시할 수 없어요",
-                        systemImage: "doc.text.image",
-                        description: Text(data.isEmpty
-                            ? "글 메모나 체크리스트를 새로 만들어보세요."
-                            : "기존 필기는 그대로 보관됩니다.")
-                    )
-                }
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(alignment: .leading, spacing: 12) {
+                heading
+                Text("이전에 작성한 필기입니다. 보기만 할 수 있어요.")
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                drawing.frame(minHeight: minimumPreviewHeight)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 12) {
+                heading
+                drawing.frame(minHeight: minimumPreviewHeight)
+            }
+            drawing
         }
         .accessibilityIdentifier("memo-legacy-drawing-preview")
         .task(id: data) {
@@ -922,6 +948,50 @@ private struct MobileMemoLegacyDrawingPreview: View {
                 preview = drawing.image(from: bounds, scale: scale)
             }
         }
+    }
+
+    private var heading: some View {
+        Label("이전 필기", systemImage: "doc.text.image")
+            .font(.headline)
+            .foregroundStyle(AppTheme.primaryText)
+    }
+
+    private var drawing: some View {
+        Group {
+            if let preview {
+                GeometryReader { geometry in
+                    ScrollView {
+                        Image(uiImage: preview)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: max(geometry.size.width - 32, 1))
+                            .padding(16)
+                            .accessibilityLabel("이전에 작성한 필기")
+                            .accessibilityHint("보기만 할 수 있어요.")
+                            .accessibilityIdentifier("memo-legacy-drawing-image")
+                    }
+                }
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(AppTheme.border, lineWidth: 1)
+                }
+                .accessibilityLabel("이전에 작성한 필기 미리보기")
+            } else if !hasLoaded {
+                ProgressView("필기 불러오는 중")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView(
+                    data.isEmpty ? "저장된 필기가 없습니다" : "필기를 표시할 수 없어요",
+                    systemImage: "doc.text.image",
+                    description: Text(data.isEmpty
+                        ? "글 메모나 체크리스트를 새로 만들어보세요."
+                        : "기존 필기는 그대로 보관됩니다.")
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -1062,16 +1132,13 @@ private struct MobileMemoChecklistEditor: View {
             // Only an explicit dismissal clears the route's editing target.
             if let itemID { editingItemID = itemID }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("완료") {
-                    pendingFocusItemID = nil
-                    editingItemID = nil
-                    focusedItemID = nil
-                }
-                    .accessibilityIdentifier("memo-checklist-keyboard-dismiss")
+        .planBaseKeyboardActions(isPresented: focusedItemID != nil) {
+            Button("완료") {
+                pendingFocusItemID = nil
+                editingItemID = nil
+                focusedItemID = nil
             }
+            .accessibilityIdentifier("memo-checklist-keyboard-dismiss")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

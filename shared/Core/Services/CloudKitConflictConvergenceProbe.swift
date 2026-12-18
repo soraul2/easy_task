@@ -109,10 +109,7 @@ extension CloudKitConvergenceProbe {
         try PersistenceCommandService.perform(in: context) {
             context.insert(event)
         }
-        log(
-            "LOCAL_CONFLICT_SAVED token=\(token.uuidString) " +
-                "variant=\(variant.rawValue)"
-        )
+        log("LOCAL_CONFLICT_SAVED")
     }
 
     @MainActor
@@ -125,7 +122,7 @@ extension CloudKitConvergenceProbe {
             (try? isConflictMarker(event, token: token)) == true
         }
         guard markers.count == records.count else {
-            log("LOCAL_CONFLICT_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("LOCAL_CONFLICT_DELETE_SKIPPED")
             return
         }
         try PersistenceCommandService.perform(in: context) {
@@ -133,7 +130,7 @@ extension CloudKitConvergenceProbe {
                 context.delete(event)
             }
         }
-        log("LOCAL_CONFLICT_DELETED token=\(token.uuidString) count=\(markers.count)")
+        log("LOCAL_CONFLICT_DELETED")
     }
 
     @MainActor

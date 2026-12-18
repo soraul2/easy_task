@@ -12,6 +12,16 @@ import Testing
 @Test(.enabled(if: ProcessInfo.processInfo.environment["PLANBASE_GOAL_MEMO_DRAWING_PERFORMANCE"] == "1"))
 @MainActor
 func goalMemoDrawingPerformance() throws {
+    // PencilKit saves replica preferences under the process bundle ID. SwiftPM
+    // may launch these tests as a bare executable with no ID, which traps in
+    // CFPreferences as soon as the first stroke is created.
+    if let expected = ProcessInfo.processInfo.environment["PLANBASE_DRAWING_TEST_HOST"] {
+        try #require(Bundle.main.bundleIdentifier == expected)
+    } else if Bundle.main.bundleIdentifier == nil {
+        try GoalMemoDrawingTestHost.run()
+        return
+    }
+
     for (size, strokeCount, sampleCount) in [("small", 8, 30), ("medium", 128, 30), ("large", 1_024, 10)] {
         let drawing = goalMemoDrawingFixture(strokeCount: strokeCount)
         let sourceDigest = goalMemoDrawingValueDigest(drawing)
@@ -85,6 +95,60 @@ func goalMemoDrawingPerformance() throws {
         #expect(drawing.strokes.count == strokeCount)
         #expect(goalMemoDrawingValueDigest(drawing) == sourceDigest)
         #expect(goalMemoDrawingDataDigest(data) == sourceDataDigest)
+    }
+}
+
+/// Run just this already-compiled test with an isolated preferences identity.
+/// No app data, entitlements, extra build or checkout-wide preferences changes.
+private final class GoalMemoDrawingTestHost: NSObject {
+    static func run() throws {
+        let runner = try #require(Bundle.main.executableURL)
+        try #require(runner.lastPathComponent == "swiftpm-testing-helper")
+        let testBundle = Bundle(for: GoalMemoDrawingTestHost.self)
+        let tests = try #require(testBundle.executableURL)
+        let files = FileManager.default
+        let id = "org.planbase.drawing-study-\(UUID().uuidString)"
+        // A test executable in the system temporary directory triggers a
+        // sandbox-extension error. Keep it next to this build's test product.
+        let root = testBundle.bundleURL.deletingLastPathComponent().appendingPathComponent(id, isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: false,
+                                  attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: root) }
+        let contents = root.appendingPathComponent("Study.app/Contents", isDirectory: true)
+        let executable = contents.appendingPathComponent("MacOS/\(runner.lastPathComponent)")
+        try files.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.copyItem(at: runner, to: executable)
+        let info: [String: Any] = [
+            "CFBundleName": "Study", "CFBundleExecutable": runner.lastPathComponent,
+            "CFBundleIdentifier": id, "CFBundlePackageType": "APPL", "CFBundleVersion": "1",
+            "LSUIElement": true,
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["--test-bundle-path", tests.path, "--no-parallel", "--filter",
+                             "goalMemoDrawingPerformance", tests.path, "--testing-library", "swift-testing"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["PLANBASE_DRAWING_TEST_HOST"] = id
+        let home = root.appendingPathComponent("Home", isDirectory: true)
+        try files.createDirectory(at: home, withIntermediateDirectories: false)
+        environment["CFFIXED_USER_HOME"] = home.path
+        process.environment = environment
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        for line in lines where !line.hasPrefix("✔ Test ") && !line.hasPrefix("◇ Test ") {
+            print(line)
+        }
+        try #require(process.terminationStatus == 0)
+        // Do not count a skipped selection or empty helper run as success.
+        #expect(lines.filter { $0.hasPrefix("GOAL_MEMO_DRAWING_BENCHMARK ") }.count == 15)
     }
 }
 

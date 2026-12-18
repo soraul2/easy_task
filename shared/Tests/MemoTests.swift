@@ -170,6 +170,7 @@ func memoUnreadChildrenCannotBeOverwrittenAndRetryRestoresThem() throws {
         return (drawing, try MemoChecklistService.drafts(for: id, in: context))
     })
     #expect(session.loadErrorMessage != nil)
+    #expect(session.visibleSaveState == nil)
     session.updateContent("읽지 못한 상태에서 쓰기")
     session.updateDrawingData(Data())
     session.appendChecklistItem()
@@ -180,6 +181,7 @@ func memoUnreadChildrenCannotBeOverwrittenAndRetryRestoresThem() throws {
     #expect(!memo.isPinned)
     session.retryLoad()
     #expect(session.loadErrorMessage == nil)
+    #expect(session.visibleSaveState == .saved)
     #expect(session.drawingData == drawing)
     #expect(session.checklistDrafts == checklist)
     session.updateContent("안전한 편집")
@@ -200,11 +202,59 @@ func memoFailedFlushKeepsUnsavedDraftUntilSuccessfulRetry() throws {
     })
     session.updateContent("떠나기 전에 저장할 초안")
     #expect(!session.flush())
+    #expect(session.visibleSaveState == session.saveState)
     #expect(session.hasUnsavedChanges)
     #expect(session.content == "떠나기 전에 저장할 초안")
     #expect(session.flush())
     #expect(!session.hasUnsavedChanges)
+    #expect(session.visibleSaveState == .saved)
     #expect(session.memo?.content == "떠나기 전에 저장할 초안")
+}
+
+@Test @MainActor
+func memoLoadErrorTemporarilyHidesFailedSaveWithoutLosingDraft() throws {
+    @MainActor final class ReadControl { var shouldFail = false }
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    let memo = try #require(try MemoService.save(memo: nil, content: "원본", in: context))
+    let read = ReadControl()
+    var saves = 0
+    let session = MemoEditorSession(memo: memo, context: context, loadContent: { id, context in
+        if read.shouldFail { throw CocoaError(.fileReadUnknown) }
+        return (try MemoDrawingService.data(for: id, in: context),
+                try MemoChecklistService.drafts(for: id, in: context))
+    }, saveComposite: { memo, content, mode, _, checklist, context in
+        saves += 1
+        if saves == 1 { throw CocoaError(.fileWriteUnknown) }
+        return try MemoService.savePreservingDrawing(
+            memo: memo, content: content, preferredMode: mode, checklistDrafts: checklist, in: context
+        )
+    })
+    session.updateContent("저장할 초안")
+    #expect(!session.flush())
+    let failure = try #require(session.visibleSaveState)
+    guard case .failed = failure else {
+        Issue.record("저장 실패 안내가 사라짐")
+        return
+    }
+
+    read.shouldFail = true
+    session.refreshFromStore()
+    #expect(session.visibleSaveState == nil)
+    #expect(session.needsDraftRecovery)
+    #expect(!session.flush())
+    #expect(saves == 1)
+    #expect(memo.content == "원본")
+    #expect(session.content == "저장할 초안")
+
+    read.shouldFail = false
+    session.retryLoad()
+    #expect(session.visibleSaveState == failure)
+    #expect(session.content == "저장할 초안")
+    #expect(session.flush())
+    #expect(session.visibleSaveState == .saved)
+    #expect(memo.content == "저장할 초안")
+    #expect(saves == 2)
 }
 
 @Test @MainActor
@@ -545,7 +595,7 @@ func memoContentIntegrityConvergesChildrenAndSupersedesOrphans() throws {
     context.insert(valid)
     try context.save()
 
-    let report = try DataIntegrityService.reconcile(context: context)
+    let report = try DataIntegrityService.reconcile(context: context, scope: .closedSnapshot)
     let activeDrawings = try context.fetch(FetchDescriptor<MemoDrawing>())
         .filter { $0.supersededAt == nil }
     #expect(activeDrawings.count == 1)
@@ -943,6 +993,41 @@ func memoPageSummariesIncludeChecklistCountsAndCompositeContent() throws {
 }
 
 #if DEBUG
+@Test(arguments: [false, true]) @MainActor
+func memoLegacyDrawingSwitchPreservesContentAcrossSave(saveBeforeSwitch: Bool) throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    try MemoUITestSupport.seedLegacyMemo(in: context)
+    let memo = try #require(try context.fetch(FetchDescriptor<Memo>()).first)
+    let descriptor = MemoDrawingService.descriptor(memoID: memo.id)
+    let drawing = try #require(try context.fetch(descriptor).first)
+    let original = (id: drawing.instanceID, updatedAt: drawing.updatedAt, data: drawing.drawingData)
+    #expect(!original.data.isEmpty)
+    let editor = MemoEditorSession(memo: memo, context: context)
+    editor.updateContent("기존 복합 메모 추가 기록")
+    #expect(editor.saveState == .saving)
+    if saveBeforeSwitch { #expect(editor.flush()) }
+    editor.updatePreferredMode(.drawing)
+    #expect(editor.isReadOnly)
+    #expect(editor.flush())
+    editor.updatePreferredMode(.checklist)
+    editor.toggleChecklistItem(id: try #require(editor.checklistDrafts.first?.id))
+    #expect(editor.flush())
+
+    let fresh = ModelContext(container)
+    let reopened = try #require(try fresh.fetch(FetchDescriptor<Memo>()).first)
+    let session = MemoEditorSession(memo: reopened, context: fresh)
+    #expect(session.preferredMode == .checklist)
+    #expect(session.checklistDrafts.first?.isCompleted == true)
+    #expect(session.content == "기존 복합 메모 추가 기록")
+    let drawings = try fresh.fetch(descriptor)
+    #expect(drawings.count == 1)
+    let remaining = try #require(drawings.first)
+    #expect(remaining.instanceID == original.id)
+    #expect(remaining.updatedAt == original.updatedAt)
+    #expect(remaining.drawingData == original.data)
+}
+
 @Test @MainActor
 func memoLegacyUITestFixtureDoesNotDuplicateOrResetEditedContent() throws {
     let container = try PlanBaseContainerFactory.makeInMemory()

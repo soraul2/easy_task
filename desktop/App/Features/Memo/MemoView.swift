@@ -451,21 +451,23 @@ private extension MemoView {
                     draftRecoveryActions(editorSession)
                 }
 
-                HStack(spacing: 7) {
-                    saveStateIcon(editorSession.saveState)
-                    Text(saveStateText(editorSession.saveState))
-                        .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    if case .failed = editorSession.saveState {
-                        Button("다시 시도") { editorSession.flush() }
-                            .accessibilityIdentifier("memo-save-retry")
+                if let state = editorSession.visibleSaveState {
+                    HStack(spacing: 7) {
+                        saveStateIcon(state)
+                        Text(saveStateText(state))
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if case .failed = state {
+                            Button("다시 시도") { editorSession.flush() }
+                                .accessibilityIdentifier("memo-save-retry")
+                        }
                     }
+                    .foregroundStyle(saveStateColor(state))
+                    .frame(minHeight: 34)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 20)
                 }
-                .foregroundStyle(saveStateColor(editorSession.saveState))
-                .frame(minHeight: 34)
-                .padding(.vertical, 6)
-                .padding(.horizontal, 20)
             }
             .background(AppTheme.panel)
         } else {
@@ -543,9 +545,8 @@ private extension MemoView {
     func desktopEditorContent(_ session: MemoEditorSession) -> some View {
         if let message = session.loadErrorMessage {
             ContentUnavailableView {
-                Label("메모를 불러오지 못했어요", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
             } actions: {
                 Button("다시 시도") { session.retryLoad() }
                     .accessibilityIdentifier("memo-content-load-retry")

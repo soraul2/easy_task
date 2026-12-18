@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 @available(watchOS 11, *)
 public enum CalendarEventRules {
@@ -73,7 +74,7 @@ public enum CalendarEventRules {
         color: String? = nil,
         now: Date = Date()
     ) -> Bool {
-        guard let draft = normalizedDraft(
+        guard !event.isDeleted, event.supersededAt == nil, let draft = normalizedDraft(
             title: title,
             startAt: startAt,
             endAt: endAt,

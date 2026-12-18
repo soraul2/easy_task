@@ -3,7 +3,8 @@ import Observation
 import SwiftData
 
 /// Coalesces local post-import work without changing CloudKit's transport policy.
-/// The caller-owned context and every reconciliation stay on the main actor.
+/// The UI owns scheduling and invalidation. The worker owns its own context
+/// until the pass is committed or discarded.
 @MainActor
 @Observable
 @available(watchOS 11, *)
@@ -18,7 +19,7 @@ public final class CloudKitImportReconciliationCoordinator {
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let waitForDelay: @MainActor (Duration) async throws -> Void
     @ObservationIgnored private let reconcile:
-        @MainActor (CloudKitSyncEventSummary, ModelContext) throws -> Void
+        @MainActor (CloudKitSyncEventSummary, ModelContext) async throws -> Void
     @ObservationIgnored private let onCompletion: @MainActor (CloudKitSyncEventSummary) -> Void
     @ObservationIgnored private let onFailure: @MainActor (any Error) -> Void
     @ObservationIgnored private var pendingSummary: CloudKitSyncEventSummary?
@@ -37,9 +38,12 @@ public final class CloudKitImportReconciliationCoordinator {
             debounce: debounce,
             waitForDelay: { try await Swift.Task.sleep(for: $0) },
             reconcile: { summary, context in
-                try CloudKitSyncService.reconcileIfNeeded(
-                    after: summary, context: context, activityCoordinator: activityCoordinator
-                )
+                activityCoordinator?.generalPassStarted(for: summary)
+                defer { activityCoordinator?.generalPassFinished(for: summary) }
+                let result = try await ImportReconciliation.run(.general, in: context)
+                if result.revision.isCurrent && !Swift.Task.isCancelled {
+                    activityCoordinator?.didReconcile(summary, in: context)
+                }
             },
             onCompletion: onCompletion,
             onFailure: onFailure
@@ -50,7 +54,7 @@ public final class CloudKitImportReconciliationCoordinator {
         context: ModelContext,
         debounce: Duration,
         waitForDelay: @escaping @MainActor (Duration) async throws -> Void,
-        reconcile: @escaping @MainActor (CloudKitSyncEventSummary, ModelContext) throws -> Void,
+        reconcile: @escaping @MainActor (CloudKitSyncEventSummary, ModelContext) async throws -> Void,
         onCompletion: @escaping @MainActor (CloudKitSyncEventSummary) -> Void,
         onFailure: @escaping @MainActor (any Error) -> Void = { _ in }
     ) {
@@ -68,6 +72,7 @@ public final class CloudKitImportReconciliationCoordinator {
 
     public func schedule(after summary: CloudKitSyncEventSummary) {
         guard CloudKitSyncService.shouldReconcile(after: summary) else { return }
+        if isRunning { cancelScheduledTask() }
         pendingSummary = summary
         isPending = true
         schedulePendingIfPossible()
@@ -104,37 +109,41 @@ private extension CloudKitImportReconciliationCoordinator {
             do {
                 try await waitForDelay(debounce)
                 guard !Swift.Task.isCancelled else { return }
-                self?.runIfCurrent(requestGeneration)
+                await self?.runIfCurrent(requestGeneration)
             } catch is CancellationError {
                 // A newer import, editing deferral, or explicit cancellation owns the request.
             } catch {
                 guard !Swift.Task.isCancelled else { return }
-                self?.runIfCurrent(requestGeneration, delayFailure: error)
+                await self?.runIfCurrent(requestGeneration, delayFailure: error)
             }
         }
     }
 
-    func runIfCurrent(_ requestGeneration: Int, delayFailure: (any Error)? = nil) {
+    func runIfCurrent(_ requestGeneration: Int, delayFailure: (any Error)? = nil) async {
         guard generation == requestGeneration else { return }
-        pendingTask = nil
         guard !isDeferringProcessing, let summary = pendingSummary else { return }
-        pendingSummary = nil
-        isPending = false
+        // Keep the request and cancellation handle alive while the worker runs.
+        // A newer generation owns pendingSummary if the main actor reenters.
         isRunning = true
         defer {
+            pendingTask = nil
             isRunning = false
-            // A callback may enqueue another import or start an editing deferral.
             schedulePendingIfPossible()
         }
-
+        var failure: (any Error)?
         do {
             if let delayFailure { throw delayFailure }
-            try reconcile(summary, context)
+            try await reconcile(summary, context)
+        } catch ImportReconciliation.Failure.invalidated {
+            return // retry the latest saved graph after the normal debounce
         } catch {
-            onFailure(error)
+            failure = error
         }
-        // Imported rows can be displayed even if their local convergence failed.
-        // Consume this request once; a later successful import can retry naturally.
+        guard generation == requestGeneration, !Swift.Task.isCancelled else { return }
+        pendingSummary = nil
+        isPending = false
+        if let failure { onFailure(failure) }
+        // Imported rows may already be visible when local repairs fail.
         onCompletion(summary)
     }
 }

@@ -1,10 +1,79 @@
 import Foundation
 import PlanBaseCore
 import SwiftData
+import SwiftUI
+import UIKit
 import XCTest
 @testable import PlanBase
 
+private struct StartupContextProbe: View {
+    @Environment(\.modelContext) private var context
+    let inspect: (ModelContext) -> Void
+
+    var body: some View {
+        let _ = inspect(context)
+        Color.clear.frame(width: 40, height: 40)
+    }
+}
+
 final class PlanBaseWidgetSnapshotIntegrationTests: XCTestCase {
+    @MainActor
+    func testWatchAndWidgetObserveTheScreenContextAfterStartup() throws {
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let screen = ModelContext(container)
+        var displayed: ModelContext?
+        let host = UIHostingController(rootView: StartupContextProbe { displayed = $0 }
+            .planBaseStartupContext(screen))
+        _ = host.sizeThatFits(in: CGSize(width: 390, height: 844))
+        let actual = try XCTUnwrap(displayed)
+        XCTAssertTrue(actual === screen)
+        XCTAssertFalse(actual === container.mainContext)
+        let revision = PersistenceViewRevision(context: actual, domains: .tasks)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = try WatchCompanionService(journalURL: directory.appendingPathComponent("phone.json"))
+        var watch = WatchCompanionState()
+        watch.snapshot = try service.snapshot(in: ModelContext(container))
+        let id = UUID()
+        try watch.enqueue(.addTask(id: id, title: "연동 확인 작업", dayKey: DayKey.today))
+        _ = try service.respond(to: WatchCompanionRequest(commands: watch.pending),
+                                in: ModelContext(container), notifying: screen)
+        XCTAssertEqual(revision.value, 1)
+        let rows = try actual.fetch(BoundedQueryService.boardTasksDescriptor(selectedDayKey: DayKey.today))
+        XCTAssertEqual(rows.map(\.id), [id])
+    }
+
+    @MainActor
+    func testHostIsolatedFromAppAndWidgetStores() async throws {
+        guard PlanBaseLaunchEnvironment.isUITesting else { return XCTFail("host is not isolated") }
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let published = try await CalendarWidgetSnapshotPublicationService.publish(
+            context: container.mainContext, themeID: "test", forceWrite: true,
+            reloadTimelines: { XCTFail("must not reload the real widget") }
+        )
+        XCTAssertFalse(published)
+    }
+
+    @MainActor
+    func testImportAndSaveCoalesceAcrossEditingAndNewerRequest() async throws {
+        var queue = WidgetPublicationRequests()
+        XCTAssertNil(queue.readyRevision(deferred: false))
+        queue.request()
+        queue.request(force: true)
+        queue.request()
+        XCTAssertNil(queue.readyRevision(deferred: true))
+        let old = try XCTUnwrap(queue.readyRevision(deferred: false))
+        XCTAssertTrue(queue.force)
+        queue.request()
+        queue.finish(old)
+        let latest = try XCTUnwrap(queue.readyRevision(deferred: false))
+        XCTAssertNotEqual(latest, old)
+        XCTAssertTrue(queue.force)
+        queue.finish(latest)
+        XCTAssertNil(queue.readyRevision(deferred: false))
+        XCTAssertFalse(queue.force)
+    }
+
     func testSnapshotStoreRoundTripsV5PayloadUsingAtomicProtectedFile() throws {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

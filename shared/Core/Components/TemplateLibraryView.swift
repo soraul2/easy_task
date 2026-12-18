@@ -1,9 +1,6 @@
 #if os(iOS) || os(macOS)
 import SwiftData
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 /// A shared library for the board and calendar: choosing a saved routine always comes first.
 @available(watchOS 11, *)
@@ -18,6 +15,9 @@ public struct TemplateLibraryView: View {
     @Query(filter: #Predicate<TaskTemplate> { $0.supersededAt == nil }) private var templates: [TaskTemplate]
     @Query(filter: #Predicate<TaskTemplateItem> { $0.supersededAt == nil }) private var items: [TaskTemplateItem]
     @State private var searchText = ""
+    #if os(iOS)
+    @FocusState private var searchFocused: Bool
+    #endif
     @State private var scope: TemplateListScope = .all
     @State private var path: [UUID] = []
     @State private var editor: TemplateEditorRequest?
@@ -72,6 +72,9 @@ public struct TemplateLibraryView: View {
                         .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                     if !templates.isEmpty {
                         TemplateSearchField(text: $searchText)
+                            #if os(iOS)
+                            .focused($searchFocused)
+                            #endif
                         TemplateScopePicker(scope: $scope)
                         if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text("전체 템플릿에서 검색합니다")
@@ -121,17 +124,12 @@ public struct TemplateLibraryView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
+            .planBaseKeyboardActions(isPresented: searchFocused) {
+                Button("키보드 닫기") { searchFocused = false }
+                    .accessibilityIdentifier("template-editor-keyboard-dismiss")
+            }
             #endif
             .toolbar {
-                #if os(iOS)
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("키보드 닫기") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                    .accessibilityIdentifier("template-editor-keyboard-dismiss")
-                }
-                #endif
                 ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {

@@ -164,7 +164,7 @@ final class PlanBaseTaskIntentCommandExecutor:
                 referenceDate: now
             )
         } catch {
-            print("PlanBase widget refresh after intent failed: \(error)")
+            print("PlanBase widget refresh after intent failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
         await coordinator.reconcile(context: context, now: now, fromIntent: true, explicitStart: explicitStart)
     }

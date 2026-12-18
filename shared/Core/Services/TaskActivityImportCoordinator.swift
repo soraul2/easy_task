@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import os
 import SwiftData
 
 @MainActor
@@ -22,7 +21,9 @@ public final class TaskActivityImportCoordinator {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingTask: Swift.Task<Void, Never>?
     @ObservationIgnored private var pendingImportID: UUID?
-    @ObservationIgnored private var checkedRevision: ActivityImportCheckpoint?
+    @ObservationIgnored private var generalImportID: UUID?
+    @ObservationIgnored private var delayElapsed = false
+    @ObservationIgnored private var checkedRevision: ImportStoreRevision?
     @ObservationIgnored private(set) var lastIntegrityReport: TaskActivityIntegrityReport?
 
     public init(
@@ -45,6 +46,8 @@ public final class TaskActivityImportCoordinator {
         guard CloudKitSyncService.shouldScheduleActivityReconciliation(
             after: summary
         ) else { return }
+        if isRunning { cancelScheduledTask() }
+        delayElapsed = false
         pendingImportID = summary.identifier
         checkedRevision = nil
         isPending = true
@@ -52,19 +55,31 @@ public final class TaskActivityImportCoordinator {
         schedulePendingIfPossible()
     }
 
+    // A long general pass may outlive the 2 s delay. Let it finish before
+    // starting the second reader, and do not pay the debounce twice.
+    func generalPassStarted(for summary: CloudKitSyncEventSummary) {
+        generalImportID = summary.identifier
+    }
+
+    func generalPassFinished(for summary: CloudKitSyncEventSummary) {
+        guard generalImportID == summary.identifier else { return }
+        generalImportID = nil
+        if delayElapsed { schedulePendingIfPossible() }
+    }
+
     /// The earlier general pass already checked activity integrity. Only reuse
     /// that result for the same import, context and unchanged task data.
     func didReconcile(_ summary: CloudKitSyncEventSummary, in checkedContext: ModelContext) {
         guard isPending, checkedContext === context,
               pendingImportID == summary.identifier else { return }
-        checkedRevision = ActivityImportCheckpoint(container: context.container)
+        checkedRevision = ImportStoreRevision(container: context.container)
     }
 
     /// Keeps the requested backfill while the app is inactive or editing.
     public func setDefersProcessing(_ isDeferred: Bool) {
         guard isDeferringProcessing != isDeferred else { return }
         isDeferringProcessing = isDeferred
-        if isDeferred { checkedRevision = nil }
+        if isDeferred { checkedRevision = nil; delayElapsed = false }
         cancelScheduledTask()
         if !isDeferred { schedulePendingIfPossible() }
     }
@@ -80,6 +95,7 @@ private extension TaskActivityImportCoordinator {
     func clearRequest() {
         isPending = false
         pendingImportID = nil
+        delayElapsed = false
         checkedRevision = nil
     }
 
@@ -93,11 +109,12 @@ private extension TaskActivityImportCoordinator {
         guard isPending, !isDeferringProcessing, !isRunning else { return }
         cancelScheduledTask()
         let requestGeneration = generation
+        let wait = !delayElapsed
         pendingTask = Swift.Task { [weak self, clock, debounce] in
             do {
-                try await clock.sleep(for: debounce)
+                if wait { try await clock.sleep(for: debounce) }
                 guard !Swift.Task.isCancelled else { return }
-                self?.runIfCurrent(requestGeneration)
+                await self?.runIfCurrent(requestGeneration)
             } catch is CancellationError {
                 // A newer import, editing deferral, or explicit cancellation owns the request.
             } catch {
@@ -107,34 +124,30 @@ private extension TaskActivityImportCoordinator {
         }
     }
 
-    func runIfCurrent(_ requestGeneration: Int) {
-        guard generation == requestGeneration else { return }
-        pendingTask = nil
-        guard isPending, !isDeferringProcessing else { return }
-        // Keep observing through the backfill, including saves from another context.
+    func runIfCurrent(_ requestGeneration: Int) async {
+        guard generation == requestGeneration, isPending, !isDeferringProcessing else { return }
+        if generalImportID == pendingImportID {
+            delayElapsed = true
+            pendingTask = nil
+            return
+        }
+        delayElapsed = false
         let checkpoint = context.hasChanges ? nil : checkedRevision
-        clearRequest()
         isRunning = true
         defer {
+            pendingTask = nil
             isRunning = false
             schedulePendingIfPossible()
         }
-
         do {
-            var integrity: TaskActivityIntegrityReport?
-            let report = try PersistenceCommandService.perform(in: context) {
-                let backfill = try TaskActivityBackfillService.backfillLegacyCompletions(
-                    in: context
-                )
-                if checkpoint?.isCurrent != true || backfill.insertedActivities > 0 {
-                    integrity = try TaskActivityIntegrityService.reconcile(in: context)
-                }
-                return backfill
-            }
-            guard generation == requestGeneration else { return }
-            lastIntegrityReport = integrity
-            lastReport = report
+            let result = try await ImportReconciliation.run(.completions(previous: checkpoint), in: context)
+            guard generation == requestGeneration, !Swift.Task.isCancelled else { return }
+            clearRequest()
+            lastIntegrityReport = result.integrity
+            lastReport = result.backfill
             errorMessage = nil
+        } catch ImportReconciliation.Failure.invalidated {
+            checkedRevision = nil
         } catch {
             recordFailure(error, generation: requestGeneration)
         }
@@ -144,31 +157,7 @@ private extension TaskActivityImportCoordinator {
         guard generation == requestGeneration else { return }
         pendingTask = nil
         clearRequest()
-        isRunning = false
         errorMessage = "활동 기록을 정리하지 못했습니다."
         onFailure(error)
     }
-}
-
-/// A Watch companion command can save through a different ModelContext.
-/// Observe this container's saves on the writer's queue only until the next pass.
-@available(watchOS 11, *)
-private final class ActivityImportCheckpoint {
-    private let valid = OSAllocatedUnfairLock(initialState: true)
-    private let observer: any NSObjectProtocol
-
-    var isCurrent: Bool { valid.withLock { $0 } }
-
-    init(container: ModelContainer) {
-        let containerID = ObjectIdentifier(container)
-        observer = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave, object: nil, queue: nil
-        ) { [valid] notification in
-            guard let writer = notification.object as? ModelContext,
-                  ObjectIdentifier(writer.container) == containerID else { return }
-            valid.withLock { $0 = false }
-        }
-    }
-
-    deinit { NotificationCenter.default.removeObserver(observer) }
 }

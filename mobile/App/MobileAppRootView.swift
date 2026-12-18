@@ -61,7 +61,7 @@ struct MobileAppRootView: View {
     @State private var textInputActivity = MobileTextInputActivity()
     @State private var importReconciliationCoordinator: CloudKitImportReconciliationCoordinator?
     @State private var activityImportCoordinator: TaskActivityImportCoordinator?
-    @State private var needsDeferredWidgetSnapshot = false
+    @State private var widgetImportRevision = 0
 #if DEBUG
     @State private var typingSyncAuditScheduled = false
     @State private var typingSyncAuditReceived = 0
@@ -92,7 +92,45 @@ struct MobileAppRootView: View {
         .padding(.vertical, 8)
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var cloudKitWarning: some View {
+        if cloudKitEnabled,
+           showsSyncWarningBanner,
+           let errorDescription = syncMonitor.lastErrorDescription {
+            HStack(spacing: 4) {
+                Button {
+                    showingSyncStatus = true
+                } label: {
+                    Label(errorDescription, systemImage: "exclamationmark.icloud")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("iCloud 상태 상세 보기")
+
+                Button {
+                    showsSyncWarningBanner = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("iCloud 경고 배너 숨기기")
+            }
+            .foregroundStyle(AppTheme.primaryText)
+            .background(AppTheme.input)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(AppTheme.border).frame(height: 1)
+            }
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             MobileBoardView(
                 selectedDate: $selectedBoardDate,
@@ -145,6 +183,16 @@ struct MobileAppRootView: View {
                 .tag(MobileTab.memo)
                 .environment(\.planBaseContentIsActive, selectedTab == .memo)
         }
+    }
+
+    var body: some View {
+        // Reserve actual space above the tab controller. An inset on TabView
+        // can cover the navigation header when a task sheet is dismissed.
+        VStack(spacing: 0) {
+            cloudKitWarning
+            ReminderStatusView()
+            tabs
+        }
         .tint(AppTheme.accent)
         #if DEBUG
         .modifier(MobileAdaptiveLayoutTestModifier())
@@ -158,7 +206,13 @@ struct MobileAppRootView: View {
         .background(AppTheme.background)
         .background {
             if isWidgetSnapshotPublisherReady {
-                CalendarWidgetSnapshotPublisher()
+                CalendarWidgetSnapshotPublisher(importRevision: widgetImportRevision) { error in
+                    if error as? CalendarWidgetSnapshotStore.StoreError == .appGroupContainerUnavailable {
+                        syncMonitor.recordIssue("위젯 일정 공유 권한을 사용할 수 없습니다. 앱 빌드 권한을 확인해 주세요.")
+                    } else {
+                        print("위젯 데이터를 갱신하지 못했습니다.")
+                    }
+                }
             }
         }
         .toolbarBackground(AppTheme.floatingBar, for: .tabBar)
@@ -168,7 +222,19 @@ struct MobileAppRootView: View {
         .environment(\.planBaseDefersDataRefresh, textInputActivity.isEditing)
 #if DEBUG
         .overlay(alignment: .topTrailing) {
-            if usesTypingSyncAudit {
+            if let fixture = ReminderSchedulingFixture.shared {
+                VStack(alignment: .trailing) {
+                    Text(verbatim: fixture.audit)
+                        .font(.system(size: 8))
+                        .accessibilityIdentifier("reminder-schedule-audit")
+                        .allowsHitTesting(false)
+                    if fixture.scenario == .replacement, TaskNotificationScheduler.shared.report.isClear {
+                        Button("시간대 변경 검사") { fixture.changeSchedulingZone() }
+                            .font(.caption2)
+                            .accessibilityIdentifier("reminder-zone-change")
+                    }
+                }
+            } else if usesTypingSyncAudit {
                 Text(verbatim: "editing=\(textInputActivity.isEditing) imports=\(typingSyncAuditCompleted) received=\(typingSyncAuditReceived)")
                     .font(.system(size: 8))
                     .accessibilityIdentifier("typing-sync-audit-status")
@@ -195,10 +261,6 @@ struct MobileAppRootView: View {
 #if DEBUG
             scheduleTypingSyncAuditIfNeeded()
 #endif
-            if !textInputActivity.isEditing, needsDeferredWidgetSnapshot {
-                needsDeferredWidgetSnapshot = false
-                refreshWidgetSnapshot(forceWrite: true)
-            }
         }
         .onChange(of: selectedTab) {
             persistArchiveIfNeeded()
@@ -212,7 +274,6 @@ struct MobileAppRootView: View {
         }
         .onChange(of: selectedThemeID) {
             AppTheme.activate(selectedThemeID, colorScheme: colorScheme)
-            refreshWidgetSnapshot(forceWrite: true)
             Swift.Task {
                 await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext)
             }
@@ -225,7 +286,6 @@ struct MobileAppRootView: View {
                 selectedThemeID = syncedThemeID
             }
             refreshCurrentDay()
-            refreshWidgetSnapshot(forceWrite: true)
             Swift.Task {
                 if cloudKitEnabled {
                     await syncMonitor.refreshAccountStatus()
@@ -258,6 +318,7 @@ struct MobileAppRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             refreshCurrentDay()
+            reconcileTaskNotifications()
             reconcileLiveActivity()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
@@ -277,7 +338,12 @@ struct MobileAppRootView: View {
         )) { _ in
             Swift.Task {
 #if DEBUG
-                guard !PlanBaseLaunchEnvironment.isUITesting else { return }
+                if PlanBaseLaunchEnvironment.isUITesting {
+                    if ReminderSchedulingFixture.focus != nil {
+                        await FocusNotificationScheduler.shared.reconcile()
+                    }
+                    return
+                }
 #endif
                 if await TaskNotificationScheduler.shared.authorizationState() == .notDetermined {
                     _ = await TaskNotificationScheduler.shared.requestAuthorization()
@@ -303,42 +369,6 @@ struct MobileAppRootView: View {
             // retain their existing direct URL handler.
             if case nil = takePendingStartupOpenURLs { handleDeepLink(url) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if cloudKitEnabled,
-               showsSyncWarningBanner,
-               let errorDescription = syncMonitor.lastErrorDescription {
-                HStack(spacing: 4) {
-                    Button {
-                        showingSyncStatus = true
-                    } label: {
-                        Label(errorDescription, systemImage: "exclamationmark.icloud")
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .padding(.leading, 14)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("iCloud 상태 상세 보기")
-
-                    Button {
-                        showsSyncWarningBanner = false
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("iCloud 경고 배너 숨기기")
-                }
-                .foregroundStyle(AppTheme.primaryText)
-                .background(AppTheme.input)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(AppTheme.border).frame(height: 1)
-                }
-            }
-        }
         .sheet(isPresented: $showingSyncStatus) {
             MobileCloudKitSyncStatusSheet(monitor: syncMonitor)
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
@@ -357,6 +387,16 @@ struct MobileAppRootView: View {
                 }
             }
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
+#if DEBUG
+                .overlay(alignment: .topTrailing) {
+                    if let fixture = ReminderSchedulingFixture.focus {
+                        Text(verbatim: fixture.focusAudit)
+                            .font(.caption2)
+                            .accessibilityIdentifier("focus-notification-audit")
+                            .allowsHitTesting(false)
+                    }
+                }
+#endif
         }
     }
 
@@ -373,7 +413,6 @@ struct MobileAppRootView: View {
             // Widget publication is best-effort and must not remain disabled when
             // an unrelated startup reconciliation or migration fails.
             isWidgetSnapshotPublisherReady = true
-            refreshWidgetSnapshot(forceWrite: true)
         }
         let migratedThemeID = AppTheme.migrateStoredDefaultIfNeeded(selectedThemeID)
         if migratedThemeID != selectedThemeID {
@@ -439,38 +478,6 @@ struct MobileAppRootView: View {
 #else
         true
 #endif
-    }
-
-    private func refreshWidgetSnapshot(
-        forceWrite: Bool,
-        delay: Duration? = nil
-    ) {
-        Swift.Task { @MainActor in
-            do {
-                if let delay { try await Swift.Task.sleep(for: delay) }
-                guard !textInputActivity.isEditing else {
-                    needsDeferredWidgetSnapshot = true
-                    return
-                }
-                _ = try await CalendarWidgetSnapshotPublicationService.refresh(
-                    context: modelContext,
-                    themeID: { selectedThemeID },
-                    forceWrite: forceWrite,
-                    delay: nil
-                )
-            } catch {
-                print(
-                    "앱 활성화 위젯 데이터 갱신 실패: " +
-                        error.localizedDescription
-                )
-                if error as? CalendarWidgetSnapshotStore.StoreError
-                    == .appGroupContainerUnavailable {
-                    syncMonitor.recordIssue(
-                        "위젯 일정 공유 권한을 사용할 수 없습니다. 앱 빌드 권한을 확인해 주세요."
-                    )
-                }
-            }
-        }
     }
 
     private func seedDemoDataIfNeeded() throws {
@@ -566,6 +573,15 @@ struct MobileAppRootView: View {
 
     private func seedReminderCompletionFixturesIfNeeded() throws {
 #if DEBUG
+        if let fixture = ReminderSchedulingFixture.shared {
+            guard try modelContext.fetchCount(FetchDescriptor<TodoTask>()) == 0 else { return }
+            modelContext.insert(TodoTask(
+                title: "예약 확인 작업", plannedAt: DayKey.startOfDay(for: Date()), order: 100,
+                reminderAt: fixture.scenario == .replacement
+                    ? TaskReminderRules.normalizedDate(Date().addingTimeInterval(3_600)) : nil
+            ))
+            return
+        }
         guard PlanBaseLaunchEnvironment.usesReminderCompletionFixtures else { return }
         let fixturePrefix = "알림 완료 테스트:"
         let existing = try modelContext.fetch(FetchDescriptor<TodoTask>())
@@ -818,7 +834,7 @@ struct MobileAppRootView: View {
                     if usesTypingSyncAudit { typingSyncAuditCompleted += 1 }
 #endif
                     // Publish imported data even when its local cleanup reports a failure.
-                    refreshWidgetSnapshot(forceWrite: true)
+                    widgetImportRevision &+= 1
                 },
                 onFailure: { error in syncMonitor.recordReconciliationFailure(error) }
             )

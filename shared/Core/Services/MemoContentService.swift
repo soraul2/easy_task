@@ -209,7 +209,11 @@ public enum MemoChecklistService {
         let retainedIDs = Set(normalized.map(\.id))
         var changed = false
 
-        for item in existing where !retainedIDs.contains(item.id) {
+        // Hidden rows are not part of the editor draft. Editing another item
+        // must not silently discard a potential recovery candidate.
+        let removed = active.filter { !retainedIDs.contains($0.id) }
+        DataIntegrityService.markRemovedDuplicates(of: removed, among: existing, at: now)
+        for item in removed {
             context.delete(item)
             changed = true
         }

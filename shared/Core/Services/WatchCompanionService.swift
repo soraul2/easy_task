@@ -31,10 +31,19 @@ public final class WatchCompanionService {
     }
 
     public func respond(to request: WatchCompanionRequest, in context: ModelContext,
-                        now: Date = Date()) throws -> WatchCompanionResponse {
+                        notifying screen: ModelContext? = nil, now: Date = Date()) throws -> WatchCompanionResponse {
         guard request.version == WatchCompanionProtocol.version,
               request.commands.count <= WatchCompanionProtocol.maximumBatchCount else {
             throw WatchCompanionError.unsupportedVersion
+        }
+        let reader = screen ?? context.container.mainContext
+        var needsRefresh = false
+        // The phone applies commands in a separate context to protect open
+        // drafts. A later journal or batch failure must not hide earlier saves.
+        defer {
+            if needsRefresh {
+                PersistenceCommandService.publishExternalSave(in: reader, domains: .tasks)
+            }
         }
         var receipts: [WatchCompanionReceipt] = []
         for command in request.commands {
@@ -52,9 +61,14 @@ public final class WatchCompanionService {
                 } else {
                     journal.prepared.insert(command.id)
                     try saveJournal()
+                    let refresh: ImportRegisteredChanges?
                     do {
-                        try PersistenceCommandService.perform(in: context) {
+                        refresh = try PersistenceCommandService.perform(in: context) {
                             try apply(command, in: context, now: now)
+                            guard context !== reader, context.container === reader.container, context.hasChanges else {
+                                return nil
+                            }
+                            return ImportRegisteredChanges(changed: context.changedModelsArray)
                         }
                     } catch {
                         // A known rollback can be retried. An interrupted process leaves the
@@ -62,6 +76,10 @@ public final class WatchCompanionService {
                         journal.prepared.remove(command.id)
                         try saveJournal()
                         throw error
+                    }
+                    if let refresh {
+                        needsRefresh = true
+                        try refresh.reload(in: reader)
                     }
                 }
                 receipt = WatchCompanionReceipt(commandID: command.id, accepted: true, processedAt: now)

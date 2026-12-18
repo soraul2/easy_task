@@ -150,14 +150,7 @@ func cloudKitSystemDeferralUsesLocalFirstAdvisory() {
         CloudKitErrorDescription.userFacingDescription(for: error)
             == CloudKitErrorDescription.systemDeferred
     )
-    #expect(
-        CloudKitErrorDescription.diagnosticDescription(for: error)
-            .contains("NSCocoaErrorDomain(134419)")
-    )
-    #expect(
-        CloudKitErrorDescription.diagnosticDescription(for: error)
-            .contains("deferred by the system")
-    )
+    #expect(CloudKitErrorDescription.diagnosticDescription(for: error) == "NSCocoaErrorDomain(134419)")
 }
 
 @Test
@@ -374,6 +367,13 @@ func successfulCloudKitImportPersistsReconciliationRepairs() throws {
     context.insert(newerReview)
     context.insert(attachment)
     context.insert(danglingTask)
+    // A missing UUID alone can also mean the event has not arrived. Model the
+    // explicit deletion command, including its task update, in this import.
+    let deletedID = try #require(danglingTask.eventId)
+    #expect(CalendarEventRules.detachTasks(fromEventID: deletedID, in: [danglingTask]) == 1)
+    let delayedID = UUID()
+    let delayedTask = Task(title: "뒤에 도착할 일정", plannedAt: day, order: 200, eventId: delayedID)
+    context.insert(delayedTask)
     try context.save()
 
     try CloudKitSyncService.reconcileIfNeeded(
@@ -394,6 +394,7 @@ func successfulCloudKitImportPersistsReconciliationRepairs() throws {
     #expect(activeReview.content == "newer")
     #expect(reopenedAttachments.first?.reviewId == newerReview.id)
     #expect(danglingTask.eventId == nil)
+    #expect(delayedTask.eventId == delayedID)
 }
 
 #if DEBUG

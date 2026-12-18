@@ -20,7 +20,7 @@ struct BoardTaskList: View {
     var onStatusChange: (UUID, TaskStatus) -> Void
     var onRecordCompletion: (UUID, String) -> Void
     var progressText: ((TodoTask, Date) -> String?)? = nil
-    var highlightedTaskID: UUID? = nil
+    var highlightedTaskID: Binding<UUID?>
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -90,15 +90,27 @@ struct BoardTaskList: View {
                 )
                 .id(row.id)
                 .overlay {
-                    if highlightedTaskID == row.id {
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(AppTheme.accent, lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
+                    MobileTaskHighlight(taskID: row.id, highlightedTaskID: highlightedTaskID)
                 }
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
+        }
+    }
+}
+
+// Only the border should update when the three-second highlight expires.
+// Rebuilding the open task menu can interrupt an action under the user's finger.
+private struct MobileTaskHighlight: View {
+    let taskID: UUID
+    @Binding var highlightedTaskID: UUID?
+
+    var body: some View {
+        if highlightedTaskID == taskID {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(AppTheme.accent, lineWidth: 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -286,6 +298,20 @@ private struct MobileTaskRow: View {
         }
         if reminderAt <= Date() {
             return ("지난 알림 · \(formatted)", "bell.slash.fill")
+        }
+        let report = TaskNotificationScheduler.shared.report
+        if report.readFailed {
+            return ("예약 확인 필요 · \(formatted)", "bell.badge")
+        }
+        switch report.issues[task.id] {
+        case .notScheduled:
+            return ("예약 실패 · \(formatted)", "bell.slash.fill")
+        case .previousRemains:
+            return ("이전 알림 유지 중 · 변경 요청 \(formatted)", "bell.badge")
+        case .denied, .permissionRequired:
+            return ("권한 필요 · \(formatted)", "bell.slash.fill")
+        case nil:
+            break
         }
         return (formatted, "bell.fill")
     }

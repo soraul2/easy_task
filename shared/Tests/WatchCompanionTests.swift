@@ -9,6 +9,103 @@ private func companionTestDirectory() throws -> URL {
     return url
 }
 
+@Test @MainActor
+func watchCompanionCommittedBatchRefreshesOpenBoardOnceWithoutSavingDrafts() throws {
+    let directory = try companionTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let service = try WatchCompanionService(journalURL: directory.appendingPathComponent("phone.json"))
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let screen = ModelContext(container)
+    screen.autosaveEnabled = false
+    let board = PersistenceViewRevision(context: screen, domains: .tasks)
+    let memos = PersistenceViewRevision(context: screen, domains: .memos)
+    screen.insert(Memo(content: "미저장 초안"))
+    let now = Date()
+    let day = DayKey.key(for: now)
+    var watch = WatchCompanionState()
+    watch.snapshot = try service.snapshot(in: ModelContext(container), now: now)
+    let ids = [UUID(), UUID()]
+    for id in ids {
+        try watch.enqueue(.addTask(id: id, title: "워치에서 추가", dayKey: day), now: now)
+    }
+    let request = WatchCompanionRequest(commands: watch.pending)
+    let response = try service.respond(to: request, in: ModelContext(container), notifying: screen, now: now)
+    #expect(response.receipts.map(\.accepted) == [true, true])
+    #expect(board.value == 1)
+    #expect(memos.value == 0)
+    let visible = try screen.fetch(BoundedQueryService.boardTasksDescriptor(selectedDayKey: day))
+    #expect(Set(visible.map(\.id)) == Set(ids))
+    #expect(screen.hasChanges)
+    #expect(try ModelContext(container).fetchCount(FetchDescriptor<Memo>()) == 0)
+    _ = try service.respond(to: request, in: ModelContext(container), notifying: screen, now: now)
+    _ = try service.respond(to: WatchCompanionRequest(commands: []), in: ModelContext(container),
+                            notifying: screen, now: now)
+    #expect(board.value == 1)
+    #expect(screen.hasChanges)
+}
+
+@Test @MainActor
+func watchCompanionOfflineCompletionReplaysAcrossRestartAndKeepsReminderHistory() throws {
+    let directory = try companionTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = directory.appendingPathComponent("journal.json")
+    let outbox = directory.appendingPathComponent("watch.json")
+    let store = directory.appendingPathComponent("local.store")
+    let container = try PlanBaseContainerFactory.makePersistent(storeURL: store, mode: .local)
+    let screen = container.mainContext
+    let now = DayKey.startOfDay(for: Date()).addingTimeInterval(36_000)
+    let reminder = now.addingTimeInterval(3_600)
+    let id = UUID()
+    let task = EasyTaskCore.Task(id: id, title: "재연결", plannedAt: now, order: 0,
+                                 reminderAt: reminder, createdAt: now, updatedAt: now)
+    screen.insert(task)
+    screen.insert(TaskChecklistItem(taskId: id, title: "보존", order: 100))
+    try screen.save()
+    let before = try screen.fetch(BoundedQueryService.activeReminderTasksDescriptor())
+    #expect(TaskReminderRules.desiredSnapshots(from: before, now: now).count == 1)
+    let service = try WatchCompanionService(journalURL: journal)
+    let original = try service.snapshot(in: ModelContext(container), now: now)
+    let row = try #require(original.tasks.first)
+    var watch = WatchCompanionState()
+    try watch.receive(WatchCompanionResponse(snapshot: original))
+    try watch.enqueue(.setStatus(taskID: row.id, expectedStatus: row.status, expectedUpdatedAt: row.updatedAt,
+        status: "done", completionDayKey: original.dayKey, confirmedReminderAt: row.reminderAt),
+        now: now.addingTimeInterval(5))
+    try WatchCompanionStateStore.write(watch, to: outbox)
+
+    // The phone committed the first message, but the reply was lost.
+    let message = try WatchCompanionProtocol.encode(WatchCompanionRequest(commands: watch.pending))
+    let request = try WatchCompanionProtocol.decode(WatchCompanionRequest.self, from: message)
+    let first = try service.respond(to: request, in: ModelContext(container), now: now.addingTimeInterval(6))
+    #expect(first.receipts.map(\.accepted) == [true])
+    #expect(task.status == "done")
+    let after = try screen.fetch(BoundedQueryService.activeReminderTasksDescriptor())
+    #expect(TaskReminderRules.desiredSnapshots(from: after, now: now).isEmpty)
+    var resumed = try WatchCompanionStateStore.read(from: outbox)
+    #expect(resumed.pending.count == 1)
+    #expect(resumed.projectedTasks.map(\.status) == ["done"])
+
+    let restarted = try WatchCompanionService(journalURL: journal)
+    let reopened = try PlanBaseContainerFactory.makePersistent(storeURL: store, mode: .local)
+    let response = try restarted.respond(to: WatchCompanionRequest(commands: resumed.pending),
+        in: ModelContext(reopened), now: now.addingTimeInterval(8))
+    let payload = try WatchCompanionProtocol.encode(response)
+    try resumed.receive(WatchCompanionProtocol.decode(WatchCompanionResponse.self, from: payload))
+    try resumed.receive(first)
+    try resumed.receive(WatchCompanionResponse(snapshot: original))
+    try WatchCompanionStateStore.write(resumed, to: outbox)
+    let restored = try WatchCompanionStateStore.read(from: outbox)
+    #expect(restored.pending.isEmpty && restored.failed.isEmpty)
+    #expect(restored.snapshot?.revision == response.snapshot.revision)
+    #expect(restored.projectedTasks.map(\.status) == ["done"])
+    let reader = ModelContext(reopened)
+    let rows = try reader.fetch(FetchDescriptor<EasyTaskCore.Task>())
+    #expect(rows.map(\.id) == [id])
+    #expect(rows.first?.reminderAt == reminder)
+    #expect(try reader.fetchCount(FetchDescriptor<TaskCompletionActivity>()) == 1)
+    #expect(try reader.fetch(FetchDescriptor<TaskChecklistItem>()).map(\.taskId) == [id])
+}
+
 @Test func watchCompanionOutboxSurvivesRestartAndOldSnapshot() throws {
     let directory = try companionTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

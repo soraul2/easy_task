@@ -19,23 +19,52 @@ public enum BackupPackageCodec {
         context: ModelContext,
         exportedAt: Date = Date()
     ) throws -> BackupPackageContents {
-        _ = try DataIntegrityService.reconcile(context: context)
-        try validateFinalAttachmentCounts(context: context)
+        let stream = try exportSource(context: context, exportedAt: exportedAt,
+                                      includePhotos: true, saveRepairs: true)
+        var bytes: [UUID: Data] = [:]
+        for entry in stream.manifest.attachments {
+            bytes[entry.id] = try stream.load(entry.id)
+        }
+        let contents = BackupPackageContents(
+            manifest: stream.manifest, records: stream.records, attachmentData: bytes
+        )
+        try validate(contents)
+        return contents
+    }
+
+    /// Synchronous on the owning context's executor. The transfer worker
+    /// discards normalization changes after writing its read-only snapshot.
+    static func exportSource(
+        context: ModelContext, exportedAt: Date, includePhotos: Bool,
+        saveRepairs: Bool, isCancelled: () -> Bool = { false }
+    ) throws -> BackupPackageSource {
+        let photos = !saveRepairs && includePhotos ? SavedBackupPhotos(container: context.container) : nil
+        func reconcile() throws {
+            try DataIntegrityService.reconcile(
+                context: context, saveChanges: saveRepairs,
+                scope: includePhotos ? .export : .exportWithoutPhotos,
+                inspectDiaryAttachment: DiaryAttachmentService.inspectReusingSuccessfulDecode,
+                savedPhotos: photos, isCancelled: isCancelled
+            )
+        }
+        try reconcile()
+        if includePhotos { try validateFinalAttachmentCounts(context: context) }
         // Keep the former makePayload reconciliation at the same post-count
         // boundary until single-pass convergence is proven for every repair.
-        _ = try DataIntegrityService.reconcile(context: context)
+        try reconcile()
         var payload = try BackupCodec.makePayloadAfterReconciliation(context: context)
         payload.exportedAt = exportedAt
 
         let reviews = try context.fetch(FetchDescriptor<DailyReview>())
             .filter { $0.supersededAt == nil }
         let blocks = try context.fetch(FetchDescriptor<DiaryBlock>())
-        let allAttachments = try context.fetch(FetchDescriptor<DiaryAttachment>())
+        let allAttachments = includePhotos
+            ? try context.fetch(photos?.metadataDescriptor ?? FetchDescriptor<DiaryAttachment>()) : []
         let attachmentIndex = DiaryAttachmentIndex(attachments: allAttachments, blocks: blocks)
         let unresolvedLegacyCount = reviews.reduce(0) { count, review in
             count + attachmentIndex.unresolvedLegacyImageFileNames(for: review).count
         }
-        guard unresolvedLegacyCount == 0 else {
+        guard !includePhotos || unresolvedLegacyCount == 0 else {
             throw BackupPackageError.unresolvedLegacyAttachments(unresolvedLegacyCount)
         }
 
@@ -60,26 +89,29 @@ public enum BackupPackageCodec {
                 if $0.order != $1.order { return $0.order < $1.order }
                 return $0.instanceID.uuidString < $1.instanceID.uuidString
             }
-        var dataByID: [UUID: Data] = [:]
+        var byID: [UUID: DiaryAttachment] = [:]
         var records: [BackupPackageAttachmentRecord] = []
         var manifestEntries: [BackupPackageAttachmentManifest] = []
 
         for attachment in attachments {
-            let metadata = try DiaryAttachmentService.inspect(attachment.data)
+            if isCancelled() { throw CancellationError() }
+            // Reconciliation has just decoded and hashed every active row.
+            guard byID.updateValue(attachment, forKey: attachment.id) == nil else {
+                throw BackupPackageError.duplicateAttachmentID(attachment.id)
+            }
             let record = BackupPackageAttachmentRecord(
                 id: attachment.id,
                 instanceID: attachment.instanceID,
                 reviewId: attachment.reviewId,
                 order: attachment.order,
                 originalFileName: attachment.originalFileName,
-                mimeType: metadata.mediaType.rawValue,
-                byteCount: metadata.byteCount,
-                sha256: metadata.sha256,
+                mimeType: attachment.mimeType,
+                byteCount: attachment.byteCount,
+                sha256: attachment.sha256,
                 createdAt: attachment.createdAt,
                 updatedAt: attachment.updatedAt
             )
             records.append(record)
-            dataByID[record.id] = attachment.data
             manifestEntries.append(BackupPackageAttachmentManifest(
                 id: record.id,
                 fileName: assetFileName(for: record),
@@ -106,13 +138,11 @@ public enum BackupPackageCodec {
             totalAttachmentBytes: records.reduce(0) { $0 + $1.byteCount },
             attachments: manifestEntries
         )
-        let contents = BackupPackageContents(
-            manifest: manifest,
-            records: packageRecords,
-            attachmentData: dataByID
-        )
-        try validate(contents)
-        return contents
+        return BackupPackageSource(manifest: manifest, records: packageRecords, ids: Set(byID.keys)) { id in
+            guard let row = byID[id] else { throw BackupPackageError.missingAttachmentData(id) }
+            if let photos { return try photos.read(row) }
+            return row.data
+        }
     }
 
     public static func write(_ contents: BackupPackageContents, to destinationURL: URL) throws {
@@ -302,6 +332,25 @@ public enum BackupPackageCodec {
     }
 
     public static func validate(_ contents: BackupPackageContents) throws {
+        try validateSource(BackupPackageSource(contents), maximumBytes: maximumTotalAttachmentBytes)
+    }
+
+    static func validatePhoto(_ data: Data, for record: BackupPackageAttachmentRecord) throws {
+        guard data.count == record.byteCount else {
+            throw BackupPackageError.attachmentSizeMismatch(record.id)
+        }
+        let metadata = try DiaryAttachmentService.inspectReusingSuccessfulDecode(data)
+        guard metadata.mediaType.rawValue == record.mimeType else {
+            throw BackupPackageError.invalidAttachmentMetadata(record.id)
+        }
+        guard metadata.sha256 == record.sha256 else {
+            throw BackupPackageError.attachmentChecksumMismatch(record.id)
+        }
+    }
+
+    /// Structure, reference, per-photo, order and checksum validation is shared
+    /// by the original in-memory codec and the bounded, file-backed reader.
+    static func validateSource(_ contents: BackupPackageSource, maximumBytes: Int) throws {
         guard contents.manifest.formatIdentifier == formatIdentifier else {
             throw BackupPackageError.invalidFormatIdentifier(contents.manifest.formatIdentifier)
         }
@@ -405,7 +454,7 @@ public enum BackupPackageCodec {
                 throw BackupPackageError.danglingReviewReference(record.reviewId)
             }
             guard record.order.isFinite,
-                  record.byteCount > 0,
+                  record.byteCount > 0, record.byteCount <= DiaryAttachmentService.maximumImageSizeBytes,
                   isSHA256(record.sha256),
                   record.createdAt.timeIntervalSinceReferenceDate.isFinite,
                   record.updatedAt.timeIntervalSinceReferenceDate.isFinite,
@@ -417,18 +466,9 @@ public enum BackupPackageCodec {
                     DiaryAttachmentService.maximumAttachmentCount else {
                 throw BackupPackageError.invalidAttachmentMetadata(record.id)
             }
-            guard let data = contents.attachmentData[record.id] else {
-                throw BackupPackageError.missingAttachmentData(record.id)
-            }
-            guard data.count == record.byteCount else {
-                throw BackupPackageError.attachmentSizeMismatch(record.id)
-            }
-            let metadata = try DiaryAttachmentService.inspect(data)
-            guard metadata.mediaType.rawValue == record.mimeType else {
-                throw BackupPackageError.invalidAttachmentMetadata(record.id)
-            }
-            guard metadata.sha256 == record.sha256 else {
-                throw BackupPackageError.attachmentChecksumMismatch(record.id)
+            try autoreleasepool {
+                let data = try contents.load(record.id)
+                try validatePhoto(data, for: record)
             }
             guard let entry = manifestByID[record.id],
                   entry.fileName == assetFileName(for: record),
@@ -438,11 +478,11 @@ public enum BackupPackageCodec {
             guard entry.sha256 == record.sha256 else {
                 throw BackupPackageError.attachmentChecksumMismatch(record.id)
             }
-            let (nextTotal, didOverflow) = totalBytes.addingReportingOverflow(data.count)
+            let (nextTotal, didOverflow) = totalBytes.addingReportingOverflow(record.byteCount)
             guard !didOverflow else {
                 throw BackupPackageError.packageTooLarge(
                     actualBytes: Int.max,
-                    maximumBytes: maximumTotalAttachmentBytes
+                    maximumBytes: maximumBytes
                 )
             }
             totalBytes = nextTotal
@@ -463,9 +503,9 @@ public enum BackupPackageCodec {
         }
 
         guard recordIDs == manifestIDs,
-              recordIDs == Set(contents.attachmentData.keys) else {
+              recordIDs == contents.ids else {
             let missingID = recordIDs.symmetricDifference(manifestIDs)
-                .union(recordIDs.symmetricDifference(Set(contents.attachmentData.keys)))
+                .union(recordIDs.symmetricDifference(contents.ids))
                 .sorted { $0.uuidString < $1.uuidString }
                 .first ?? UUID()
             throw BackupPackageError.missingAttachmentData(missingID)
@@ -476,10 +516,10 @@ public enum BackupPackageCodec {
                 maximumBytes: contents.manifest.totalAttachmentBytes
             )
         }
-        guard totalBytes <= maximumTotalAttachmentBytes else {
+        guard totalBytes <= maximumBytes else {
             throw BackupPackageError.packageTooLarge(
                 actualBytes: totalBytes,
-                maximumBytes: maximumTotalAttachmentBytes
+                maximumBytes: maximumBytes
             )
         }
     }
@@ -487,7 +527,6 @@ public enum BackupPackageCodec {
 
 @available(watchOS 11, *)
 extension BackupPackageCodec {
-    @MainActor
     static func validateFinalAttachmentCounts(context: ModelContext) throws {
         do {
             try DiaryAttachmentService.validateActiveAttachmentCounts(in: context)
@@ -498,7 +537,7 @@ extension BackupPackageCodec {
 }
 
 @available(watchOS 11, *)
-private extension BackupPackageCodec {
+extension BackupPackageCodec {
     static let zeroUUID = UUID(
         uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     )
@@ -630,7 +669,7 @@ private extension BackupPackageCodec {
         return try encoder.encode(value)
     }
 
-    static func metadataData(from url: URL) throws -> Data {
+    static func metadataData(from url: URL, maximumBytes: Int = maximumMetadataSizeBytes) throws -> Data {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw BackupPackageError.missingFile(url.lastPathComponent)
         }
@@ -641,11 +680,11 @@ private extension BackupPackageCodec {
             throw BackupPackageError.missingFile(url.lastPathComponent)
         }
         let size = values.fileSize ?? 0
-        guard size <= maximumMetadataSizeBytes else {
+        guard size <= maximumBytes else {
             throw BackupPackageError.metadataTooLarge(
                 fileName: url.lastPathComponent,
                 actualBytes: size,
-                maximumBytes: maximumMetadataSizeBytes
+                maximumBytes: maximumBytes
             )
         }
         return try Data(contentsOf: url)
@@ -663,5 +702,88 @@ private extension BackupPackageCodec {
 
     static func sha256(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Non-Sendable by design. File handles and live SwiftData models stay on the
+/// current executor. At most one photo is requested per validation/write step.
+@available(watchOS 11, *)
+struct BackupPackageSource {
+    let manifest: BackupPackageManifest
+    let records: BackupPackageRecords
+    let ids: Set<UUID>
+    let load: (UUID) throws -> Data
+    let mapDecryptedPhotos: Bool
+
+    func storageBytes(_ bytes: Data) throws -> Data {
+        try mapDecryptedPhotos ? BackupPhotoStorage.mappedCopy(bytes) : bytes
+    }
+
+    init(manifest: BackupPackageManifest, records: BackupPackageRecords, ids: Set<UUID>,
+         mapDecryptedPhotos: Bool = false, load: @escaping (UUID) throws -> Data) {
+        self.manifest = manifest
+        self.records = records
+        self.ids = ids
+        self.mapDecryptedPhotos = mapDecryptedPhotos
+        self.load = load
+    }
+
+    init(_ contents: BackupPackageContents) {
+        self.init(manifest: contents.manifest, records: contents.records,
+                  ids: Set(contents.attachmentData.keys)) { id in
+            guard let data = contents.attachmentData[id] else {
+                throw BackupPackageError.missingAttachmentData(id)
+            }
+            return data
+        }
+    }
+}
+
+/// The in-memory codec may contain pending edits. Only a fresh transfer
+/// worker uses this saved-data path. Avoid pinning every external blob in the
+/// long-lived reconciliation context; each short-lived reader owns one photo.
+/// Inserts and updates in the current merge always use their staged bytes.
+@available(watchOS 11, *)
+final class SavedBackupPhotos {
+    private let container: ModelContainer
+    private var verified: [PersistentIdentifier: DiaryAttachmentMetadata] = [:]
+    private var changed: Set<PersistentIdentifier> = []
+
+    func markStaged(_ row: DiaryAttachment) {
+        let key = row.persistentModelID
+        changed.insert(key)
+        verified.removeValue(forKey: key)
+    }
+
+    init(container: ModelContainer) { self.container = container }
+
+    var metadataDescriptor: FetchDescriptor<DiaryAttachment> {
+        var descriptor = FetchDescriptor<DiaryAttachment>()
+        descriptor.propertiesToFetch = [
+            \.id, \.instanceID, \.reviewId, \.order, \.originalFileName, \.mimeType,
+            \.byteCount, \.sha256, \.createdAt, \.updatedAt, \.supersededAt
+        ]
+        return descriptor
+    }
+
+    func read(_ row: DiaryAttachment) throws -> Data {
+        try Swift.Task.checkCancellation()
+        let key = row.persistentModelID
+        if changed.contains(key) { return row.data }
+        let reader = ModelContext(container)
+        reader.autosaveEnabled = false
+        var descriptor = FetchDescriptor<DiaryAttachment>(predicate: #Predicate { $0.persistentModelID == key })
+        descriptor.fetchLimit = 1
+        guard let saved = try reader.fetch(descriptor).first, saved.id == row.id, saved.instanceID == row.instanceID else {
+            throw BackupTransferError.changed
+        }
+        return saved.data
+    }
+
+    func inspect(_ row: DiaryAttachment) throws -> DiaryAttachmentMetadata {
+        if let cached = verified[row.persistentModelID] { return cached }
+        let metadata = try DiaryAttachmentService.inspectReusingSuccessfulDecode(read(row))
+        verified[row.persistentModelID] = metadata
+        return metadata
     }
 }

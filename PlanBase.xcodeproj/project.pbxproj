@@ -25,6 +25,7 @@
 		17FD7421A8824CC583F33B93 /* mobile/App/Features/Archive/MobileReviewDiscoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B639B61D8B994311B090F293 /* mobile/App/Features/Archive/MobileReviewDiscoveryView.swift */; };
 		A30000000000000000000016 /* mobile/App/Features/Review/MobileReviewComposerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* mobile/App/Features/Review/MobileReviewComposerSheet.swift */; };
 		A30000000000000000000017 /* mobile/App/Infrastructure/TaskNotificationScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* mobile/App/Infrastructure/TaskNotificationScheduler.swift */; };
+		97D4E568FE014DBB87A14CA9 /* mobile/App/Infrastructure/ReminderStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30E473204A54817A61DD880 /* mobile/App/Infrastructure/ReminderStatusView.swift */; };
 		A30000000000000000000018 /* mobile/App/Features/Board/MobileBoardComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* mobile/App/Features/Board/MobileBoardComponents.swift */; };
 		AN3000000000000000000001 /* mobile/App/Features/Board/MobileBoardHeaderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = AN2000000000000000000001 /* mobile/App/Features/Board/MobileBoardHeaderControls.swift */; };
 		AO3000000000000000000001 /* mobile/App/Features/Board/MobileBoardTaskList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AO2000000000000000000001 /* mobile/App/Features/Board/MobileBoardTaskList.swift */; };
@@ -81,7 +82,7 @@
 		B30000000000000000000009 /* PlanBaseWatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* PlanBaseWatchWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B3000000000000000000000A /* shared/Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AK2000000000000000000001 /* shared/Resources/PrivacyInfo.xcprivacy */; };
 		B3000000000000000000000B /* mobile/Widget/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AK2000000000000000000002 /* mobile/Widget/PrivacyInfo.xcprivacy */; };
-		B3000000000000000000000C /* shared/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* shared/Resources/Assets.xcassets */; };
+		B3000000000000000000000C /* watch/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B2000000000000000000000D /* watch/Resources/Assets.xcassets */; };
 		C30000000000000000000030 /* shared/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* shared/Resources/Assets.xcassets */; };
 		C30000000000000000000031 /* shared/Resources/container-migration.plist in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000032 /* shared/Resources/container-migration.plist */; };
 		D30000000000000000000001 /* desktop/App/PlanBaseDesktopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000001 /* desktop/App/PlanBaseDesktopApp.swift */; };
@@ -245,6 +246,7 @@
 		B639B61D8B994311B090F293 /* mobile/App/Features/Archive/MobileReviewDiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Archive/MobileReviewDiscoveryView.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000016 /* mobile/App/Features/Review/MobileReviewComposerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Review/MobileReviewComposerSheet.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000017 /* mobile/App/Infrastructure/TaskNotificationScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Infrastructure/TaskNotificationScheduler.swift; sourceTree = SOURCE_ROOT; };
+		C30E473204A54817A61DD880 /* mobile/App/Infrastructure/ReminderStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Infrastructure/ReminderStatusView.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000018 /* mobile/App/Features/Board/MobileBoardComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Board/MobileBoardComponents.swift; sourceTree = SOURCE_ROOT; };
 		AN2000000000000000000001 /* mobile/App/Features/Board/MobileBoardHeaderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Board/MobileBoardHeaderControls.swift; sourceTree = SOURCE_ROOT; };
 		AO2000000000000000000001 /* mobile/App/Features/Board/MobileBoardTaskList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Board/MobileBoardTaskList.swift; sourceTree = SOURCE_ROOT; };
@@ -260,6 +262,7 @@
 		A20000000000000000000028 /* mobile/App/Features/Archive/MobileArchiveRecordCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Archive/MobileArchiveRecordCard.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000029 /* mobile/App/Features/Review/MobileReviewComposerComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Review/MobileReviewComposerComponents.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000030 /* shared/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = shared/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		B2000000000000000000000D /* watch/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = watch/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000031 /* mobile/App/Features/Memo/MobileMemoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mobile/App/Features/Memo/MobileMemoView.swift; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000032 /* shared/Resources/container-migration.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "shared/Resources/container-migration.plist"; sourceTree = SOURCE_ROOT; };
 		AK2000000000000000000001 /* shared/Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = shared/Resources/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
@@ -524,6 +527,7 @@
 				AD2000000000000000000001 /* mobile/App/Infrastructure/MobileImageSupport.swift */,
 				AI2000000000000000000001 /* mobile/App/Infrastructure/MobileBackupService.swift */,
 				A20000000000000000000017 /* mobile/App/Infrastructure/TaskNotificationScheduler.swift */,
+				C30E473204A54817A61DD880 /* mobile/App/Infrastructure/ReminderStatusView.swift */,
 				AL2000000000000000000004 /* mobile/App/Infrastructure/TaskLiveActivityCoordinator.swift */,
 				AL2000000000000000000005 /* mobile/App/Infrastructure/PlanBaseTaskIntentRuntime.swift */,
 			);
@@ -720,6 +724,7 @@
 			isa = PBXGroup;
 			children = (
 				B20000000000000000000007 /* watch/Widget/PlanBaseWatchWidget.swift */,
+				B2000000000000000000000D /* watch/Resources/Assets.xcassets */,
 			);
 			name = Widget;
 			sourceTree = "<group>";
@@ -1042,7 +1047,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B3000000000000000000000A /* shared/Resources/PrivacyInfo.xcprivacy in Resources */,
-				B3000000000000000000000C /* shared/Resources/Assets.xcassets in Resources */,
+				B3000000000000000000000C /* watch/Resources/Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1112,6 +1117,7 @@
 				A30000000000000000000029 /* mobile/App/Features/Review/MobileReviewComposerComponents.swift in Sources */,
 				A30000000000000000000031 /* mobile/App/Features/Memo/MobileMemoView.swift in Sources */,
 				A30000000000000000000017 /* mobile/App/Infrastructure/TaskNotificationScheduler.swift in Sources */,
+				97D4E568FE014DBB87A14CA9 /* mobile/App/Infrastructure/ReminderStatusView.swift in Sources */,
 				AL3000000000000000000002 /* mobile/Widget/PlanBaseTaskActivityAttributes.swift in Sources */,
 				AL3000000000000000000004 /* mobile/Widget/PlanBaseTaskWidgetIntents.swift in Sources */,
 				AL3000000000000000000006 /* mobile/App/Infrastructure/TaskLiveActivityCoordinator.swift in Sources */,
@@ -1242,7 +1248,7 @@
 				CODE_SIGN_ENTITLEMENTS = mobile/Configuration/PlanBaseWidget.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "desktop/Configuration/PlanBaseWidget-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "mobile/Configuration/PlanBaseWidget-Info.plist";
@@ -1276,7 +1282,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "desktop/Configuration/PlanBaseWidget-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "mobile/Configuration/PlanBaseWidget-Info.plist";
@@ -1430,7 +1436,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "mobile/Configuration/PlanBase-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1459,7 +1465,7 @@
 				CODE_SIGN_ENTITLEMENTS = "mobile/Configuration/PlanBase-iOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
@@ -1485,7 +1491,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1511,7 +1517,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1537,7 +1543,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "desktop/Configuration/PlanBase-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1562,7 +1568,7 @@
 				CODE_SIGN_ENTITLEMENTS = "desktop/Configuration/PlanBase-macOS-AppStore.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1583,7 +1589,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1608,7 +1614,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1635,7 +1641,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "watch/Configuration/PlanBase-watchOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "watch/Configuration/PlanBase-watchOS-Info.plist";
@@ -1665,7 +1671,7 @@
 				CODE_SIGN_ENTITLEMENTS = "watch/Configuration/PlanBase-watchOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1693,7 +1699,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = watch/Configuration/PlanBaseWatchWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "watch/Configuration/PlanBaseWatchWidget-Info.plist";
@@ -1723,7 +1729,7 @@
 				CODE_SIGN_ENTITLEMENTS = watch/Configuration/PlanBaseWatchWidget.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 105;
+				CURRENT_PROJECT_VERSION = 106;
 				DEVELOPMENT_TEAM = 8QCW4WP3SM;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;

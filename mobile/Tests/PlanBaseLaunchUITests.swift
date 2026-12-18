@@ -4,6 +4,15 @@ import XCTest
 final class PlanBaseLaunchUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
+        // A stopped XCTest can bypass a rotation test's defer block.
+        // Keep that failure from changing the next test's starting layout.
+        addTeardownBlock {
+            await MainActor.run {
+                if XCUIDevice.shared.orientation.isLandscape {
+                    XCUIDevice.shared.orientation = .portrait
+                }
+            }
+        }
     }
 
     @MainActor
@@ -219,6 +228,26 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let day = localDayKey(Calendar.current.date(byAdding: .day, value: -25, to: Date())!)
         let target = app.buttons["review-open-\(day)"]
         XCTAssertTrue(scrollToHittable(target, in: app.scrollViews.firstMatch, velocity: .fast))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // A date alone can put the same heading behind the tab bar when
+            // the first visible card was only partly on screen.
+            let scrollFrame = app.scrollViews.firstMatch.frame
+            let bottom = app.tabBars.firstMatch.frame.minY
+            let middle = (scrollFrame.minY + bottom) / 2
+            for _ in 0..<4 {
+                let distance = bottom - 16 - target.frame.maxY
+                if abs(distance) <= 15 { break }
+                let range = max(0, bottom - scrollFrame.minY - 60)
+                let delta = max(-range, min(range, distance))
+                let start = app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: scrollFrame.maxX - 28, dy: middle - delta / 2))
+                start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                            withVelocity: .slow, thenHoldForDuration: 0.45)
+            }
+            XCTAssertTrue(target.isHittable)
+            XCTAssertLessThanOrEqual(target.frame.maxY, bottom)
+            XCTAssertGreaterThan(target.frame.maxY, bottom - 32)
+        }
         let previousY = target.frame.midY
         addReferenceScreenshot(named: "discovery-review-scroll-before-switch")
         picker.buttons["활동 기록"].tap()
@@ -226,7 +255,17 @@ final class PlanBaseLaunchUITests: XCTestCase {
         picker.buttons["회고"].tap()
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         XCTAssertTrue(target.isHittable, "탭을 돌아와도 읽던 회고가 보여야 합니다")
-        XCTAssertLessThan(abs(target.frame.midY - previousY), 250)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let currentY = target.frame.midY
+            let coordinates = XCTAttachment(string: "before=\(previousY) after=\(currentY)")
+            coordinates.name = "review-heading-positions"
+            coordinates.lifetime = .keepAlways
+            add(coordinates)
+            XCTAssertEqual(currentY, previousY, accuracy: 2)
+            XCTAssertLessThanOrEqual(target.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        } else {
+            XCTAssertLessThan(abs(target.frame.midY - previousY), 250)
+        }
         addReferenceScreenshot(named: "discovery-review-scroll-restored")
     }
 
@@ -589,6 +628,16 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testAdaptiveChecklistKeepsInputAcrossColumnChanges() throws {
+        try exerciseAdaptiveChecklistInput(reopenKeyboard: false)
+    }
+
+    @MainActor
+    func testAdaptiveChecklistResumesAfterHidingSystemKeyboard() throws {
+        try exerciseAdaptiveChecklistInput(reopenKeyboard: true)
+    }
+
+    @MainActor
+    private func exerciseAdaptiveChecklistInput(reopenKeyboard: Bool) throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("열 전환 중 입력은 넓은 시뮬레이터에서 확인")
         }
@@ -598,15 +647,55 @@ final class PlanBaseLaunchUITests: XCTestCase {
         tapRootDestination("메모", in: app)
         createMemo(in: app, type: "checklist")
         app.buttons["항목 추가"].tap()
-        app.typeText("작성 중인 항목")
-        app.buttons["layout-test-compact"].tap()
-        app.typeText(" 계속 작성")
         let field = app.descendants(matching: .any)["memo-checklist-title"].firstMatch
+        let dismiss = app.buttons["memo-checklist-keyboard-dismiss"]
+        // Injecting text can temporarily reveal a keyboard the user has
+        // hidden. Establish the actual keyboard state before typing.
+        let keyboard = app.keyboards.firstMatch
+        func assertKeyboardVisible() {
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                keyboard.exists && keyboard.frame.height > 1
+                    && keyboard.frame.intersects(app.windows.firstMatch.frame)
+            }, object: app)
+            XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed)
+        }
+        assertKeyboardVisible()
+        if reopenKeyboard {
+            let hide = app.keyboards.buttons["키보드 가리기"].firstMatch
+            XCTAssertTrue(hide.waitForExistence(timeout: 5))
+            hide.tap()
+            XCTAssertTrue(waitForKeyboardHidden(in: app))
+            field.tap()
+            assertKeyboardVisible()
+        }
+        app.typeText("작성 중인 항목")
+        let initialWidth = field.frame.width
+        XCTAssertGreaterThan(initialWidth, 0)
+        // Split-view reparenting can briefly detach the editing field and
+        // dismiss the keyboard. Verify the new width and restored editing
+        // target before typing, without tapping to restore focus ourselves.
+        func assertEditing(_ text: String, compact: Bool) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard field.exists, (field.value as? String) == text, field.isHittable,
+                      dismiss.exists, dismiss.isHittable,
+                      keyboard.exists, keyboard.frame.height > 1,
+                      keyboard.frame.intersects(app.windows.firstMatch.frame) else {
+                    return false
+                }
+                let width = field.frame.width
+                return width > 0 && (compact ? width < initialWidth - 1 : abs(width - initialWidth) < 1)
+            }, object: field)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        }
+        app.buttons["layout-test-compact"].tap()
+        assertEditing("작성 중인 항목", compact: true)
+        app.typeText(" 계속 작성")
         XCTAssertEqual(field.value as? String, "작성 중인 항목 계속 작성")
         app.buttons["layout-test-expanded"].tap()
+        assertEditing("작성 중인 항목 계속 작성", compact: false)
         app.typeText(" 완료")
         XCTAssertEqual(field.value as? String, "작성 중인 항목 계속 작성 완료")
-        app.buttons["memo-checklist-keyboard-dismiss"].tap()
+        dismiss.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         app.buttons["layout-test-compact"].tap()
         app.buttons["layout-test-expanded"].tap()
@@ -616,49 +705,10 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testAdaptiveMemoDraftSurvivesWindowResizeAndTiling() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else {
-            throw XCTSkip("실제 창 너비 변경은 iPad에서 확인")
-        }
-        guard #available(iOS 26, *) else {
-            throw XCTSkip("이 창 조절 검사는 iPadOS 26의 윈도우 제어기를 사용합니다")
-        }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        settings.launch()
-        let app = launchKanbanFlowApp()
+        // The side-by-side preset only arranges windows that are already
+        // on the same desktop. Give Settings a floating window first.
+        let (app, settings, originalFrame) = try prepareAdaptiveWindowingApp()
         let window = app.windows.firstMatch
-        if window.frame.width < 800 {
-            window.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: 42, dy: 54)).press(forDuration: 1)
-            let fill = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["채우기"].firstMatch
-            XCTAssertTrue(fill.waitForExistence(timeout: 5))
-            fill.tap()
-            let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                window.frame.width > 800
-            }, object: window)
-            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
-        }
-        let originalFrame = window.frame
-        addTeardownBlock {
-            await MainActor.run {
-                app.activate()
-                let memoDismiss = app.buttons["memo-text-keyboard-dismiss"].firstMatch
-                if memoDismiss.exists && memoDismiss.isHittable {
-                    memoDismiss.tap()
-                } else {
-                    let nativeHide = app.keyboards.buttons["키보드 가리기"]
-                    if nativeHide.exists && nativeHide.isHittable { nativeHide.tap() }
-                }
-                settings.terminate()
-                if window.frame.width < originalFrame.width - 100 {
-                    window.coordinate(withNormalizedOffset: .zero)
-                        .withOffset(CGVector(dx: 42, dy: 54)).press(forDuration: 1)
-                    let fill = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["채우기"].firstMatch
-                    if fill.waitForExistence(timeout: 3) { fill.tap() }
-                }
-                XCUIDevice.shared.orientation = .portrait
-            }
-        }
         XCTAssertGreaterThan(originalFrame.width, 800)
         tapRootDestination("메모", in: app)
         createMemo(in: app)
@@ -851,7 +901,13 @@ final class PlanBaseLaunchUITests: XCTestCase {
         addReferenceScreenshot(named: "adaptive-archive-side-by-side")
         fillAdaptiveWindow(in: app)
         XCTAssertTrue(previousDayTask.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(previousDayTask.isHittable)
+        XCTAssertTrue(search.frame.maxX <= previousDayTask.frame.minX
+            || previousDayTask.frame.maxX <= search.frame.minX)
         XCTAssertEqual(search.value as? String, "영어")
+        addReferenceScreenshot(named: "adaptive-archive-after-fill")
         app.buttons["적용된 기록 필터 변경"].tap()
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
         XCTAssertTrue(mode.buttons["완료 작업"].isSelected)
@@ -885,13 +941,6 @@ final class PlanBaseLaunchUITests: XCTestCase {
         addTeardownBlock {
             await MainActor.run {
                 app.activate()
-                let memoDismiss = app.buttons["memo-text-keyboard-dismiss"].firstMatch
-                if memoDismiss.exists && memoDismiss.isHittable {
-                    memoDismiss.tap()
-                } else {
-                    let nativeHide = app.keyboards.buttons["키보드 가리기"]
-                    if nativeHide.exists && nativeHide.isHittable { nativeHide.tap() }
-                }
                 settings.terminate()
                 let window = app.windows.firstMatch
                 if window.frame.width < 800 {
@@ -900,6 +949,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
                     let fill = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["채우기"].firstMatch
                     if fill.waitForExistence(timeout: 3) { fill.tap() }
                 }
+                // iPadOS can remember a system Hide Keyboard tap across app
+                // launches. End the fixture without changing that preference.
+                app.terminate()
                 XCUIDevice.shared.orientation = .portrait
             }
         }
@@ -1423,6 +1475,132 @@ final class PlanBaseLaunchUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func scrollToReminderControl(
+        _ element: XCUIElement, in app: XCUIApplication, below navigationBar: XCUIElement
+    ) -> Bool {
+        // Form materializes the reminder rows below the checklist only when visible.
+        for _ in 0..<5 where !element.exists || element.frame.isEmpty {
+            app.swipeUp(velocity: .slow)
+        }
+        return scrollToFullyVisible(element, in: app, below: navigationBar)
+    }
+
+    @MainActor
+    func testNewReminderFailureKeepsTaskAndRetries() {
+        verifyReminderRetry(scenario: "new", initial: "예약하지 못했습니다", pending: 0)
+    }
+
+    @MainActor
+    func testReplacementFailureWarnsAboutOldReminderAndRetries() {
+        verifyReminderRetry(scenario: "replacement", initial: "변경하지 못했습니다", pending: 1)
+    }
+
+    @MainActor
+    func testDeniedReminderExplainsSettingsAndRecovers() {
+        verifyReminderRetry(scenario: "denied", initial: "권한이 꺼져 있습니다", pending: 0)
+    }
+
+    @MainActor
+    func testUnavailableReminderSettingsCanBeCheckedAgain() {
+        verifyReminderRetry(scenario: "unavailable", initial: "알림 상태를 확인하지 못했습니다", pending: 0)
+    }
+
+    @MainActor
+    private func verifyReminderRetry(scenario: String, initial: String, pending: Int) {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-reminder-fail-\(scenario)",
+        ]
+        app.launch()
+        let edit = app.buttons["예약 확인 작업 작업 편집"].firstMatch
+        guard edit.waitForExistence(timeout: 15) else {
+            return XCTFail("알림을 설정할 작업을 찾을 수 없습니다")
+        }
+        edit.tap()
+        let nav = app.navigationBars["작업 상세"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 5))
+        if scenario != "replacement" {
+            let toggle = app.switches["작업 알림"]
+            guard scrollToReminderControl(toggle, in: app, below: nav) else {
+                return XCTFail("작업 알림 토글을 찾을 수 없습니다")
+            }
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        let preset = app.buttons["10분 후"]
+        guard scrollToReminderControl(preset, in: app, below: nav) else {
+            return XCTFail("알림 시각 선택을 찾을 수 없습니다")
+        }
+        preset.tap()
+        nav.buttons["저장"].tap()
+        XCTAssertTrue(nav.waitForNonExistence(timeout: 8))
+        let alert = app.buttons["reminder-notice"].firstMatch
+        guard alert.waitForExistence(timeout: 8) else {
+            return XCTFail("저장한 작업의 예약 오류 안내가 없습니다")
+        }
+        XCTAssertTrue(alert.label.contains("작업은 저장"), alert.label)
+        XCTAssertTrue(alert.label.contains(initial), alert.label)
+        let record = app.descendants(matching: .any)["예약 확인 작업 알림 기록"].firstMatch
+        let status = [
+            "replacement": "이전 알림 유지 중", "denied": "권한 필요",
+            "unavailable": "예약 확인 필요", "new": "예약 실패",
+        ]
+        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        XCTAssertTrue(record.label.contains(status[scenario] ?? "미정의"), record.label)
+        if scenario == "replacement" {
+            let detail = app.staticTexts["reminder-notice-detail"]
+            XCTAssertTrue(detail.label.contains("이전 알림이 남아"), detail.label)
+        } else if scenario == "denied" {
+            XCTAssertTrue(app.buttons["reminder-settings"].exists)
+        }
+        let audit = app.staticTexts["reminder-schedule-audit"]
+        XCTAssertEqual(audit.label, "pending=\(pending) latest=false")
+        addReferenceScreenshot(named: "reminder-\(scenario)-before-retry")
+        app.buttons["reminder-retry"].firstMatch.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(audit.label, "pending=1 latest=true")
+        XCTAssertTrue(edit.waitForExistence(timeout: 4))
+        edit.tap()
+        XCTAssertTrue(nav.waitForExistence(timeout: 5))
+        let saved = app.switches["작업 알림"]
+        XCTAssertTrue(scrollToReminderControl(saved, in: app, below: nav))
+        XCTAssertNotEqual(saved.value as? String, "0")
+        nav.buttons["취소"].tap()
+        XCTAssertTrue(nav.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(audit.label, "pending=1 latest=true")
+        if scenario == "replacement" {
+            app.buttons["reminder-zone-change"].tap()
+            XCTAssertTrue(audit.wait(for: \.label, toEqual: "pending=1 latest=true unchanged=true", timeout: 5))
+        }
+        guard scenario == "new" else { return }
+        let doneButton = app.buttons["예약 확인 작업 완료 상태"]
+        XCTAssertTrue(scrollToHittable(doneButton, in: app.scrollViews["board-accessibility-scroll"]))
+        doneButton.tap()
+        let confirmation = app.alerts["예정된 알림이 있습니다"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["완료하기"].tap()
+        XCTAssertTrue(audit.wait(for: \.label, toEqual: "pending=0 latest=false", timeout: 5))
+        app.buttons["board-status-filter-done"].tap()
+        let reopen = app.buttons["예약 확인 작업 할 일 상태"]
+        XCTAssertTrue(reopen.waitForExistence(timeout: 5))
+        reopen.tap()
+        XCTAssertTrue(audit.wait(for: \.label, toEqual: "pending=1 latest=true", timeout: 5))
+        app.buttons["board-status-filter-todo"].tap()
+        let menu = app.buttons["예약 확인 작업 작업 메뉴"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["작업 삭제"].tap()
+        let deletion = app.alerts["작업을 삭제할까요?"]
+        XCTAssertTrue(deletion.waitForExistence(timeout: 5))
+        XCTAssertTrue(deletion.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "‘예약 확인 작업’ 작업을 삭제합니다."
+        )).firstMatch.exists)
+        XCTAssertEqual(audit.label, "pending=1 latest=true")
+        deletion.buttons["삭제"].tap()
+        XCTAssertTrue(audit.wait(for: \.label, toEqual: "pending=0 latest=false", timeout: 5))
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5))
+    }
+
     private func requireNotificationDeliveryAudit() throws {
         guard ProcessInfo.processInfo.environment["PLANBASE_NOTIFICATION_DELIVERY_AUDIT"] == "1" else {
             throw XCTSkip("알림 전달 감사는 권한 상태가 깨끗한 전용 시뮬레이터에서 실행합니다")
@@ -1459,7 +1637,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let reminderToggle = app.switches["작업 알림"]
         let detailNavigation = app.navigationBars["작업 상세"]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 reminderToggle,
                 in: app,
                 below: detailNavigation
@@ -1478,7 +1656,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         )
         let tenMinutes = app.buttons["10분 후"]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 tenMinutes,
                 in: app,
                 below: detailNavigation
@@ -1489,7 +1667,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
             "저장 후 이 기기의 알림 권한을 요청합니다."
         ]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 permissionExplanation,
                 in: app,
                 below: detailNavigation
@@ -1506,10 +1684,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["작업 상세"].waitForNonExistence(timeout: 10))
 
         XCUIDevice.shared.press(.home)
+        // A Live Activity can already contain the title before delivery.
         let delivered = home.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", title)
+            NSPredicate(format: "label CONTAINS %@", "예정된 작업 시간입니다.")
         ).firstMatch
         XCTAssertTrue(delivered.waitForExistence(timeout: 15), home.debugDescription)
+        let reminderTitle = home.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH %@", title, "할 일 ")
+        ).firstMatch
+        XCTAssertTrue(reminderTitle.exists, home.debugDescription)
         let hierarchy = XCTAttachment(string: home.debugDescription)
         hierarchy.name = "task-reminder-delivered-hierarchy"
         hierarchy.lifetime = .keepAlways
@@ -1548,7 +1731,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let detailNavigation = app.navigationBars["작업 상세"]
         let reminderToggle = app.switches["작업 알림"]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 reminderToggle,
                 in: app,
                 below: detailNavigation
@@ -1588,7 +1771,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         }
         XCTAssertTrue(deniedExplanation.exists)
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 deniedExplanation,
                 in: app,
                 below: app.navigationBars["작업 상세"]
@@ -1598,15 +1781,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
             "바로 열리지 않으면 설정 > 앱 > PlanBase > 알림에서 허용해 주세요."
         ]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 fallbackGuidance,
                 in: app,
                 below: app.navigationBars["작업 상세"]
             )
         )
-        let openSettings = app.buttons["알림 설정 열기"]
+        let openSettings = app.buttons["task-detail-open-notification-settings"]
         XCTAssertTrue(
-            scrollToFullyVisible(
+            scrollToReminderControl(
                 openSettings,
                 in: app,
                 below: app.navigationBars["작업 상세"]
@@ -2574,7 +2757,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.textFields["해당 날짜에 할 일 입력"].waitForExistence(timeout: 15))
         createShortcutFixture(in: app)
         let input = app.textFields["해당 날짜에 할 일 입력"]
-        XCTAssertTrue(scrollToHittable(input, in: app.scrollViews["board-accessibility-scroll"]))
+        XCTAssertTrue(scrollTowardTopToHittable(input, in: app.scrollViews["board-accessibility-scroll"]))
         input.tap()
         input.typeText("/")
         let result = app.buttons["빠른 입력 운동 /운동 추가"]
@@ -3013,7 +3196,10 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["취소"].waitForExistence(timeout: 5))
         app.buttons["취소"].tap()
         let saved = app.buttons["saved-task-library-button"]
-        XCTAssertTrue(scrollToHittable(saved, in: app.scrollViews["board-accessibility-scroll"]))
+        // In landscape a sliver above the navigation bar can pass
+        // isHittable even while the rest of the control is underneath it.
+        XCTAssertTrue(scrollToFullyVisible(saved, in: app, below: app.navigationBars["칸반"]))
+        addReferenceScreenshot(named: "kanban-landscape-library-button")
         saved.tap()
         XCTAssertTrue(app.navigationBars["저장한 작업"].waitForExistence(timeout: 5))
         addReferenceScreenshot(named: "kanban-landscape-saved-tasks")
@@ -3231,6 +3417,57 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testNewTextMemoLargeTypeKeepsKeyboardActionsReachable() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-accessibility-text-size",
+            "--ui-testing-theme=midnightBlue",
+        ]
+        app.terminate()
+        app.launch()
+        tapRootDestination("메모", in: app)
+        createMemo(in: app)
+        let editor = app.textViews["메모 내용"]
+        let dismiss = app.buttons["memo-text-keyboard-dismiss"]
+        let keyboard = app.keyboards.firstMatch
+        let window = app.windows.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let first = "큰 글씨"
+        let more = "추가"
+        for (index, text) in [first, more].enumerated() {
+            if index > 0 { editor.tap() }
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            if index == 0 { addReferenceScreenshot(named: "memo-AX5-empty-keyboard") }
+            editor.typeText(text)
+            XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+            XCTAssertTrue(dismiss.isHittable)
+            XCTAssertTrue(isHorizontallyContained(dismiss, in: window))
+            XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+            XCTAssertGreaterThan(editor.frame.height, 0)
+            XCTAssertGreaterThan(keyboard.frame.height, 1)
+            XCTAssertLessThanOrEqual(dismiss.frame.maxY, keyboard.frame.minY + 1)
+            let draft = try XCTUnwrap(editor.value as? String)
+            XCTAssertTrue(draft.contains(text))
+            addReferenceScreenshot(named: "memo-AX5-keyboard-\(index)")
+            dismiss.tap()
+            XCTAssertTrue(waitForKeyboardHidden(in: app))
+            XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(editor.value as? String, draft)
+        }
+        let content = try XCTUnwrap(editor.value as? String)
+        XCTAssertEqual(content.replacingOccurrences(of: more, with: ""), first)
+        app.buttons["memo-editor-back"].tap()
+        tapRootDestination("칸반", in: app)
+        tapRootDestination("메모", in: app)
+        let row = app.buttons[content]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, content)
+        addReferenceScreenshot(named: "memo-AX5-reopened")
+    }
+
+    @MainActor
     func testMemoCooperativeQueryChangesAndTabReturnKeepUnsavedDraft() throws {
         let app = XCUIApplication()
         // Existing opt-in fixture: 200 long-body memos in the dedicated local
@@ -3242,6 +3479,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
             app.launchArguments.append("--ui-testing-accessibility-text-size")
         }
         app.launch()
+        // Reopen only after the first launch has finished preparing the
+        // dedicated fixture, including all long-body memos.
+        XCTAssertTrue(app.textFields["해당 날짜에 할 일 입력"].waitForExistence(timeout: 90))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.textFields["해당 날짜에 할 일 입력"].waitForExistence(timeout: 90))
@@ -3441,7 +3681,10 @@ final class PlanBaseLaunchUITests: XCTestCase {
     @MainActor
     func testFocusEstimatePauseResumeAndBreakFlow() {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem"]
+        app.launchArguments = [
+            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem",
+            "--ui-testing-focus-notifications",
+        ]
         app.launch()
         createFocusTask(in: app, title: "오늘 처리할 작업 빠르게 추가해보기", minutes: 30)
         let entry = app.buttons["오늘 처리할 작업 빠르게 추가해보기 집중 시작"]
@@ -3468,11 +3711,14 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let timer = app.descendants(matching: .any)["focus-timer"].firstMatch
         XCTAssertTrue(timer.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["이번 집중 30분"].exists)
+        let notification = app.staticTexts["focus-notification-audit"]
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "focus", timeout: 5))
         addReferenceScreenshot(named: "focus-light-running")
         let pause = app.buttons["focus-pause-resume"]
         XCTAssertTrue(scrollToHittable(pause, in: scroll))
         pause.tap()
         XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
         addReferenceScreenshot(named: "focus-light-paused")
         app.buttons["focus-close"].tap()
         let reopen = app.buttons["focus-active-launcher"]
@@ -3481,6 +3727,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
         XCTAssertTrue(scrollToHittable(pause, in: scroll))
         pause.tap()
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "focus", timeout: 5))
         let stop = app.buttons["focus-stop"]
         XCTAssertTrue(scrollToHittable(stop, in: scroll))
         stop.tap()
@@ -3490,17 +3737,20 @@ final class PlanBaseLaunchUITests: XCTestCase {
         stop.tap()
         app.alerts.buttons["집중 마치기"].tap()
         XCTAssertTrue(app.staticTexts["focus-completion-title"].waitForExistence(timeout: 10))
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
         addReferenceScreenshot(named: "focus-light-completed")
         let rest = app.buttons["focus-start-break"]
         XCTAssertTrue(scrollToHittable(rest, in: scroll))
         rest.tap()
         XCTAssertTrue(app.staticTexts["이번 휴식 5분"].waitForExistence(timeout: 5))
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "break", timeout: 5))
         addReferenceScreenshot(named: "focus-light-break")
         XCTAssertTrue(scrollToHittable(stop, in: scroll))
         stop.tap()
         let again = app.buttons["focus-start-again"]
         XCTAssertTrue(again.waitForExistence(timeout: 5))
         XCTAssertTrue(again.label.contains("30분"))
+        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
     }
 
     @MainActor
@@ -3660,15 +3910,28 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertGreaterThan(window.frame.height, 700)
 
         app.buttons["캘린더"].firstMatch.tap()
-        let addEventButton = app.buttons["일정 추가"]
-        XCTAssertTrue(addEventButton.waitForExistence(timeout: 10))
-        addEventButton.tap()
-        let addEventNavigationBar = app.navigationBars["일정 추가"]
-        XCTAssertTrue(addEventNavigationBar.waitForExistence(timeout: 10))
-        XCTAssertTrue(
-            app.textFields["event-title-field"].waitForExistence(timeout: 5)
-        )
-        addEventNavigationBar.buttons["취소"].tap()
+        // The month toolbar and day inspector both offer an add action
+        // in a wide window. Exercise each route without relying on order.
+        let addButtons = app.buttons.matching(NSPredicate(format: "label == %@", "일정 추가"))
+        let bothPanes = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            addButtons.count == 2 && addButtons.allElementsBoundByIndex.allSatisfy { $0.isHittable }
+        }, object: app)
+        guard XCTWaiter.wait(for: [bothPanes], timeout: 10) == .completed else {
+            return XCTFail("월간 캘린더와 날짜 상세의 일정 추가 버튼이 모두 보여야 합니다")
+        }
+        let buttons = addButtons.allElementsBoundByIndex
+        XCTAssertEqual(buttons.count, 2)
+        if let first = buttons.first, let last = buttons.last {
+            XCTAssertFalse(first.frame.intersects(last.frame))
+        }
+        for button in buttons {
+            button.tap()
+            let editor = app.navigationBars["일정 추가"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.textFields["event-title-field"].waitForExistence(timeout: 5))
+            editor.buttons["취소"].tap()
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        }
 
         app.buttons["기록"].firstMatch.tap()
         XCTAssertTrue(app.buttons["기록 필터"].waitForExistence(timeout: 10))
@@ -4281,7 +4544,11 @@ final class PlanBaseLaunchUITests: XCTestCase {
             app.descendants(matching: .any)["review-task-summary"]
                 .waitForExistence(timeout: 5)
         )
-        XCTAssertTrue(app.buttons["이미지 추가"].waitForExistence(timeout: 5))
+        let addPhoto = app.buttons["사진 추가"]
+        XCTAssertTrue(addPhoto.waitForExistence(timeout: 5))
+        XCTAssertTrue(scrollToHittable(addPhoto, in: app.scrollViews.firstMatch))
+        XCTAssertTrue(addPhoto.isEnabled)
+        addReferenceScreenshot(named: "review-photo-from-board")
 
         app.buttons["취소"].tap()
         XCTAssertTrue(reviewButton.waitForExistence(timeout: 5))
@@ -4421,6 +4688,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let doneFilter = app.buttons["board-status-filter-done"]
         XCTAssertTrue(scrollTowardTopToHittable(doneFilter, in: scroll))
         doneFilter.tap()
+        XCTAssertTrue(app.buttons["board-completion-undo"].isHittable)
         XCTAssertTrue(scrollToHittable(item, in: scroll))
         XCTAssertEqual(item.value as? String, "완료")
         XCTAssertTrue((firstDisclosure.value as? String)?.contains("펼쳐짐") == true)
@@ -4465,7 +4733,13 @@ final class PlanBaseLaunchUITests: XCTestCase {
             addChecklistButton.tap()
         }
         XCTAssertTrue(secondItemButton.waitForExistence(timeout: 5))
-        app.swipeDown()
+        // A window-wide drag can dismiss the sheet and cover the controls
+        // with the unsaved-changes confirmation.
+        let dismissKeyboard = app.buttons["task-detail-keyboard-dismiss"]
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 5))
+        dismissKeyboard.tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
+        XCTAssertFalse(app.alerts["변경사항을 버릴까요?"].exists)
 
         let reorderButton = app.buttons["체크리스트 순서 편집"]
         XCTAssertTrue(scrollToHittable(reorderButton, in: app))
@@ -4503,8 +4777,13 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let doingFilter = app.buttons["board-status-filter-doing"]
         XCTAssertTrue(doingFilter.waitForExistence(timeout: 5))
+        let destination = app.buttons["board-status-destination"]
+        XCTAssertTrue(destination.isHittable)
         doingFilter.tap()
         XCTAssertTrue(waitForSelected(doingFilter))
+        // Once we get there by hand, an expiring shortcut must not move
+        // the checklist under the next tap.
+        XCTAssertTrue(destination.waitForNonExistence(timeout: 1))
 
         let checklistDisclosure = app.buttons["\(taskTitle)-checklist-progress"]
         let boardTaskList = app.descendants(matching: .any)["board-task-list"]
@@ -4520,6 +4799,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let secondItemToggle = app.buttons["\(secondItemTitle) 체크리스트 항목"]
         XCTAssertTrue(secondItemToggle.waitForExistence(timeout: 5))
+        let board = app.scrollViews["board-accessibility-scroll"]
+        XCTAssertTrue(scrollToHittable(secondItemToggle, in: board))
         XCTAssertEqual(secondItemToggle.value as? String, "미완료")
         secondItemToggle.tap()
         XCTAssertEqual(secondItemToggle.value as? String, "완료")
@@ -4663,10 +4944,16 @@ final class PlanBaseLaunchUITests: XCTestCase {
         noReminderDone.tap()
         XCTAssertFalse(app.alerts["예정된 알림이 있습니다"].waitForExistence(timeout: 1))
 
+        // The previous completion's undo banner can cover the next status
+        // button even when XCTest considers the underlying button hittable.
+        let notice = app.descendants(matching: .any)["board-status-notice"].firstMatch
+        // TaskCompletionUndoService keeps this undo action available for 15 s.
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 18))
         let pastReminderDone = app.buttons["\(pastReminderTitle) 완료 상태"]
         XCTAssertTrue(scrollToHittable(pastReminderDone, in: app))
         pastReminderDone.tap()
         XCTAssertFalse(app.alerts["예정된 알림이 있습니다"].waitForExistence(timeout: 1))
+        XCTAssertTrue(pastReminderDone.waitForNonExistence(timeout: 5))
 
         let doneFilter = app.buttons["board-status-filter-done"]
         XCTAssertTrue(doneFilter.waitForExistence(timeout: 5))
@@ -5319,6 +5606,37 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarConflictPreservesDraftAndSavesIndependentCopy() {
+        let app = launchEventHistoryFixtureApp(additionalArguments: ["--ui-testing-event-conflict"])
+        tapRootDestination("캘린더", in: app)
+        let today = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", koreanDayDisplay(Date()), "일정"
+        )).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 15))
+        today.tap()
+        let edit = app.buttons["일정 편집"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let navigation = app.navigationBars["일정 편집"]
+        let title = app.textFields["event-title-field"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("내 초안")
+        let local = title.value as? String
+        XCTAssertTrue(local?.contains("내 초안") == true)
+        navigation.buttons["저장"].tap()
+        let copy = app.buttons["event-edit-save-copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["event-edit-latest-title"].label, "다른 기기의 일정")
+        XCTAssertEqual(title.value as? String, local)
+        addReferenceScreenshot(named: "calendar-conflict-keeps-draft")
+        copy.tap()
+        XCTAssertTrue(navigation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["다른 기기의 일정"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[local ?? "내 초안"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCalendarExistingEventEditPersistsAfterReopening() {
         let app = launchEventHistoryFixtureApp()
         tapRootDestination("캘린더", in: app)
@@ -5397,6 +5715,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         title.tap()
         title.typeText("닫아도 확인할 초안")
         app.buttons["saved-task-keyboard-dismiss"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
         let navigation = app.navigationBars["새로 저장"]
         navigation.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
@@ -5501,7 +5820,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         addReferenceScreenshot(named: "calendar-save-failure-draft-retained")
 
-        XCTAssertTrue(scrollToHittable(title, in: app))
+        XCTAssertTrue(scrollTowardTopToHittable(title, in: app.collectionViews["event-editor-form"]))
         XCTAssertEqual(title.value as? String, "실패 뒤 초안을 지키는 일정")
         XCTAssertTrue(scrollToHittable(note, in: app))
         XCTAssertEqual(note.value as? String, "다시 입력하지 않아도 되는 메모")
@@ -5527,6 +5846,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
             eventDateRange.label,
             "일정 기간 \(koreanDayDisplay(Date()))부터 \(koreanDayDisplay(eventEnd))까지"
         )
+        XCTAssertTrue(app.staticTexts["다시 입력하지 않아도 되는 메모"].waitForExistence(timeout: 5))
         addReferenceScreenshot(named: "calendar-save-retry-completed")
     }
 
@@ -5581,10 +5901,12 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(name)
+        XCTAssertTrue(app.buttons["template-editor-keyboard-dismiss"].waitForExistence(timeout: 5))
         let title = app.textFields["template-editor-task-title"].firstMatch
         title.tap()
         title.typeText(task)
         app.buttons["template-editor-keyboard-dismiss"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
     }
 
     @MainActor
@@ -5614,6 +5936,28 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.launch()
         openRoutineLibrary(app)
         createRoutineDraft(app, name: "저장 재시도 루틴", task: "원본 작업")
+        let details = app.buttons["메모·체크리스트·추가 정보"]
+        details.tap()
+        let estimate = app.textFields["원본 작업 예상 시간, 분"]
+        XCTAssertTrue(scrollToHittable(estimate, in: app))
+        estimate.tap()
+        estimate.typeText("25")
+        addReferenceScreenshot(named: "routine-nested-number-pad")
+        app.buttons["template-editor-keyboard-dismiss"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
+        XCTAssertEqual(estimate.value as? String, "25")
+        details.tap()
+        XCTAssertTrue(estimate.waitForNonExistence(timeout: 5))
+        details.tap()
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertEqual(estimate.value as? String, "25")
+        let priority = app.buttons["template-editor-priority"]
+        XCTAssertTrue(scrollToHittable(priority, in: app))
+        priority.tap()
+        app.buttons["높음"].tap()
+        XCTAssertTrue(priority.label.contains("높음") || (priority.value as? String) == "높음")
+        details.tap()
+        XCTAssertTrue(estimate.waitForNonExistence(timeout: 5))
         app.buttons["template-draft-save"].tap()
         XCTAssertTrue(app.buttons["template-save-retry"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["template-draft-name"].value as? String, "저장 재시도 루틴")
@@ -5785,6 +6129,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         search.tap()
         search.typeText("아침")
         app.buttons["template-editor-keyboard-dismiss"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
 
         let morning = app.buttons["template-apply-아침 루틴"]
         XCTAssertTrue(scrollToHittable(morning, in: app))
@@ -5974,6 +6319,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         title.tap()
         title.typeText("사진 선택을 취소해도 유지할 회고")
         app.buttons["키보드 닫기"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
         let addImage = app.buttons["사진 추가"]
         XCTAssertTrue(scrollToHittable(addImage, in: app.scrollViews.firstMatch))
         addImage.tap()
@@ -6254,6 +6600,57 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testRelatedRecoveryReviewsAndRestoresOnlySelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-archive-collapsed",
+                               "--ui-testing-related-recovery", "--ui-testing-empty-board"]
+        app.launch()
+        tapRootDestination("기록", in: app)
+        let menu = app.buttons["기록 및 백업 메뉴"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["숨겨진 기록 복구"].tap()
+        let chosen = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "선택할 항목")).firstMatch
+        let kept = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "남겨둘 항목")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10))
+        XCTAssertTrue(kept.exists)
+        XCTAssertFalse(app.buttons["0개 복구"].isEnabled)
+        chosen.tap()
+        XCTAssertTrue(app.buttons["1개 복구"].waitForExistence(timeout: 5))
+        XCTAssertTrue(chosen.isSelected)
+        app.buttons["1개 복구"].tap()
+        app.buttons["선택한 항목 복구"].tap()
+        XCTAssertTrue(app.staticTexts["선택한 1개를 복구했습니다."].waitForExistence(timeout: 10))
+        XCTAssertTrue(kept.waitForExistence(timeout: 5))
+        XCTAssertFalse(chosen.exists)
+        app.buttons["닫기"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testBackupPhotoExclusionExplainsScopeBeforeCreatingAFile() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-archive-collapsed"]
+        app.launch()
+        defer { app.terminate() }
+        tapRootDestination("기록", in: app)
+        let menu = app.buttons["기록 및 백업 메뉴"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["백업 내보내기"].tap()
+        let excluded = app.buttons["사진 제외"]
+        XCTAssertTrue(excluded.waitForExistence(timeout: 10))
+        excluded.tap()
+        XCTAssertTrue(app.staticTexts["사진 원본은 파일에 담지 않습니다. 앱의 사진은 그대로 유지됩니다."]
+            .waitForExistence(timeout: 5))
+        app.buttons["취소"].firstMatch.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.isEnabled)
+        XCTAssertFalse(app.alerts["백업 완료"].exists)
+        XCTAssertFalse(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].exists)
+    }
+
+    @MainActor
     func testBackupPickersCanCancelAndReturnToRecords() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-archive-collapsed"]
@@ -6265,6 +6662,12 @@ final class PlanBaseLaunchUITests: XCTestCase {
             XCTAssertTrue(menu.waitForExistence(timeout: 5))
             menu.tap()
             app.buttons[action].tap()
+            if action == "백업 내보내기" {
+                let confirm = app.buttons["backup-export-confirm"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["backup-photo-estimate"].waitForExistence(timeout: 10))
+                confirm.tap()
+            }
             let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
             XCTAssertTrue(picker.waitForExistence(timeout: 15))
             addReferenceScreenshot(named: action + "-picker")
@@ -6283,6 +6686,38 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testBackupExportAndImportCompleteOnLocalDevice() {
+        exerciseBackupRoundTrip(encrypted: false)
+    }
+
+    @MainActor
+    func testProtectedBackupRequiresMatchingPasswordAndRetriesWithoutReselectingFile() {
+        exerciseBackupRoundTrip(encrypted: true)
+    }
+
+    @MainActor
+    private func exportedLocalBackup(in app: XCUIApplication) -> XCUIElement {
+        let file = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "planbase-backup-")
+        ).firstMatch
+        // A freshly exported package need not appear in Files' Recents.
+        // On a new simulator follow Browse to the actual local save location.
+        if !file.waitForExistence(timeout: 2) {
+            let browse = app.buttons.matching(
+                NSPredicate(format: "label IN %@", ["둘러보기", "Browse"])
+            ).firstMatch
+            if browse.exists && browse.isHittable {
+                browse.tap()
+                let local = app.staticTexts.matching(
+                    NSPredicate(format: "label IN %@", ["나의 iPhone", "나의 iPad", "On My iPhone", "On My iPad"])
+                ).firstMatch
+                if local.waitForExistence(timeout: 3), !file.exists { local.tap() }
+            }
+        }
+        return file
+    }
+
+    @MainActor
+    private func exerciseBackupRoundTrip(encrypted: Bool) {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-archive-collapsed"]
         app.terminate()
@@ -6293,6 +6728,34 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         app.buttons["백업 내보내기"].tap()
+        let confirm = app.buttons["backup-export-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["backup-photo-estimate"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["backup-sharing-warning"].waitForExistence(timeout: 5))
+        let input = String(UUID().uuidString.prefix(12)).lowercased()
+        if encrypted {
+            let toggle = app.buttons["backup-protection-toggle"]
+            XCTAssertTrue(scrollToHittable(toggle, in: app))
+            toggle.tap()
+            XCTAssertFalse(confirm.isEnabled)
+            XCTAssertTrue(scrollToHittable(app.staticTexts["backup-password-warning"], in: app))
+            let first = app.secureTextFields["backup-password"]
+            let second = app.secureTextFields["backup-password-confirm"]
+            XCTAssertTrue(scrollToHittable(first, in: app))
+            first.tap()
+            first.typeText(input)
+            XCTAssertFalse(confirm.isEnabled)
+            let next = app.buttons["backup-password-next"]
+            XCTAssertTrue(next.waitForExistence(timeout: 5))
+            next.tap()
+            XCTAssertTrue(second.waitForExistence(timeout: 5))
+            second.typeText(input)
+            XCTAssertTrue(confirm.isEnabled)
+            app.buttons["키보드 닫기"].tap()
+            XCTAssertTrue(waitForKeyboardHidden(in: app))
+            XCTAssertTrue(confirm.isEnabled)
+        }
+        confirm.tap()
 
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
         XCTAssertTrue(picker.waitForExistence(timeout: 15))
@@ -6311,7 +6774,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let exportComplete = app.alerts["백업 완료"]
         XCTAssertTrue(exportComplete.waitForExistence(timeout: 15))
-        XCTAssertTrue(exportComplete.staticTexts["이미지 원본을 포함한 백업을 내보냈습니다."].exists)
+        let prefix = encrypted ? "비밀번호로 보호했습니다. " : ""
+        XCTAssertTrue(exportComplete.staticTexts[prefix + "이미지 원본을 포함한 백업을 내보냈습니다."].exists)
         addReferenceScreenshot(named: "backup-export-completed")
         exportComplete.buttons["확인"].tap()
 
@@ -6320,9 +6784,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.buttons["백업 가져오기"].tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 15))
 
-        let exportedFile = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "planbase-backup-")
-        ).firstMatch
+        let exportedFile = exportedLocalBackup(in: app)
         XCTAssertTrue(exportedFile.waitForExistence(timeout: 10))
         let exportedFileCell = app.cells.containing(
             .staticText,
@@ -6336,6 +6798,21 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5), app.debugDescription)
 
+        if encrypted {
+            let field = app.secureTextFields["backup-unlock-password"]
+            let open = app.buttons["backup-unlock-confirm"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            XCTAssertFalse(open.isEnabled)
+            field.tap()
+            field.typeText("000000000000")
+            open.tap()
+            XCTAssertTrue(app.staticTexts["backup-unlock-error"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.alerts["백업 완료"].exists)
+            XCTAssertFalse(open.isEnabled)
+            field.tap()
+            field.typeText(input)
+            open.tap()
+        }
         let importComplete = app.alerts["백업 완료"]
         let importFailure = app.alerts["백업 실패"]
         let importDeadline = Date().addingTimeInterval(20)
@@ -6359,7 +6836,6 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testCorruptedBackupShowsFailureAndReturnsToRecords() throws {
-        let fileName = "planbase-backup-"
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-archive-collapsed"]
         app.terminate()
@@ -6373,9 +6849,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
         XCTAssertTrue(picker.waitForExistence(timeout: 15))
-        let fileLabel = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@", fileName)
-        ).firstMatch
+        let fileLabel = exportedLocalBackup(in: app)
         guard fileLabel.waitForExistence(timeout: 10) else {
             throw XCTSkip("손상 백업 감사 파일이 준비된 시뮬레이터에서 실행합니다")
         }
@@ -6626,7 +7100,34 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(canChooseRecovery)
         XCTAssertGreaterThan(editor.frame.height, 100, "복구 안내가 큰 글자 입력 공간을 가리면 안 됩니다")
         let dismissKeyboard = app.buttons["memo-text-keyboard-dismiss"]
+        XCTAssertTrue(dismissKeyboard.isHittable)
+        XCTAssertTrue(options.isHittable)
+        XCTAssertGreaterThanOrEqual(options.frame.height, 44)
+        XCTAssertTrue(isHorizontallyContained(options, in: app.windows.firstMatch))
+        let status = app.descendants(matching: .any)["memo-save-state"].firstMatch
+        XCTAssertEqual(status.label, "저장 실패")
+        XCTAssertFalse(status.frame.intersects(options.frame))
+        XCTAssertLessThanOrEqual(options.frame.maxY, dismissKeyboard.frame.minY + 1)
+        let positions = XCTAttachment(string: """
+            editor \(editor.frame), save \(status.frame)
+            options \(options.frame), dismiss \(dismissKeyboard.frame)
+            """)
+        positions.name = "memo-draft-recovery-positions"
+        positions.lifetime = .keepAlways
+        add(positions)
+        options.tap()
+        let recover = app.buttons["memo-draft-recover"]
+        XCTAssertTrue(recover.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["memo-draft-copy-text"].isEnabled)
+        XCTAssertTrue(app.buttons["memo-draft-discard"].exists)
+        addReferenceScreenshot(named: "memo-draft-recovery-menu-AX5")
+        recover.tap()
+        let recovery = app.alerts["새 메모로 복구할까요?"]
+        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
+        recovery.buttons["취소"].tap()
+        XCTAssertEqual(editor.value as? String, content)
         if dismissKeyboard.exists { dismissKeyboard.tap() }
+        XCTAssertTrue(recover.waitForExistence(timeout: 5))
         options.tap()
         app.buttons["memo-draft-discard"].tap()
         let confirmation = app.alerts["초안을 버리고 나갈까요?"]
@@ -6721,9 +7222,20 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
     @MainActor
     func testMemoContentLoadFailurePreventsEditingUntilRetry() {
+        checkMemoContentLoadFailure(largestText: false)
+    }
+
+    @MainActor
+    func testMemoContentLoadFailureRetryWithLargestText() {
+        checkMemoContentLoadFailure(largestText: true)
+    }
+
+    @MainActor
+    private func checkMemoContentLoadFailure(largestText: Bool) {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-empty-board",
             "--ui-testing-memo-content-load-failure-once", "--ui-testing-theme=appleSystem"]
+        if largestText { app.launchArguments.append("--ui-testing-accessibility-text-size") }
         app.launch()
         tapRootDestination("메모", in: app)
         createMemo(in: app)
@@ -6739,10 +7251,30 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         XCTAssertFalse(editor.exists)
         XCTAssertFalse(app.buttons["상단에 고정"].isEnabled)
-        addReferenceScreenshot(named: "memo-content-load-failure-protects-data")
+        XCTAssertFalse(app.buttons["메모 삭제"].isEnabled)
+        addReferenceScreenshot(named: largestText ? "memo-content-load-failure-AX5" : "memo-content-load-failure-protects-data")
+        let status = app.descendants(matching: .any)["memo-save-state"].firstMatch
+        XCTAssertFalse(status.exists)
+        XCTAssertFalse(app.buttons["memo-save-retry"].exists)
+        let recovery = app.buttons["memo-draft-recover"]
+        XCTAssertTrue(recovery.exists)
+        let retryFrame = retry.frame
+        let recoveryFrame = recovery.frame
+        let positions = XCTAttachment(string: "retry \(retryFrame)\nrecover \(recoveryFrame)")
+        positions.name = "memo-load-retry-positions"
+        positions.lifetime = .keepAlways
+        add(positions)
+        // An accessible activation point can remain above a clipped bottom edge.
+        XCTAssertGreaterThanOrEqual(retryFrame.height, 44)
+        XCTAssertLessThanOrEqual(retryFrame.maxY + 8, recoveryFrame.minY)
+        XCTAssertTrue(isHorizontallyContained(retry, in: app.windows.firstMatch))
+        XCTAssertTrue(scrollToHittable(retry, in: app))
         retry.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, "불러오기 실패에도 보존")
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "자동 저장됨")
+        XCTAssertFalse(retry.exists)
     }
 
     @MainActor
@@ -6782,6 +7314,49 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testMemoCompositeModeMenuKeepsTextAndDrawingWithLargeText() {
+        let app = launchKanbanFlowApp(additionalArguments: [
+            "--ui-testing-legacy-memo", "--ui-testing-accessibility-text-size",
+        ])
+        tapRootDestination("메모", in: app)
+        app.buttons["기존 복합 메모"].tap()
+        let text = app.textViews["메모 내용"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText(" 추가 기록")
+        let menu = app.buttons["memo-editor-mode"]
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        app.buttons["이전 필기"].tap()
+        let image = app.images["memo-legacy-drawing-image"]
+        XCTAssertTrue(image.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
+        addReferenceScreenshot(named: "memo-mode-menu-drawing-large-text")
+        let status = app.descendants(matching: .any)["memo-save-state"].firstMatch
+        let frames = XCTAttachment(string: "mode \(menu.frame)\nimage \(image.frame)\nstatus \(status.frame)")
+        frames.name = "memo-mode-drawing-frames"
+        frames.lifetime = .keepAlways
+        add(frames)
+        // The four-point fixture must be visible between the mode menu and
+        // the read-only status. An image in a collapsed scroll view still exists.
+        XCTAssertTrue(image.isHittable)
+        XCTAssertGreaterThanOrEqual(image.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(image.frame.minY, menu.frame.maxY)
+        XCTAssertLessThanOrEqual(image.frame.maxY, status.frame.minY)
+        menu.tap()
+        app.buttons["체크리스트"].tap()
+        let item = app.buttons["기존 체크 항목 완료"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        XCTAssertTrue(app.buttons["기존 체크 항목 완료 해제"].waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["텍스트"].tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(text.value as? String, "기존 복합 메모 추가 기록")
+        addReferenceScreenshot(named: "memo-mode-menu-text-large-text")
+    }
+
+    @MainActor
     func testMemoLegacyDrawingSurvivesTextAndChecklistEdits() {
         let app = launchKanbanFlowApp(additionalArguments: [
             "--ui-testing-memo-store=\(UUID().uuidString)", "--ui-testing-legacy-memo",
@@ -6792,9 +7367,13 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()
         text.typeText(" 추가 기록")
+        // Select immediately. Waiting for autosave here would hide a lost
+        // segment change when the save finishes during the touch.
         app.buttons["이전 필기"].tap()
         let image = app.images["memo-legacy-drawing-image"]
         XCTAssertTrue(image.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["이전 필기"].isSelected)
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
         XCTAssertFalse(app.buttons["memo-clear-drawing"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["memo-drawing-canvas"].firstMatch.exists)
         addReferenceScreenshot(named: "memo-composite-legacy-drawing")
@@ -6806,9 +7385,12 @@ final class PlanBaseLaunchUITests: XCTestCase {
         tapRootDestination("메모", in: app)
         app.buttons["기존 복합 메모 추가 기록"].tap()
         XCTAssertTrue(app.buttons["기존 체크 항목 완료 해제"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["체크리스트"].isSelected)
         app.buttons["이전 필기"].tap()
         XCTAssertTrue(image.waitForExistence(timeout: 5))
         app.buttons["텍스트"].tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["텍스트"].isSelected)
         XCTAssertEqual(text.value as? String, "기존 복합 메모 추가 기록")
     }
 
@@ -6864,6 +7446,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         emoji.typeText("abc")
         XCTAssertTrue((emoji.value as? String)?.contains("abc") == true)
         app.buttons["activity-emoji-keyboard-dismiss"].tap()
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
         let validation = app.descendants(matching: .any)["activity-emoji-validation"].firstMatch
         XCTAssertTrue(validation.waitForExistence(timeout: 5))
         let suggestion = app.buttons["✨ 이모지 사용"]
@@ -6961,7 +7544,19 @@ final class PlanBaseLaunchUITests: XCTestCase {
         addReferenceScreenshot(named: "ux-review-AX5-landscape-opened")
         navigation.buttons.firstMatch.tap()
         XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(app.buttons["archive-pane-picker"].isHittable)
+        let pane = app.buttons["archive-pane-picker"]
+        let actionable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.height > app.frame.width && pane.exists && pane.isHittable
+                && pane.frame.minY >= app.navigationBars["기록"].frame.maxY
+        }, object: pane)
+        wait(for: [actionable], timeout: 5)
+        XCTAssertTrue(pane.isHittable)
+        XCTAssertGreaterThanOrEqual(pane.frame.minY, app.navigationBars["기록"].frame.maxY)
+        XCTAssertGreaterThanOrEqual(app.scrollViews.firstMatch.frame.minY, pane.frame.maxY)
+        addReferenceScreenshot(named: "ux-review-AX5-portrait-after-reading")
+        pane.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "활동 기록").firstMatch.waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "회고").firstMatch.tap()
         app.buttons["회고 기간 필터"].tap()
         XCTAssertTrue(app.navigationBars["회고 필터"].waitForExistence(timeout: 5))
         app.navigationBars["회고 필터"].buttons["완료"].tap()
@@ -7209,16 +7804,57 @@ final class PlanBaseLaunchUITests: XCTestCase {
         secondMenu.tap()
         app.buttons["완료"].tap()
         let quick = app.textFields["해당 날짜에 할 일 입력"]
-        XCTAssertTrue(scrollToHittable(quick, in: app.scrollViews["board-accessibility-scroll"]))
+        // A default swipe on the short SE viewport can start in the navigation
+        // bar. Drag from the visible board below it while undo is still valid.
+        let board = app.scrollViews["board-accessibility-scroll"]
+        let top = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<5 where !quick.exists || !quick.isHittable {
+            let startY = top + (board.frame.maxY - top) * 0.35
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: board.frame.midX, dy: startY))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(quick.isHittable)
         quick.tap()
         quick.typeText("안내 중 작성")
         XCTAssertEqual(quick.value as? String, "안내 중 작성")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        XCTAssertTrue(quick.isHittable)
+        XCTAssertGreaterThanOrEqual(quick.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1)
+        let notice = app.descendants(matching: .any)["board-status-notice"].firstMatch
+        XCTAssertLessThanOrEqual(quick.frame.maxY, notice.frame.minY)
         XCTAssertTrue(undo.isHittable)
+        XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+        XCTAssertLessThanOrEqual(undo.frame.maxY, keyboard.frame.minY + 1)
+        let destination = app.buttons["board-status-destination"]
+        XCTAssertTrue(destination.isHittable)
+        XCTAssertGreaterThanOrEqual(destination.frame.height, 44)
+        XCTAssertFalse(destination.frame.intersects(undo.frame))
+        let positions = XCTAttachment(string: """
+            navigation \(app.navigationBars.firstMatch.frame), entry \(quick.frame)
+            notice \(notice.frame), destination \(destination.frame)
+            undo \(undo.frame), keyboard \(keyboard.frame)
+            """)
+        positions.name = "ux-completion-positions"
+        positions.lifetime = .keepAlways
+        add(positions)
         addReferenceScreenshot(named: "ux-completion-notice-with-keyboard")
         undo.tap()
         XCTAssertEqual(quick.value as? String, "안내 중 작성")
+        // Dismiss interactively. Submitting the keyboard would save the draft,
+        // and tapping a tab behind it does not confirm a real transition.
+        if keyboard.exists, keyboard.frame.height > 0 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.33))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
         tapRootDestination("메모", in: app)
+        XCTAssertTrue(app.navigationBars["메모"].waitForExistence(timeout: 5))
         tapRootDestination("칸반", in: app)
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
         XCTAssertEqual(quick.value as? String, "안내 중 작성")
     }
 
@@ -7363,12 +7999,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
     @MainActor
     private func launchReminderFixtureApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--ui-testing-reminder-fixtures"]
+        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-reminder-fixtures"]
         app.launch()
-        XCTAssertTrue(
-            app.textFields["해당 날짜에 할 일 입력"]
-                .waitForExistence(timeout: 15)
-        )
+        let seeded = app.buttons["알림 완료 테스트: 알림 없음 완료 상태"]
+        if !seeded.waitForExistence(timeout: 10) {
+            // An installation relaunch can omit the fixture arguments.
+            app.terminate()
+            app.launch()
+        }
+        XCTAssertTrue(seeded.waitForExistence(timeout: 15))
         return app
     }
 
@@ -7409,15 +8048,17 @@ final class PlanBaseLaunchUITests: XCTestCase {
         return formatter.string(from: date)
     }
 
+    @MainActor
     private func assertNoEnglishMonthNames(in app: XCUIApplication) {
         for month in [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun",
             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ] {
+            let count = app.buttons.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", month)
+            ).count
             XCTAssertEqual(
-                app.buttons.matching(
-                    NSPredicate(format: "label CONTAINS[c] %@", month)
-                ).count,
+                count,
                 0,
                 "한국어 일정 편집 화면에 영어 월 이름 \(month)이 표시되면 안 됩니다"
             )
@@ -8184,6 +8825,9 @@ final class PlanBaseGoalLatencyUITests: XCTestCase {
         // Match the existing public fixture preparation path. The store belongs
         // to the UI-testing hook; the test never opens app/CloudKit data.
         fixture.app.launch()
+        // The first launch creates the entire store before presenting the board.
+        // Terminating it early can leave an older build with only the first batch.
+        XCTAssertTrue(fixture.app.textFields["해당 날짜에 할 일 입력"].waitForExistence(timeout: 90))
         fixture.app.terminate()
         fixture.app.launch()
         waitForBoard(fixture)
@@ -8414,6 +9058,30 @@ final class PlanBaseTypingSyncUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "\(finalTitle) 작업 편집").count, 1)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         XCTAssertTrue((input.value as? String ?? "").isEmpty || input.value as? String == input.placeholderValue)
+    }
+
+    @MainActor
+    func testPendingImportsSurviveBackgroundAndResumeWithQuickEntryDraft() {
+        let app = launchBoardApp(auditingImports: true)
+        defer { app.terminate() }
+        let input = app.textFields["해당 날짜에 할 일 입력"]
+        let audit = app.staticTexts["typing-sync-audit-status"]
+        let draft = "복귀 후 저장"
+        input.tap()
+        input.typeText(draft)
+        waitForAuditStatus(audit, editing: true, imports: 0, received: 3)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10)
+                      || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        XCTAssertEqual(input.value as? String, draft)
+        input.tap()
+        input.typeText("\n")
+        waitForAuditStatus(audit, editing: false, imports: 1, received: 3)
+        let saved = app.buttons.matching(identifier: "\(draft) 작업 편집")
+        XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(saved.count, 1)
     }
 
     @MainActor

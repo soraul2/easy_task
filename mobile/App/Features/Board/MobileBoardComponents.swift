@@ -13,11 +13,29 @@ struct MobileStatusNotice: View {
     var onShowDestination: () -> Void = {}
     var onUndo: (() -> Void)? = nil
 
+    private var hasActions: Bool { destinationTitle != nil || onUndo != nil }
+
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            content(compact: false).fixedSize(horizontal: false, vertical: true)
+            if hasActions { content(compact: true) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .allowsHitTesting(hasActions)
+        .onAppear { AccessibilityNotification.Announcement(message).post() }
+        .onChange(of: message) { _, message in AccessibilityNotification.Announcement(message).post() }
+    }
+
+    private func content(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Label(summary ?? message, systemImage: tone.symbol)
-                    .font(.subheadline.weight(.semibold))
+                    .font((compact ? Font.caption2 : .subheadline).weight(.semibold))
                     .lineLimit(summary == nil ? 3 : 2)
                     .foregroundStyle(tone == .error ? Color.red : AppTheme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -30,22 +48,14 @@ struct MobileStatusNotice: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(message)
+            .accessibilityValue(tone.accessibilityValue)
             .accessibilityIdentifier("board-status-notice")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) { actions }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 0) { actions }
             }
-            .font(.callout)
+            .font(compact ? .caption2 : .callout)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border, lineWidth: 1) }
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-        .allowsHitTesting(destinationTitle != nil || onUndo != nil)
-        .onAppear { AccessibilityNotification.Announcement(message).post() }
-        .onChange(of: message) { _, message in AccessibilityNotification.Announcement(message).post() }
     }
 
     @ViewBuilder

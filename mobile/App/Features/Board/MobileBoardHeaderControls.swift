@@ -151,6 +151,7 @@ struct BoardQuickAdd: View {
     @Environment(\.planBaseContentIsActive) private var isActive
     let selectedDate: Date
     let focusRequestID: UUID?
+    let revealInput: () -> Void
     var onAdd: (String) -> Bool
     var onAddedSavedTask: (String) -> Void
     var onOpenSavedTasks: () -> Void
@@ -205,6 +206,12 @@ struct BoardQuickAdd: View {
             quickEntry.refresh(in: modelContext)
         }
         .onChange(of: title) { _, value in quickEntry.update(value, in: modelContext) }
+        // A tall header or calendar event can push the field and its first
+        // suggestion behind the keyboard. Reveal them once, not per keystroke.
+        .onChange(of: isTitleFocused && (dynamicTypeSize.isAccessibilitySize || quickEntry.isPresented)) {
+            _, needsSpace in
+            if needsSpace { revealInput() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: PersistenceCommandService.dataChangedNotification)) { notification in
             guard isActive, PersistenceCommandService.affects(.templates, in: notification) else { return }
             quickEntry.refresh(in: modelContext)

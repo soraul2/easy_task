@@ -18,6 +18,7 @@ struct MobileArchiveView: View {
     @State private var selectedReviewDay: ArchiveDaySelection?
     @State private var pendingReviewNotice: String?
     @State private var reviewNotice: String?
+    @State private var readingPosition = MobileReviewPosition()
     @State private var isVisible = false
     @Environment(\.planBaseContentIsActive) private var isActive
     @AppStorage("planbase.archiveShowsOverview") private var showsOverview = false
@@ -27,7 +28,13 @@ struct MobileArchiveView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingFilter = false
+    @State private var showingRecovery = false
+    @State private var showingExportOptions = false
+    @State private var exportOptions: BackupExportOptions?
     @StateObject private var backupCoordinator = MobileBackupCoordinator()
+    @State private var unlockSheetOnScreen = false
+
+    private var isHandlingBackup: Bool { backupCoordinator.isBusy || unlockSheetOnScreen }
 
     private var hasActiveFilterOptions: Bool {
         state.filter.period != .all || state.filter.scope != .all
@@ -36,7 +43,10 @@ struct MobileArchiveView: View {
 
     var body: some View {
         if state.pane == .reviews {
-            MobileReviewDiscoveryView(state: state, onOpenBoardDate: onOpenBoardDate, onShowTheme: onShowTheme)
+            MobileReviewDiscoveryView(
+                state: state, readingPosition: readingPosition,
+                onOpenBoardDate: onOpenBoardDate, onShowTheme: onShowTheme
+            )
         } else {
             activityContent
         }
@@ -154,13 +164,7 @@ struct MobileArchiveView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if verticalSizeClass != .compact {
-                    ArchivePanePicker(selection: $state.pane)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(AppTheme.background)
-                }
-            }
+            .modifier(MobileArchivePaneHeader(selection: $state.pane))
             .safeAreaInset(edge: .bottom) {
                 Color.clear.frame(height: MobileLayout.bottomTabClearance)
             }
@@ -200,7 +204,7 @@ struct MobileArchiveView: View {
 
                     Menu {
                         Button {
-                            backupCoordinator.requestExport(context: modelContext)
+                            showingExportOptions = true
                         } label: {
                             Label("백업 내보내기", systemImage: "square.and.arrow.up")
                         }
@@ -210,9 +214,12 @@ struct MobileArchiveView: View {
                         } label: {
                             Label("백업 가져오기", systemImage: "square.and.arrow.down")
                         }
+                        Button { showingRecovery = true } label: {
+                            Label("숨겨진 기록 복구", systemImage: "arrow.uturn.backward.circle")
+                        }
                     } label: {
                         Group {
-                            if backupCoordinator.isBusy {
+                            if isHandlingBackup {
                                 ProgressView()
                             } else {
                                 Image(systemName: "ellipsis.circle")
@@ -222,9 +229,9 @@ struct MobileArchiveView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                     }
-                    .disabled(backupCoordinator.isBusy)
+                    .disabled(isHandlingBackup)
                     .accessibilityLabel(
-                        backupCoordinator.isBusy ? "백업 처리 중" : "기록 및 백업 메뉴"
+                        isHandlingBackup ? "백업 처리 중" : "기록 및 백업 메뉴"
                     )
                 }
             }
@@ -304,6 +311,7 @@ struct MobileArchiveView: View {
         .refreshVisibleData(key: "archive", domains: [.tasks, .reviews]) {
             state.querySession?.refreshIfNeeded()
         }
+        .sheet(isPresented: $showingRecovery) { RelatedDataRecoveryView() }
         .sheet(item: $selectedTask) { selection in
             TaskRecordSheet(selection: selection)
                 .dynamicTypeSize(dynamicTypeSize)
@@ -326,16 +334,19 @@ struct MobileArchiveView: View {
             state.activitySession?.cancel()
             state.querySession?.cancel()
         }
-        .sheet(item: Binding(
-            get: { backupCoordinator.pickerRequest },
-            set: { request in
-                if request == nil, let pending = backupCoordinator.pickerRequest {
-                    backupCoordinator.handlePickerResult(.cancelled, for: pending, context: modelContext)
-                } else {
-                    backupCoordinator.pickerRequest = request
-                }
+        .overlay {
+            if backupCoordinator.operation != nil {
+                BackupTransferProgressView { backupCoordinator.cancelOperation() }
             }
-        )) { request in
+        }
+        .sheet(isPresented: $showingExportOptions, onDismiss: {
+            guard let options = exportOptions else { return }
+            exportOptions = nil
+            backupCoordinator.requestExport(context: modelContext, options: options)
+        }) {
+            BackupExportOptionsView { exportOptions = $0 }
+        }
+        .sheet(item: $backupCoordinator.pickerRequest) { request in
             MobileBackupDocumentPicker(request: request) { result in
                 backupCoordinator.handlePickerResult(
                     result,
@@ -343,8 +354,17 @@ struct MobileArchiveView: View {
                     context: modelContext
                 )
             }
+            .interactiveDismissDisabled()
         }
-        .alert(item: $backupCoordinator.notice) { notice in
+        .sheet(isPresented: $backupCoordinator.showsUnlock, onDismiss: {
+            unlockSheetOnScreen = false
+        }) {
+            MobileBackupUnlockView(coordinator: backupCoordinator)
+                .onAppear { unlockSheetOnScreen = true }
+        }
+        // The result can arrive while the unlock sheet is still animating
+        // out. Keep it pending until the presenter is free to show the alert.
+        .alert(item: unlockSheetOnScreen ? .constant(nil) : $backupCoordinator.notice) { notice in
             Alert(
                 title: Text(
                     notice.kind == .success ? "백업 완료" : "백업 실패"
@@ -359,13 +379,13 @@ struct MobileArchiveView: View {
             titleVisibility: .visible
         ) {
             Button("종료하고 백업 가져오기", role: .destructive) {
-                backupCoordinator.terminateFocusAndRequestImport(context: modelContext)
+                backupCoordinator.confirmFocusForImport()
             }
             Button("취소", role: .cancel) {
                 backupCoordinator.cancelFocusTerminationForImport()
             }
         } message: {
-            Text("백업을 병합하기 전에 현재 집중 기록을 안전하게 저장합니다.")
+            Text("백업을 확인하고 병합할 때 현재 타이머를 종료합니다. 취소하거나 인증에 실패하면 타이머가 유지됩니다.")
         }
     }
 
@@ -452,6 +472,26 @@ struct MobileArchiveView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 260)
+    }
+}
+
+// The picker must sit outside the scroll view. A top inset let scrolled rows
+// show through and obscure the accessibility hit target after rotation.
+struct MobileArchivePaneHeader: ViewModifier {
+    @Binding var selection: ArchivePane
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if verticalSizeClass != .compact {
+                ArchivePanePicker(selection: $selection)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(AppTheme.background)
+            }
+            content
+        }
     }
 }
 

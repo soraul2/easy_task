@@ -28,6 +28,14 @@ public extension EnvironmentValues {
 
 @available(watchOS 11, *)
 public extension View {
+    /// Place the explicit screen context inside SwiftData's container
+    /// modifier. The reverse order silently replaces it with mainContext
+    /// and disconnects screen observers from commands issued at startup.
+    func planBaseStartupContext(_ context: ModelContext) -> some View {
+        environment(\.modelContext, context)
+            .modelContainer(context.container)
+    }
+
     /// Retains the view and its editor/scroll state; only data refresh is deferred.
     func refreshVisibleData(
         key: String,

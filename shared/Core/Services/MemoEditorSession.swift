@@ -133,6 +133,12 @@ public final class MemoEditorSession {
 
     public var isReadOnly: Bool { preferredMode == .drawing }
 
+    /// Keep the previous save result for recovery, but do not present it as
+    /// confirmation of an incomplete read or offer a save that flush() blocks.
+    public var visibleSaveState: MemoSaveState? {
+        loadErrorMessage == nil ? saveState : nil
+    }
+
     public var needsDraftRecovery: Bool {
         if loadErrorMessage != nil { return true }
         if case .failed = saveState { return true }
@@ -418,7 +424,7 @@ public final class MemoEditorSession {
             loadErrorMessage = nil
             if !hasUnsavedChanges { saveState = .saved }
         } catch {
-            loadErrorMessage = "메모 내용을 불러오지 못했어요. 다시 시도해 주세요."
+            loadErrorMessage = "메모를 불러오지 못했어요"
         }
     }
 

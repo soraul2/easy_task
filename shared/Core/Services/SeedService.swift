@@ -276,7 +276,8 @@ public enum SeedService {
         insertActivityFixture(for: task, occurredAt: day, context: context)
     }
 
-    private static func insertActivityFixture(
+    /// Only for a newly inserted synthetic task with no previous completion.
+    static func insertActivityFixture(
         for task: Task,
         occurredAt: Date,
         context: ModelContext

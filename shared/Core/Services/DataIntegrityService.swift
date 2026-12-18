@@ -47,18 +47,29 @@ public enum DataIntegrityService {
             context: context,
             saveChanges: saveChanges,
             backfillLegacyTaskActivity: backfillLegacyTaskActivity,
-            inspectDiaryAttachment: DiaryAttachmentService.inspect
+            scope: .live
         )
     }
 
+    // A completed import describes one batch, never the entire remote database.
+    // Only a fully validated replacement snapshot can establish absence.
+    enum ReferenceScope {
+        case live, export, exportWithoutPhotos, closedSnapshot
+    }
+
+    @discardableResult
     static func reconcile(
         context: ModelContext,
-        saveChanges: Bool,
-        backfillLegacyTaskActivity: Bool,
-        inspectDiaryAttachment: (Data) throws -> DiaryAttachmentMetadata
+        saveChanges: Bool = true,
+        backfillLegacyTaskActivity: Bool = true,
+        scope: ReferenceScope,
+        inspectDiaryAttachment: (Data) throws -> DiaryAttachmentMetadata = DiaryAttachmentService.inspect,
+        savedPhotos: SavedBackupPhotos? = nil,
+        isCancelled: () -> Bool = { false }
     ) throws -> Report {
         let interval = PlanBasePerformanceTrace.begin("DataIntegrity")
         defer { PlanBasePerformanceTrace.end("DataIntegrity", interval) }
+        if isCancelled() { throw CancellationError() }
         let events = try context.fetch(FetchDescriptor<CalendarEvent>())
         let templates = try context.fetch(FetchDescriptor<TaskTemplate>())
         let templateItems = try context.fetch(FetchDescriptor<TaskTemplateItem>())
@@ -67,11 +78,43 @@ public enum DataIntegrityService {
         let checklistItems = try context.fetch(FetchDescriptor<TaskChecklistItem>())
         let reviews = try context.fetch(FetchDescriptor<DailyReview>())
         let diaryBlocks = try context.fetch(FetchDescriptor<DiaryBlock>())
-        let diaryAttachments = try context.fetch(FetchDescriptor<DiaryAttachment>())
+        // An explicitly photo-free export should still be possible when
+        // an image is damaged. It never mutates or decodes any photo row.
+        let diaryAttachments = scope == .exportWithoutPhotos
+            ? [] : try context.fetch(savedPhotos?.metadataDescriptor ?? FetchDescriptor<DiaryAttachment>())
         let memos = try context.fetch(FetchDescriptor<Memo>())
         let memoDrawings = try context.fetch(FetchDescriptor<MemoDrawing>())
         let memoChecklistItems = try context.fetch(FetchDescriptor<MemoChecklistItem>())
 
+        // Refuse an incomplete export before normalization, merging or saving
+        // anything (including unrelated pending edits on the caller's context).
+        if scope == .export || scope == .exportWithoutPhotos {
+            let eventIDs = Set(events.lazy.filter(isActive).map(\.id))
+            let placementIDs = Set(placements.lazy.filter(isActive).map(\.id))
+            let taskIDs = Set(tasks.lazy.filter(isActive).map(\.id))
+            let memoIDs = Set(memos.lazy.filter(isActive).map(\.id))
+            let days = Set(reviews.lazy.filter(isActive).compactMap { validDayKey($0.dayKey) })
+            let reviewIDs = Set(reviews.lazy.filter {
+                isActive($0) || validDayKey($0.dayKey).map(days.contains) == true
+            }.map(\.id))
+            let seeds = Set(templates.lazy.filter(isActive).compactMap { normalizedNaturalKey($0.seedKey) })
+            let templateIDs = Set(templates.lazy.filter {
+                isActive($0) || normalizedNaturalKey($0.seedKey).map(seeds.contains) == true
+            }.map(\.id))
+            if tasks.contains(where: { task in
+                isActive(task) && (task.eventId.map(eventIDs.contains) == false ||
+                    task.templatePlacementId.map(placementIDs.contains) == false)
+            }) || checklistItems.contains(where: { isActive($0) && !taskIDs.contains($0.taskId) })
+                || memoChecklistItems.contains(where: { isActive($0) && !memoIDs.contains($0.memoId) })
+                || memoDrawings.contains(where: { isActive($0) && !memoIDs.contains($0.memoId) })
+                || diaryBlocks.contains(where: { isActive($0) && !reviewIDs.contains($0.reviewId) })
+                || diaryAttachments.contains(where: { isActive($0) && !reviewIDs.contains($0.reviewId) })
+                || templateItems.contains(where: { isActive($0) && !templateIDs.contains($0.templateId) }) {
+                throw BackupPackageError.pendingReferences
+            }
+        }
+
+        if isCancelled() { throw CancellationError() }
         var report = Report()
         let dayKeys = IntegrityDayKeyLookup()
 
@@ -137,6 +180,7 @@ public enum DataIntegrityService {
             report: &report
         )
 
+        if isCancelled() { throw CancellationError() }
         normalizeActive(events, with: { normalizeEvent($0, dayKeys: dayKeys) }, report: &report)
         normalizeActive(templates, with: normalizeTemplate, report: &report)
         normalizeActive(templateItems, with: normalizeTemplateItem, report: &report)
@@ -155,12 +199,14 @@ public enum DataIntegrityService {
             report: &report
         )
 
+        if isCancelled() { throw CancellationError() }
         let templateRewrites = mergeActive(
             templates,
             groupedBy: { normalizedNaturalKey($0.seedKey) },
             report: &report
         )
         reconcileTemplateReferences(
+            scope: scope,
             templates: templates,
             items: templateItems,
             placements: placements,
@@ -172,7 +218,7 @@ public enum DataIntegrityService {
             templates.lazy.filter(isActive).map(\.id)
         )
         for item in templateItems where isActive(item) {
-            guard activeTemplateIDs.contains(item.templateId), !isBlank(item.title) else {
+            guard scope != .closedSnapshot || activeTemplateIDs.contains(item.templateId), !isBlank(item.title) else {
                 supersede(item, report: &report)
                 continue
             }
@@ -193,27 +239,36 @@ public enum DataIntegrityService {
             report: &report,
             mergingSupplemental: mergeReviewLegacyFileNames
         )
-        reconcileDiaryBlockReferences(
+        try reconcileDiaryBlockReferences(
+            scope: scope,
+            isCancelled: isCancelled,
             reviews: reviews,
             blocks: diaryBlocks,
             attachments: diaryAttachments,
             directRewrites: reviewRewrites,
-            inspectAttachment: inspectDiaryAttachment,
+            inspectAttachment: { attachment in
+                if let savedPhotos { return try savedPhotos.inspect(attachment) }
+                return try inspectDiaryAttachment(attachment.data)
+            },
             report: &report
         )
 
-        reconcileTaskReferences(
-            events: events,
-            placements: placements,
-            tasks: tasks,
-            report: &report
-        )
+        if scope == .closedSnapshot {
+            reconcileTaskReferences(
+                events: events,
+                placements: placements,
+                tasks: tasks,
+                report: &report
+            )
+        }
         reconcileChecklistReferences(
+            scope: scope,
             tasks: tasks,
             items: checklistItems,
             report: &report
         )
         reconcileMemoReferences(
+            scope: scope,
             memos: memos,
             drawings: memoDrawings,
             checklistItems: memoChecklistItems,
@@ -226,28 +281,30 @@ public enum DataIntegrityService {
             report.insertedRecords += backfillReport.insertedActivities
         }
         let activityReport = try TaskActivityIntegrityService.reconcile(
-            in: context
+            in: context, isCancelled: isCancelled
         )
         report.mergedRecords += activityReport.mergedRecords
         report.normalizedFields += activityReport.normalizedFields
         report.supersededRecords += activityReport.supersededRecords
 
-        let progressReport = try TaskProgressEventIntegrityService.reconcile(in: context)
+        let progressReport = try TaskProgressEventIntegrityService.reconcile(in: context, isCancelled: isCancelled)
         report.mergedRecords += progressReport.mergedRecords
         report.normalizedFields += progressReport.normalizedFields
         report.supersededRecords += progressReport.supersededRecords
 
-        let focusReport = try FocusSessionIntegrityService.reconcile(in: context)
+        let focusReport = try FocusSessionIntegrityService.reconcile(in: context, isCancelled: isCancelled)
         report.mergedRecords += focusReport.mergedRecords
         report.normalizedFields += focusReport.normalizedFields
         report.supersededRecords += focusReport.supersededRecords
 
+        if isCancelled() { throw CancellationError() }
         let compatibilityReport = try TaskProgressCompatibilityService.reconcile(
             tasks: tasks,
             in: context
         )
         report.insertedRecords += compatibilityReport.insertedBoundaries
 
+        if isCancelled() { throw CancellationError() }
         if report.hasChanges && saveChanges {
             try context.save()
         }

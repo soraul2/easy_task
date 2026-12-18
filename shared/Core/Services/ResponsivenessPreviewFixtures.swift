@@ -8,6 +8,15 @@ public enum ResponsivenessPreviewFixtures {
     @MainActor
     public static func seed(in context: ModelContext, referenceDate: Date = Date()) throws {
         guard try context.fetchCount(FetchDescriptor<Task>()) == 0 else { return }
+        // A test can terminate its first launch and reopen this same store.
+        // A task must never become visible without the other fixture families.
+        try PersistenceCommandService.perform(in: context) {
+            insertRows(in: context, referenceDate: referenceDate)
+        }
+    }
+
+    @MainActor
+    private static func insertRows(in context: ModelContext, referenceDate: Date) {
         let today = DayKey.startOfDay(for: referenceDate)
         for index in 0..<3_000 {
             let day = index < 240 ? today : DayKey.addingDays(-(1 + index % 120), to: today)
@@ -20,14 +29,13 @@ public enum ResponsivenessPreviewFixtures {
             context.insert(TaskProgressEvent(taskId: task.id, kind: .stopped,
                                              occurredAt: startedAt.addingTimeInterval(1_800)))
             if status == .done {
-                task.completedAt = startedAt.addingTimeInterval(1_800)
+                let completedAt = startedAt.addingTimeInterval(1_800)
+                task.completedAt = completedAt
                 task.completedDayKey = DayKey.key(for: day)
                 task.archivedAt = day.addingTimeInterval(24 * 3600)
                 task.archivedDayKey = DayKey.key(for: DayKey.addingDays(1, to: day))
-                try TaskActivityService.recordCapturedCompletion(
-                    taskID: task.id, occurredAt: task.completedAt!, in: context)
+                SeedService.insertActivityFixture(for: task, occurredAt: completedAt, context: context)
             }
-            if index % 250 == 249 { try context.save() }
         }
         for index in 0..<1_000 {
             let title = String(format: "성능 보관 %04d", index)
@@ -44,7 +52,6 @@ public enum ResponsivenessPreviewFixtures {
         for index in 0..<200 {
             context.insert(Memo(content: "성능 메모 \(index)\n" + String(repeating: "테스트 내용입니다. ", count: 40)))
         }
-        try context.save()
     }
 }
 #endif

@@ -54,18 +54,35 @@ public enum CloudKitErrorDescription {
     }
 
     public static func diagnosticDescription(for error: any Error) -> String {
-        flattenedErrors(from: error as NSError).map { currentError in
-            var components = ["\(currentError.domain)(\(currentError.code))"]
-            if let reason = currentError.userInfo[NSLocalizedFailureReasonErrorKey] as? String,
-               !reason.isEmpty {
-                components.append("reason=\(reason)")
+        // One partial error per record can yield thousands of identical entries.
+        // Do not truncate the separate traversal used for user-facing advice.
+        var distinct = Set<String>()
+        var codes: [String] = []
+        for nested in flattenedErrors(from: error as NSError) {
+            let code = diagnosticCode(for: nested)
+            guard distinct.insert(code).inserted else { continue }
+            guard codes.count < 12 else {
+                codes.append("…")
+                break
             }
-            if let suggestion = currentError.userInfo[NSLocalizedRecoverySuggestionErrorKey] as? String,
-               !suggestion.isEmpty {
-                components.append("recovery=\(suggestion)")
-            }
-            return components.joined(separator: " ")
-        }.joined(separator: " <- ")
+            codes.append(code)
+        }
+        return codes.joined(separator: " <- ")
+    }
+
+    /// Domains can contain application data too. Only publish known constants and numeric codes.
+    public static func diagnosticCode(for error: any Error) -> String {
+        let value = error as NSError
+        let domain: String
+        switch value.domain {
+        case CKErrorDomain: domain = CKErrorDomain
+        case NSCocoaErrorDomain: domain = NSCocoaErrorDomain
+        case NSURLErrorDomain: domain = NSURLErrorDomain
+        case NSPOSIXErrorDomain: domain = NSPOSIXErrorDomain
+        case NSOSStatusErrorDomain: domain = NSOSStatusErrorDomain
+        default: domain = "Other"
+        }
+        return "\(domain)(\(value.code))"
     }
 
     // Core Data uses this private code when the system defers a CloudKit mirroring request.

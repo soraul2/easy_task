@@ -25,6 +25,18 @@ func bootstrapActorMatchesSynchronousConvergenceBeforeOpeningUIContext() async t
     #expect(actual.mergedRecords >= 3)
     #expect(actual.normalizedFields > 0)
     #expect(actual.rewiredReferences > 0)
+    // Live startup must retain both unknown references. Only a known-complete
+    // snapshot may apply the old orphan cleanup contract checked below.
+    let pendingTask = try #require(freshUIContext.fetch(FetchDescriptor<Task>()).first {
+        $0.id == bootstrapID(10) && $0.supersededAt == nil
+    })
+    #expect(pendingTask.eventId == bootstrapID(999))
+    #expect(try freshUIContext.fetch(FetchDescriptor<TaskChecklistItem>()).first?.supersededAt == nil)
+    #expect(throws: BackupPackageError.pendingReferences) {
+        try BackupPackageCodec.makeContents(context: freshUIContext)
+    }
+    try DataIntegrityService.reconcile(context: freshUIContext, scope: .closedSnapshot)
+    try DataIntegrityService.reconcile(context: baseline.mainContext, scope: .closedSnapshot)
     #expect(try bootstrapCanonicalPayload(in: freshUIContext)
             == bootstrapCanonicalPayload(in: ModelContext(baseline)))
 

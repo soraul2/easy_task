@@ -81,7 +81,7 @@ private extension CloudKitConvergenceProbe {
         try PersistenceCommandService.perform(in: context) {
             context.insert(marker)
         }
-        log("PROGRESS_LOCAL_SAVED token=\(token.uuidString)")
+        log("PROGRESS_LOCAL_SAVED")
     }
 
     @MainActor
@@ -89,7 +89,7 @@ private extension CloudKitConvergenceProbe {
         let records = try progressMarkers(token: token, context: context)
         let markers = records.filter(isProgressMarker)
         guard markers.count == records.count else {
-            log("PROGRESS_LOCAL_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("PROGRESS_LOCAL_DELETE_SKIPPED")
             return
         }
         try PersistenceCommandService.perform(in: context) {
@@ -97,7 +97,7 @@ private extension CloudKitConvergenceProbe {
                 context.delete(marker)
             }
         }
-        log("PROGRESS_LOCAL_DELETED token=\(token.uuidString) count=\(markers.count)")
+        log("PROGRESS_LOCAL_DELETED")
     }
 
     @MainActor

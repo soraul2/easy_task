@@ -96,11 +96,28 @@ extension DataIntegrityService {
         record.supersededAt = record.updatedAt
         report.supersededRecords += 1
     }
+
+    /// An equal-timestamp duplicate looks like a legacy orphan once its
+    /// visible sibling has been deleted. Keep its original data and record
+    /// the explicit removal in the same save, scoped to this parent's rows.
+    static func markRemovedDuplicates<Record: IntegrityRecord>(
+        of removed: [Record], among siblings: [Record], at now: Date
+    ) {
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
+        for row in siblings where row.supersededAt == row.updatedAt && ids.contains(row.id) {
+            // Keep the retirement distinct even if both events fall within
+            // the same millisecond. Never change the original edit time.
+            let sameTick = abs(now.timeIntervalSince(row.updatedAt)) < 0.001
+            row.supersededAt = sameTick ? row.updatedAt.addingTimeInterval(0.002) : now
+        }
+    }
 }
 
 @available(watchOS 11, *)
 extension DataIntegrityService {
     static func reconcileTemplateReferences(
+        scope: ReferenceScope,
         templates: [TaskTemplate],
         items: [TaskTemplateItem],
         placements: [TemplatePlacement],
@@ -138,7 +155,7 @@ extension DataIntegrityService {
                 report.rewiredReferences += 1
             }
 
-            if let sourceID = placement.sourceTemplateId,
+            if scope == .closedSnapshot, let sourceID = placement.sourceTemplateId,
                !activeTemplateIDs.contains(sourceID) {
                 placement.sourceTemplateId = nil
                 report.rewiredReferences += 1
@@ -152,13 +169,15 @@ extension DataIntegrityService {
     }
 
     static func reconcileDiaryBlockReferences(
+        scope: ReferenceScope,
+        isCancelled: () -> Bool,
         reviews: [DailyReview],
         blocks: [DiaryBlock],
         attachments: [DiaryAttachment],
         directRewrites: [UUID: UUID],
-        inspectAttachment: (Data) throws -> DiaryAttachmentMetadata,
+        inspectAttachment: (DiaryAttachment) throws -> DiaryAttachmentMetadata,
         report: inout Report
-    ) {
+    ) throws {
         let activeReviews = reviews.filter(isActive)
         let activeReviewIDs = Set(activeReviews.map(\.id))
         let activeReviewsByID = activeReviews.reduce(into: [UUID: DailyReview]()) {
@@ -184,7 +203,7 @@ extension DataIntegrityService {
             }
 
             guard let review = activeReviewsByID[block.reviewId] else {
-                supersede(block, report: &report)
+                if scope == .closedSnapshot { supersede(block, report: &report) }
                 continue
             }
 
@@ -202,11 +221,25 @@ extension DataIntegrityService {
             let interval = PlanBasePerformanceTrace.begin("StartupImageInspect")
             defer { PlanBasePerformanceTrace.end("StartupImageInspect", interval) }
             for attachment in attachments where isActive(attachment) {
+                if isCancelled() { throw CancellationError() }
+                if scope != .closedSnapshot,
+                   !activeReviewIDs.contains(attachment.reviewId), rewrites[attachment.reviewId] == nil {
+                    continue
+                }
                 // Normalize scalars first, as before. Only this attachment's actual
                 // successful metadata survives locally through reference validation.
                 // No image bytes are retained in a cache or across attachments/calls.
                 report.normalizedFields += normalizeDiaryAttachmentScalars(attachment)
-                let metadata = try? inspectAttachment(attachment.data)
+                let metadata: DiaryAttachmentMetadata?
+                do { metadata = try autoreleasepool { try inspectAttachment(attachment) } }
+                catch is CancellationError { throw CancellationError() }
+                catch let failure as BackupTransferError { throw failure }
+                catch { metadata = nil }
+                // An unreadable original must not turn into an apparently
+                // complete export through normal live-store retirement.
+                if scope == .export && metadata == nil {
+                    throw BackupPackageError.invalidAttachmentMetadata(attachment.id)
+                }
                 if let metadata {
                     report.normalizedFields += normalizeDiaryAttachmentMetadata(
                         attachment, metadata: metadata
@@ -227,7 +260,7 @@ extension DataIntegrityService {
         }
 
         let attachmentsByReview = Dictionary(
-            grouping: attachments.filter(isActive),
+            grouping: attachments.filter { isActive($0) && activeReviewIDs.contains($0.reviewId) },
             by: \.reviewId
         )
         for reviewAttachments in attachmentsByReview.values {
@@ -268,6 +301,7 @@ extension DataIntegrityService {
     }
 
     static func reconcileChecklistReferences(
+        scope: ReferenceScope,
         tasks: [Task],
         items: [TaskChecklistItem],
         report: inout Report
@@ -275,14 +309,14 @@ extension DataIntegrityService {
         let activeTaskIDs = Set(tasks.lazy.filter(isActive).map(\.id))
 
         for item in items where isActive(item) {
-            guard activeTaskIDs.contains(item.taskId), !isBlank(item.title) else {
+            guard scope != .closedSnapshot || activeTaskIDs.contains(item.taskId), !isBlank(item.title) else {
                 supersede(item, report: &report)
                 continue
             }
         }
 
         let itemsByTask = Dictionary(
-            grouping: items.filter(isActive),
+            grouping: items.filter { isActive($0) && activeTaskIDs.contains($0.taskId) },
             by: \.taskId
         )
         for taskItems in itemsByTask.values {
@@ -302,6 +336,7 @@ extension DataIntegrityService {
     }
 
     static func reconcileMemoReferences(
+        scope: ReferenceScope,
         memos: [Memo],
         drawings: [MemoDrawing],
         checklistItems: [MemoChecklistItem],
@@ -310,7 +345,7 @@ extension DataIntegrityService {
         let activeMemoIDs = Set(memos.lazy.filter(isActive).map(\.id))
 
         for drawing in drawings where isActive(drawing) {
-            guard activeMemoIDs.contains(drawing.memoId),
+            guard scope != .closedSnapshot || activeMemoIDs.contains(drawing.memoId),
                   !drawing.drawingData.isEmpty,
                   drawing.drawingData.count <= MemoDrawingService.maximumDrawingSizeBytes else {
                 supersede(drawing, report: &report)
@@ -325,14 +360,14 @@ extension DataIntegrityService {
         )
 
         for item in checklistItems where isActive(item) {
-            guard activeMemoIDs.contains(item.memoId), !isBlank(item.title) else {
+            guard scope != .closedSnapshot || activeMemoIDs.contains(item.memoId), !isBlank(item.title) else {
                 supersede(item, report: &report)
                 continue
             }
         }
 
         let itemsByMemo = Dictionary(
-            grouping: checklistItems.filter(isActive),
+            grouping: checklistItems.filter { isActive($0) && activeMemoIDs.contains($0.memoId) },
             by: \.memoId
         )
         for memoItems in itemsByMemo.values {

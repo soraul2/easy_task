@@ -34,7 +34,7 @@ private struct GoalCalendarFixture {
     let container: ModelContainer
     let month: Date
     let dates: [Date]
-    let events: [CalendarEvent]
+    private(set) var events: [CalendarEvent]
     let placements: [TemplatePlacement]
     let requestedEventCount: Int
 
@@ -81,6 +81,20 @@ private struct GoalCalendarFixture {
             overlappingStartDayKey: firstKey, endDayKey: lastKey))
         placements = try context.fetch(BoundedQueryService.templatePlacementsDescriptor(
             from: firstKey, through: lastKey))
+    }
+
+    /// Supply the frozen physical-row loop with independently chosen winners.
+    /// The production projection and day query both receive every version.
+    func logicalReference() -> Self {
+        var copy = self
+        let groups = Dictionary(grouping: events.filter { $0.supersededAt == nil }, by: \.id)
+        copy.events = groups.values.compactMap { versions in
+            versions.max {
+                if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+                return $0.instanceID.uuidString < $1.instanceID.uuidString
+            }
+        }
+        return copy
     }
 
     var layoutItems: [CalendarEventGridLayoutItem] {
@@ -147,9 +161,14 @@ private func goalReferenceCalendarCellCounts(_ fixture: GoalCalendarFixture) -> 
 
 @MainActor
 private func goalCurrentCalendarCellCounts(_ fixture: GoalCalendarFixture) -> GoalCalendarCellCounts {
-    // The baseline calls the existing shared APIs, with no new cache or candidate.
-    // Once measured and separately authorized, this adapter can call the adopted
-    // production count API while the frozen reference remains unchanged.
+    let projection = CalendarMonthCountProjection.make(
+        dates: fixture.dates, events: fixture.events, templatePlacements: fixture.placements
+    )
+    return .init(eventsByDayKey: projection.eventCountByDayKey, placementsByDayKey: projection.placementCountByDayKey)
+}
+
+@MainActor
+private func goalDayCalendarCellCounts(_ fixture: GoalCalendarFixture) -> GoalCalendarCellCounts {
     var eventCounts: [String: Int] = [:]
     var placementCounts: [String: Int] = [:]
     for date in fixture.dates {
@@ -190,7 +209,11 @@ func goalCalendarMonthAndTimelinePerformance() throws {
             let fixture = try GoalCalendarFixture(eventCount: eventCount, monthKey: monthKey)
             #expect(fixture.dates.count == (monthKey == "2026-07-01" ? 35 : 42))
             let details = "storedEvents=\(eventCount) activeEvents=\(fixture.events.count) dates=\(fixture.dates.count) placements=\(fixture.placements.count) month=\(monthKey)"
-            let referenceCounts = goalReferenceCalendarCellCounts(fixture)
+            let physicalCounts = goalReferenceCalendarCellCounts(fixture)
+            let referenceCounts = goalReferenceCalendarCellCounts(fixture.logicalReference())
+            #expect(physicalCounts.eventsByDayKey != referenceCounts.eventsByDayKey)
+            #expect(physicalCounts.placementsByDayKey == referenceCounts.placementsByDayKey)
+            #expect(goalDayCalendarCellCounts(fixture) == referenceCounts)
             #expect(goalCurrentCalendarCellCounts(fixture) == referenceCounts)
             goalCalendarReport(name: "month-cell-counts-\(algorithm.rawValue)", details: details,
                 operation: {

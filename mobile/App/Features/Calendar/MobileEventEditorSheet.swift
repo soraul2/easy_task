@@ -5,15 +5,15 @@ import SwiftUI
 
 enum MobileEventEditorRoute: Identifiable {
     case add(Date)
-    case edit(CalendarEvent)
-    case duplicate(CalendarEvent, Date)
+    case edit(CalendarEventEditSnapshot)
+    case duplicate(CalendarEventReuseDraft)
 
     var id: String {
         switch self {
         case .add(let date): "add-\(DayKey.key(for: date))"
-        case .edit(let event): "edit-\(event.id.uuidString)"
-        case .duplicate(let event, let date):
-            "duplicate-\(event.instanceID.uuidString)-\(DayKey.key(for: date))"
+        case .edit(let event): "edit-\(event.instanceID.uuidString)"
+        case .duplicate(let draft):
+            "duplicate-\(draft.sourceEventID?.uuidString ?? "")-\(DayKey.key(for: draft.startAt))"
         }
     }
 }
@@ -35,8 +35,8 @@ private enum MobileEventEditorField: Hashable {
 struct MobileEventEditorSheet: View {
     private static let saveFailureAnchor = "event-save-failure-anchor"
 
-    var initialDate: Date
-    var event: CalendarEvent?
+    let original: CalendarEventEditSnapshot?
+    @State private var conflict: CalendarEventEditConflict?
     var onComplete: ((String) -> Void)?
     private let isDuplicating: Bool
     private let excludedRecommendationEventID: UUID?
@@ -57,7 +57,7 @@ struct MobileEventEditorSheet: View {
     @FocusState private var focusedField: MobileEventEditorField?
 
     private var isEditing: Bool {
-        event != nil
+        original != nil
     }
 
     private var trimmedTitle: String {
@@ -74,41 +74,41 @@ struct MobileEventEditorSheet: View {
 
     init(
         initialDate: Date,
-        event: CalendarEvent? = nil,
+        original: CalendarEventEditSnapshot? = nil,
         duplicateDraft: CalendarEventReuseDraft? = nil,
         onComplete: ((String) -> Void)? = nil
     ) {
-        self.initialDate = initialDate
-        self.event = event
+        self.original = original
         self.onComplete = onComplete
         isDuplicating = duplicateDraft != nil
-        excludedRecommendationEventID = event?.id ?? duplicateDraft?.sourceEventID
-        _title = State(initialValue: duplicateDraft?.title ?? event?.title ?? "")
-        _note = State(initialValue: duplicateDraft?.note ?? event?.note ?? "")
-        _startDate = State(
-            initialValue: duplicateDraft?.startAt ?? event?.startAt ?? initialDate
+        excludedRecommendationEventID = original?.id ?? duplicateDraft?.sourceEventID
+        let source = duplicateDraft ?? original?.draft
+        let initial = CalendarEventReuseDraft(
+            title: source?.title ?? "", startAt: source?.startAt ?? initialDate,
+            endAt: source?.endAt ?? initialDate, note: source?.note ?? "",
+            color: source?.color ?? CalendarEventPalette.defaultColor
         )
-        _endDate = State(
-            initialValue: duplicateDraft?.endAt ?? event?.endAt ?? initialDate
-        )
-        _color = State(
-            initialValue: duplicateDraft?.color
-                ?? event?.color
-                ?? CalendarEventPalette.defaultColor
-        )
-        _initialDraft = State(initialValue: CalendarEventReuseDraft(
-            title: duplicateDraft?.title ?? event?.title ?? "",
-            startAt: duplicateDraft?.startAt ?? event?.startAt ?? initialDate,
-            endAt: duplicateDraft?.endAt ?? event?.endAt ?? initialDate,
-            note: duplicateDraft?.note ?? event?.note ?? "",
-            color: duplicateDraft?.color ?? event?.color ?? CalendarEventPalette.defaultColor
-        ))
+        _title = State(initialValue: initial.title)
+        _note = State(initialValue: initial.note ?? "")
+        _startDate = State(initialValue: initial.startAt)
+        _endDate = State(initialValue: initial.endAt)
+        _color = State(initialValue: initial.color ?? CalendarEventPalette.defaultColor)
+        _initialDraft = State(initialValue: initial)
     }
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { scrollProxy in
                 Form {
+                    if let conflict {
+                        Section {
+                            CalendarEventConflictView(conflict: conflict, canSave: !trimmedTitle.isEmpty) {
+                                if saveEvent(asCopy: true) { dismiss() }
+                            }
+                            .id("event-conflict")
+                        }
+                        .listRowBackground(AppTheme.panel)
+                    }
                     if let message {
                         Section {
                             Label(message, systemImage: "exclamationmark.circle")
@@ -221,11 +221,6 @@ struct MobileEventEditorSheet: View {
                         .fontWeight(.semibold)
                         .disabled(trimmedTitle.isEmpty)
                     }
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("키보드 닫기") { focusedField = nil }
-                            .accessibilityIdentifier("event-editor-keyboard-dismiss")
-                    }
                 }
                 .alert("일정을 삭제할까요?", isPresented: $showingDeleteConfirmation) {
                     Button("취소", role: .cancel) {}
@@ -241,6 +236,9 @@ struct MobileEventEditorSheet: View {
                 }
                 .onChange(of: recommendationSession?.state) { _, state in
                     if state == .applied { scrollProxy.scrollTo("event-editor-title", anchor: .top) }
+                }
+                .onChange(of: conflict?.id) {
+                    if conflict != nil { scrollProxy.scrollTo("event-conflict", anchor: .top) }
                 }
                 .onChange(of: saveFailureMessage) { _, newValue in
                     guard newValue != nil else { return }
@@ -272,6 +270,10 @@ struct MobileEventEditorSheet: View {
                                 .frame(height: 1)
                         }
                     }
+                }
+                .planBaseKeyboardActions(isPresented: focusedField != nil) {
+                    Button("키보드 닫기") { focusedField = nil }
+                        .accessibilityIdentifier("event-editor-keyboard-dismiss")
                 }
             }
         }
@@ -317,7 +319,7 @@ struct MobileEventEditorSheet: View {
     }
 
     @discardableResult
-    private func saveEvent() -> Bool {
+    private func saveEvent(asCopy: Bool = false) -> Bool {
         message = nil
         saveFailureMessage = nil
 
@@ -329,49 +331,26 @@ struct MobileEventEditorSheet: View {
 #endif
 
         do {
-            let didSave = try PersistenceCommandService.perform(in: modelContext) {
-                if let event {
-                    return CalendarEventRules.update(
-                        event,
-                        title: trimmedTitle,
-                        startAt: startDate,
-                        endAt: endDate,
-                        note: note,
-                        color: color
-                    )
-                }
-                let draft = CalendarEventReuseDraft(
-                    title: trimmedTitle,
-                    startAt: startDate,
-                    endAt: endDate,
-                    note: note,
-                    color: color
-                )
-                guard let event = CalendarEventReuseRules.makeIndependentEvent(
-                    from: draft
-                ) else {
-                    return false
-                }
-                modelContext.insert(event)
-                return true
+            if let original, !asCopy {
+#if DEBUG
+                try MobileEventEditorUITestFixture.simulateConcurrentChange(original, in: modelContext)
+#endif
+                try CalendarEventEditing.save(currentDraft, original: original, in: modelContext)
+                onComplete?("일정을 저장했어요")
+            } else {
+                try CalendarEventEditing.saveCopy(currentDraft, in: modelContext)
+                onComplete?(isDuplicating || asCopy ? "독립된 복제 일정을 추가했어요" : "일정을 추가했어요")
             }
-            guard didSave else {
-                message = "일정 내용을 확인해 주세요"
-                return false
-            }
-
-            onComplete?(
-                isEditing
-                    ? "일정을 저장했어요"
-                    : (isDuplicating
-                        ? "독립된 복제 일정을 추가했어요"
-                        : "일정을 추가했어요")
-            )
             return true
+        } catch let failure as CalendarEventEditConflict {
+            conflict = failure
+        } catch is CalendarEventEditing.ValidationError {
+            message = "일정 내용을 확인해 주세요"
         } catch {
-            saveFailureMessage = saveFailureDescription
-            return false
+            if asCopy { message = "복제 일정을 추가하지 못했어요" }
+            else { saveFailureMessage = saveFailureDescription }
         }
+        return false
     }
 
     private var saveFailureDescription: String {
@@ -383,34 +362,28 @@ struct MobileEventEditorSheet: View {
     }
 
     private func deleteEvent() {
-        guard let event else { return }
+        guard let original else { return }
         message = nil
         do {
-            let detachedCount = try PersistenceCommandService.perform(in: modelContext) {
-                let linkedTasks = try BoundedQueryService.tasksLinked(
-                    toEventID: event.id,
-                    in: modelContext
-                )
-                let detachedCount = CalendarEventRules.detachTasks(from: event, in: linkedTasks)
-                modelContext.delete(event)
-                return detachedCount
-            }
+            let detachedCount = try CalendarEventEditing.delete(original, in: modelContext)
             if detachedCount > 0 {
                 onComplete?("일정을 삭제하고 작업 \(detachedCount)개의 연결을 해제했어요")
             } else {
                 onComplete?("일정을 삭제했어요")
             }
             dismiss()
+        } catch let failure as CalendarEventEditConflict {
+            conflict = failure
         } catch {
             message = "일정을 삭제하지 못했어요"
         }
     }
 
     private func requestEventDeletion() {
-        guard let event else { return }
+        guard let original else { return }
         do {
             linkedTaskCount = try BoundedQueryService.tasksLinked(
-                toEventID: event.id,
+                toEventID: original.id,
                 in: modelContext
             ).count
             showingDeleteConfirmation = true
@@ -438,6 +411,24 @@ struct MobileEventEditorSheet: View {
 @MainActor
 private enum MobileEventEditorUITestFixture {
     private static var didFailSave = false
+    private static var didChange = false
+
+    static func simulateConcurrentChange(_ original: CalendarEventEditSnapshot, in context: ModelContext) throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard !didChange, arguments.contains("--ui-testing"),
+              arguments.contains("--ui-testing-event-history-fixtures"),
+              arguments.contains("--ui-testing-event-conflict") else { return }
+        let writer = ModelContext(context.container)
+        let id = original.id
+        guard let row = try writer.fetch(FetchDescriptor<CalendarEvent>(
+            predicate: #Predicate { $0.id == id }
+        )).first else { return }
+        row.title = "다른 기기의 일정"
+        row.updatedAt = Date()
+        try writer.save()
+        didChange = true
+    }
+
 
     static func consumeSaveFailure() -> Bool {
         let arguments = ProcessInfo.processInfo.arguments

@@ -278,7 +278,7 @@ func invalidScalarsAndReferencesAreRepairedWithoutDeletingChildren() throws {
     context.insert(blankBlock)
     try context.save()
 
-    let report = try DataIntegrityService.reconcile(context: context)
+    let report = try DataIntegrityService.reconcile(context: context, scope: .closedSnapshot)
 
     #expect(report.hasChanges)
     #expect(event.startAt == july10)

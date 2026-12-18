@@ -818,7 +818,7 @@ final class WatchFocusNotificationScheduler {
                 throw error
             }
         } catch {
-            print("Watch Focus notification reconciliation failed: \(error)")
+            print("Watch Focus notification reconciliation failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 

@@ -265,6 +265,13 @@ struct MobileTaskDetailSheet: View {
                             switch notificationAuthorization {
                             case .authorized:
                                 EmptyView()
+                            case .unavailable:
+                                Label(
+                                    "알림 권한을 확인할 수 없습니다. 저장 후 다시 확인합니다.",
+                                    systemImage: "bell.badge"
+                                )
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                             case .notDetermined:
                                 Label(
                                     "저장 후 이 기기의 알림 권한을 요청합니다.",
@@ -283,6 +290,7 @@ struct MobileTaskDetailSheet: View {
                                     Button(action: openNotificationSettings) {
                                         Label("알림 설정 열기", systemImage: "gear")
                                     }
+                                    .accessibilityIdentifier("task-detail-open-notification-settings")
                                 }
                             }
                         }
@@ -312,12 +320,11 @@ struct MobileTaskDetailSheet: View {
                 .environment(\.editMode, $checklistEditMode)
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("작업 상세")
+                .planBaseKeyboardActions(isPresented: focusedField != nil) {
+                    Button("키보드 닫기") { focusedField = nil }
+                        .accessibilityIdentifier("task-detail-keyboard-dismiss")
+                }
                 .toolbar {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("키보드 닫기") { focusedField = nil }
-                            .accessibilityIdentifier("task-detail-keyboard-dismiss")
-                    }
                     ToolbarItem(placement: .cancellationAction) {
                         Button("취소", action: requestDismiss)
                             .disabled(isSaving)
@@ -516,7 +523,8 @@ struct MobileTaskDetailSheet: View {
                 }
             }
             finishSaving(
-                reminderRequested: status != .done && reminderAt.map { $0 > Date() } == true
+                taskID: savedTask.id,
+                reminderRequested: TaskReminderRules.snapshot(for: savedTask) != nil
             )
         } catch let failure as TaskEditingService.Failure {
             isSaving = false
@@ -607,25 +615,17 @@ struct MobileTaskDetailSheet: View {
         return trimmedTitle.isEmpty ? "제목 없는 체크리스트 항목" : trimmedTitle
     }
 
-    private func finishSaving(reminderRequested: Bool) {
-        Swift.Task { @MainActor in
-            if reminderRequested {
-                let currentAuthorization = await TaskNotificationScheduler.shared
-                    .authorizationState()
-                if currentAuthorization == .notDetermined {
-                    notificationAuthorization = await TaskNotificationScheduler.shared
-                        .requestAuthorization()
-                } else {
-                    notificationAuthorization = currentAuthorization
-                }
-            }
-            await TaskNotificationScheduler.shared.reconcile(context: modelContext)
-            isSaving = false
-            let shouldStartFocus = startsFocusAfterSaving && status != .done
-            dismiss()
-            if shouldStartFocus {
-                DispatchQueue.main.async { onStartFocus(task.id) }
-            }
+    private func finishSaving(taskID: UUID, reminderRequested: Bool) {
+        // The SwiftData save already committed. A delayed system permission
+        // response must not keep the editor in a saving state.
+        let shouldStartFocus = startsFocusAfterSaving && status != .done
+        TaskNotificationScheduler.shared.reconcileAfterSave(
+            context: modelContext, reminderRequested: reminderRequested
+        )
+        isSaving = false
+        dismiss()
+        if shouldStartFocus {
+            DispatchQueue.main.async { onStartFocus(taskID) }
         }
     }
 

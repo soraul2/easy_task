@@ -302,14 +302,14 @@ func goalMemoCooperativePendingTaskDoesNotRetainSession() async throws {
     let gate = GoalMemoCooperativeGate()
     probe.gates[1] = gate
     var session: MemoQuerySession? = MemoQuerySession(context: fixture.context, cooperativeLoader: probe.load)
-    weak var weakSession = session
+    let weakSession = { [weak session] in session }
     session?.apply(query: "없는 검색어", debounce: false)
     try await gate.waitReached()
     session = nil
-    #expect(weakSession == nil)
+    #expect(weakSession() == nil)
     gate.release()
     await probe.waitFinished(1)
-    #expect(weakSession == nil)
+    #expect(weakSession() == nil)
 }
 
 @Test @MainActor

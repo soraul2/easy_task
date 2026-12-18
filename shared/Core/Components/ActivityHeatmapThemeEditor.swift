@@ -74,12 +74,9 @@ public struct ActivityHeatmapThemeEditor: View {
             }
         }
         #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("완료") { emojiFocused = false }
-                    .accessibilityIdentifier("activity-emoji-keyboard-dismiss")
-            }
+        .planBaseKeyboardActions(isPresented: emojiFocused) {
+            Button("완료") { emojiFocused = false }
+                .accessibilityIdentifier("activity-emoji-keyboard-dismiss")
         }
         #endif
     }

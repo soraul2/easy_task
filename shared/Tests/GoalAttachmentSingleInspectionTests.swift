@@ -40,7 +40,7 @@ func goalAttachmentReconciliationPreservesFullGraphContract() throws {
     expected.attachments[4].storedSHA = goalAttachmentSingleInspectionSHA(fixture.attachments[4].data)
     expected.attachments[4].superseded = goalAttachmentSingleInspectionBits(60)
 
-    let report = try DataIntegrityService.reconcile(context: fixture.context)
+    let report = try DataIntegrityService.reconcile(context: fixture.context, scope: .closedSnapshot)
     #expect(report == DataIntegrityService.Report(
         insertedRecords: 0, mergedRecords: 2, normalizedFields: 10,
         rewiredReferences: 1, supersededRecords: 4))
@@ -53,7 +53,7 @@ func goalAttachmentReconciliationPreservesFullGraphContract() throws {
     goalAttachmentSingleInspectionExpectClean(fixture.context)
 
     let stableDigest = goalAttachmentSingleInspectionDigest(after)
-    let secondReport = try DataIntegrityService.reconcile(context: fixture.context)
+    let secondReport = try DataIntegrityService.reconcile(context: fixture.context, scope: .closedSnapshot)
     #expect(secondReport == .noChanges)
     let repeated = try goalAttachmentSingleInspectionSnapshot(in: fixture.container)
     #expect(repeated == after)
@@ -122,7 +122,7 @@ func goalAttachmentReconciliationCommandRollbackRestoresSavedFieldsAndBytes() th
     let originalIDs = fixture.attachments.map(\.persistentModelID)
     #expect(throws: GoalAttachmentSingleInspectionFailure.injected) {
         try PersistenceCommandService.perform(in: fixture.context) {
-            let report = try DataIntegrityService.reconcile(context: fixture.context, saveChanges: false)
+            let report = try DataIntegrityService.reconcile(context: fixture.context, saveChanges: false, scope: .closedSnapshot)
             #expect(report == DataIntegrityService.Report(
                 insertedRecords: 0, mergedRecords: 2, normalizedFields: 10,
                 rewiredReferences: 1, supersededRecords: 4))

@@ -120,15 +120,12 @@ struct SavedTaskEditorSheet: View {
             .navigationTitle(entry == nil ? "새로 저장" : "저장 내용 편집")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .planBaseKeyboardActions(isPresented: focusedField != nil) {
+                Button("키보드 닫기") { focusedField = nil }
+                    .accessibilityIdentifier("saved-task-keyboard-dismiss")
+            }
             #endif
             .toolbar {
-                #if os(iOS)
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("키보드 닫기") { focusedField = nil }
-                        .accessibilityIdentifier("saved-task-keyboard-dismiss")
-                }
-                #endif
                 ToolbarItem(placement: .cancellationAction) { Button("취소", action: requestDismiss) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("저장", action: save)

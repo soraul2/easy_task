@@ -7,8 +7,8 @@ import WatchKit
 
 @main
 struct PlanBaseWatchApp: App {
-    @WKExtensionDelegateAdaptor(PlanBaseWatchExtensionDelegate.self)
-    private var extensionDelegate
+    @WKApplicationDelegateAdaptor(PlanBaseWatchApplicationDelegate.self)
+    private var applicationDelegate
 
     var body: some Scene {
         WindowGroup {
@@ -93,13 +93,13 @@ private struct PlanBaseModernWatchRoot: View {
 #endif
             return .ready(try PlanBaseContainerFactory.makeAppPersistent())
         } catch {
-            print("PlanBase Watch 저장소를 열 수 없습니다: \(error.localizedDescription)")
+            print("PlanBase Watch 저장소를 열 수 없습니다: \(CloudKitErrorDescription.diagnosticCode(for: error))")
             return .failed(error.localizedDescription)
         }
     }
 }
 
-final class PlanBaseWatchExtensionDelegate: NSObject, WKExtensionDelegate,
+final class PlanBaseWatchApplicationDelegate: NSObject, WKApplicationDelegate,
     UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
         let center = UNUserNotificationCenter.current()

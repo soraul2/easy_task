@@ -223,7 +223,7 @@ func integrityReconcilesChecklistDuplicatesOrphansBlanksAndCompletionMetadata() 
     context.insert(orphan)
     try context.save()
 
-    let first = try DataIntegrityService.reconcile(context: context)
+    let first = try DataIntegrityService.reconcile(context: context, scope: .closedSnapshot)
     let active = try TaskChecklistService.items(for: task.id, in: context)
     #expect(first.hasChanges)
     #expect(active.count == 1)

@@ -80,9 +80,11 @@ enum CalendarWidgetSnapshotPublicationService {
     ) async throws -> Bool {
 #if DEBUG
         // In-memory UI fixtures must never overwrite the user's shared widget snapshot.
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing"), directoryURL == nil {
-            return false
-        }
+        #if os(iOS)
+        if PlanBaseLaunchEnvironment.isUITesting, directoryURL == nil { return false }
+        #else
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing"), directoryURL == nil { return false }
+        #endif
 #endif
         nextPublicationSequence += 1
         let publicationSequence = nextPublicationSequence
@@ -146,89 +148,103 @@ enum CalendarWidgetSnapshotPublicationService {
 
 }
 
+/// Multiple signals for one save, theme change, or import share a single read.
+/// A cancelled or deferred read keeps the strongest pending request.
+struct WidgetPublicationRequests {
+    private(set) var revision: UInt64 = 0
+    private(set) var pending = false
+    private(set) var force = false
+
+    mutating func request(force: Bool = false) {
+        revision &+= 1
+        pending = true
+        self.force = self.force || force
+    }
+
+    func readyRevision(deferred: Bool) -> UInt64? {
+        pending && !deferred ? revision : nil
+    }
+
+    mutating func finish(_ completed: UInt64) {
+        guard revision == completed else { return }
+        pending = false
+        force = false
+    }
+}
+
 struct CalendarWidgetSnapshotPublisher: View {
+    var importRevision: Int = 0
+    var onFailure: (@MainActor (any Error) -> Void)?
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppTheme.storageKey) private var selectedThemeID = AppThemePreset.defaultID
-    @State private var publicationTask: Swift.Task<Void, Never>?
-    @State private var needsPublication = false
-    @State private var hasCompletedInitialPublication = false
+    @Environment(\.planBaseDefersDataRefresh) private var defersRefresh
+    @State private var requests = WidgetPublicationRequests()
 
     var body: some View {
+        let revision = requests.readyRevision(deferred: defersRefresh)
         Color.clear
             .frame(width: 0, height: 0)
-            .task {
-                requestPublication()
-            }
+            .onAppear { requests.request(force: true) }
             .onChange(of: scenePhase) {
-                guard scenePhase == .active else { return }
-                requestPublication()
+                if scenePhase == .active { requests.request(force: true) }
             }
-            .onChange(of: selectedThemeID) {
-                requestPublication()
-            }
+            .onChange(of: selectedThemeID) { requests.request(force: true) }
+            .onChange(of: importRevision) { requests.request(force: true) }
             .onReceive(NotificationCenter.default.publisher(
                 for: PersistenceCommandService.dataChangedNotification
             )) { notification in
                 guard let source = notification.object as? ModelContext, source === modelContext,
                       PersistenceCommandService.affects([.tasks, .calendar], in: notification) else { return }
-                requestPublication()
+                requests.request()
             }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave, object: modelContext)) { notification in
                 guard let source = notification.object as? ModelContext, source === modelContext,
                       !PersistenceCommandService.isPerformingCommand(in: modelContext),
                       PersistenceViewRevision.affects([.tasks, .calendar], inSaveNotification: notification) else { return }
-                requestPublication()
+                requests.request()
             }
             .onReceive(NotificationCenter.default.publisher(
                 for: CloudKitSyncService.eventChangedNotification
             )) { notification in
                 guard let event = CloudKitSyncService.summary(from: notification),
                       event.kind == .import, event.isCompleted, event.succeeded else { return }
-                requestPublication()
+                #if os(iOS)
+                // In the foreground the paired import pass triggers one forced
+                // update, including on failure. When backgrounded it is paused,
+                // so keep the best-effort refresh for already imported rows.
+                guard scenePhase != .active else { return }
+                #endif
+                requests.request()
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                requestPublication()
+                requests.request()
             }
             .onReceive(NotificationCenter.default.publisher(
                 for: .NSSystemTimeZoneDidChange
             )) { _ in
-                requestPublication()
+                requests.request()
             }
-            .onDisappear {
-                publicationTask?.cancel()
-                publicationTask = nil
+            .task(id: revision) {
+                guard let revision else { return }
+                do {
+                    try await Swift.Task.sleep(for: .milliseconds(150))
+                    try Swift.Task.checkCancellation()
+                    let forced = requests.force
+                    _ = try await CalendarWidgetSnapshotPublicationService.publish(
+                        context: modelContext,
+                        themeID: selectedThemeID,
+                        forceWrite: forced,
+                        forceTimelineReload: forced
+                    )
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if let onFailure { onFailure(error) }
+                    else { print("캘린더 위젯 데이터를 갱신하지 못했습니다.") }
+                }
+                if !Swift.Task.isCancelled { requests.finish(revision) }
             }
-    }
-
-    @MainActor
-    private func requestPublication() {
-        needsPublication = true
-        guard publicationTask == nil else { return }
-
-        publicationTask = Swift.Task { @MainActor in
-            try? await Swift.Task.sleep(for: .milliseconds(150))
-            while !Swift.Task.isCancelled, needsPublication {
-                needsPublication = false
-                await publishSnapshot()
-            }
-            publicationTask = nil
-        }
-    }
-
-    @MainActor
-    private func publishSnapshot() async {
-        do {
-            let isInitialPublication = !hasCompletedInitialPublication
-            _ = try await CalendarWidgetSnapshotPublicationService.publish(
-                context: modelContext,
-                themeID: selectedThemeID,
-                forceWrite: isInitialPublication,
-                forceTimelineReload: isInitialPublication
-            )
-            hasCompletedInitialPublication = true
-        } catch {
-            print("캘린더 위젯 데이터를 갱신하지 못했습니다: \(error.localizedDescription)")
-        }
     }
 }

@@ -1,6 +1,8 @@
 import Foundation
 import PlanBaseCore
 import SwiftData
+import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import PlanBase
 
@@ -26,7 +28,7 @@ private final class FakeMobileBackupFileAdapter: MobileBackupFileAdapter {
     }
 
     func prepareExport(
-        contents: BackupPackageContents,
+        context: ModelContext, options: BackupExportOptions,
         suggestedFileName: String
     ) async throws -> MobileBackupExportArtifact {
         prepareExportCount += 1
@@ -61,6 +63,92 @@ private final class NotificationCountBox: @unchecked Sendable {
 
 @MainActor
 final class MobileBackupServiceTests: XCTestCase {
+    func testExportedFilesUseCompleteProtectionWhenStorageReportsIt() async throws {
+        let source = try PlanBaseContainerFactory.makeInMemory()
+        let files = FileManager.default
+        let adapter = SystemMobileBackupFileAdapter()
+        let item = try await adapter.prepareExport(
+            context: source.mainContext,
+            options: .init(photos: .originals, password: try XCTUnwrap(BackupPassword("합성 비밀번호 001"))),
+            suggestedFileName: "storage.easytaskbackup"
+        )
+        defer { try? files.removeItem(at: item.cleanupDirectoryURL) }
+        func protection(_ url: URL) throws -> String? {
+            let attributes = try files.attributesOfItem(atPath: url.path)
+            if let value = attributes[.protectionKey] as? FileProtectionType { return value.rawValue }
+            return attributes[.protectionKey] as? String
+        }
+        let control = item.cleanupDirectoryURL.appendingPathComponent("control")
+        try Data([1]).write(to: control, options: .completeFileProtection)
+        let reported = try protection(control)
+        #if targetEnvironment(simulator)
+        if reported == nil {
+            throw XCTSkip("Simulator did not report the protection class of an independent .completeFileProtection control file. Run on an isolated physical device.")
+        }
+        #endif
+        XCTAssertEqual(reported, FileProtectionType.complete.rawValue)
+        for path in ["records.bin", "manifest.bin", "protection.bin"] {
+            XCTAssertEqual(try protection(item.packageURL.appendingPathComponent(path)), FileProtectionType.complete.rawValue)
+        }
+    }
+
+    func testProtectedPackageReusesOnlyEncryptedSelectionForRetryAndCleansAfterCancelOrSave() async throws {
+        let source = try PlanBaseContainerFactory.makeInMemory()
+        source.mainContext.insert(Memo(content: "합성 기록"))
+        try source.mainContext.save()
+        let input = try XCTUnwrap(BackupPassword("합성 비밀번호 001"))
+        let password = try XCTUnwrap(BackupPassword("합성 비밀번호 002"))
+        let files = FileManager.default
+        let system = SystemMobileBackupFileAdapter()
+        let item = try await system.prepareExport(
+            context: source.mainContext, options: .init(photos: .originals, password: password),
+            suggestedFileName: "protected.easytaskbackup"
+        )
+        defer { try? files.removeItem(at: item.cleanupDirectoryURL) }
+        XCTAssertTrue(item.message.contains("비밀번호로 보호"))
+        XCTAssertFalse(files.fileExists(atPath: item.packageURL.appendingPathComponent("records.json").path))
+        let record = item.packageURL.appendingPathComponent("records.bin")
+        XCTAssertNil(try Data(contentsOf: record).range(of: Data("합성 기록".utf8)))
+        for cancel in [true, false] {
+            let destination = try PlanBaseContainerFactory.makeInMemory()
+            let context = destination.mainContext
+            let adapter = FakeMobileBackupFileAdapter()
+            adapter.preparedImport = .init(url: item.packageURL, cleanupDirectoryURL: item.cleanupDirectoryURL)
+            let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
+            let notifications = notificationCounter(for: context)
+            defer { NotificationCenter.default.removeObserver(notifications.token) }
+            coordinator.requestImport()
+            coordinator.handlePickerResult(.selected(item.packageURL), for: .importBackup, context: context)
+            await coordinator.operation?.value
+            XCTAssertTrue(coordinator.showsUnlock)
+            XCTAssertTrue(coordinator.isBusy)
+            XCTAssertNil(coordinator.notice)
+            coordinator.unlock(input, context: context)
+            await coordinator.operation?.value
+            XCTAssertTrue(coordinator.showsUnlock)
+            XCTAssertEqual(coordinator.unlockError, BackupProtectionError.authenticationFailed.localizedDescription)
+            XCTAssertTrue(adapter.cleanedDirectoryURLs.isEmpty)
+            XCTAssertEqual(notifications.count.count, 0)
+            XCTAssertEqual(try context.fetchCount(FetchDescriptor<Memo>()), 0)
+            if cancel {
+                coordinator.cancelUnlock()
+            } else {
+                coordinator.unlock(password, context: context)
+            }
+            await coordinator.operation?.value
+            XCTAssertEqual(adapter.prepareImportCount, 1)
+            XCTAssertEqual(adapter.cleanedDirectoryURLs, [item.cleanupDirectoryURL])
+            XCTAssertFalse(coordinator.showsUnlock)
+            XCTAssertFalse(coordinator.isBusy)
+            XCTAssertNil(coordinator.unlockError)
+            XCTAssertEqual(notifications.count.count, cancel ? 0 : 1)
+            XCTAssertEqual(try context.fetchCount(FetchDescriptor<Memo>()), cancel ? 0 : 1)
+            XCTAssertEqual(coordinator.notice?.kind, cancel ? nil : .success)
+        }
+        await system.cleanup(directoryURL: item.cleanupDirectoryURL)
+        XCTAssertFalse(files.fileExists(atPath: item.cleanupDirectoryURL.path))
+    }
+
     func testImportCancellationDoesNotReadFileOrShowError() throws {
         let adapter = FakeMobileBackupFileAdapter()
         let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
@@ -146,10 +234,14 @@ final class MobileBackupServiceTests: XCTestCase {
         let contents = try BackupPackageCodec.makeContents(
             context: source.mainContext
         )
-        let cleanupURL = URL(fileURLWithPath: "/tmp/mobile-backup-success")
+        let cleanupURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: cleanupURL, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: cleanupURL) }
+        let url = cleanupURL.appendingPathComponent("backup.easytaskbackup")
+        try BackupPackageCodec.write(contents, to: url)
         let adapter = FakeMobileBackupFileAdapter()
         adapter.preparedImport = MobileBackupPreparedImport(
-            payload: .package(contents),
+            url: url,
             cleanupDirectoryURL: cleanupURL
         )
         let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
@@ -185,15 +277,22 @@ final class MobileBackupServiceTests: XCTestCase {
             order: 100
         ))
         try source.mainContext.save()
-        var contents = try BackupPackageCodec.makeContents(
+        let contents = try BackupPackageCodec.makeContents(
             context: source.mainContext
         )
-        contents.manifest.recordsSHA256 = String(repeating: "0", count: 64)
 
-        let cleanupURL = URL(fileURLWithPath: "/tmp/mobile-backup-tampered")
+        let cleanupURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: cleanupURL, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: cleanupURL) }
+        let url = cleanupURL.appendingPathComponent("backup.easytaskbackup")
+        try BackupPackageCodec.write(contents, to: url)
+        let manifestURL = url.appendingPathComponent("manifest.json")
+        var manifest = try String(contentsOf: manifestURL, encoding: .utf8)
+        manifest = manifest.replacingOccurrences(of: contents.manifest.recordsSHA256, with: String(repeating: "0", count: 64))
+        try Data(manifest.utf8).write(to: manifestURL)
         let adapter = FakeMobileBackupFileAdapter()
         adapter.preparedImport = MobileBackupPreparedImport(
-            payload: .package(contents),
+            url: url,
             cleanupDirectoryURL: cleanupURL
         )
         let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
@@ -235,10 +334,14 @@ final class MobileBackupServiceTests: XCTestCase {
         )
         try source.mainContext.save()
         let payload = try BackupCodec.makePayload(context: source.mainContext)
-        let cleanupURL = URL(fileURLWithPath: "/tmp/mobile-backup-legacy")
+        let cleanupURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: cleanupURL, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: cleanupURL) }
+        let url = cleanupURL.appendingPathComponent("old.json")
+        try BackupCodec.encode(payload).write(to: url)
         let adapter = FakeMobileBackupFileAdapter()
         adapter.preparedImport = MobileBackupPreparedImport(
-            payload: .legacyJSON(payload),
+            url: url,
             cleanupDirectoryURL: cleanupURL
         )
         let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
@@ -266,6 +369,78 @@ final class MobileBackupServiceTests: XCTestCase {
         XCTAssertFalse(coordinator.isBusy)
     }
 
+    func testSheetClosingBeforeSelectionKeepsResultAndCleansOnlyOnce() async throws {
+        let adapter = FakeMobileBackupFileAdapter()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = root.appendingPathComponent("full.easytaskbackup")
+        let message = "사진 원본 37장을 2개로 나눠 한 백업에 담았습니다."
+        adapter.exportArtifact = .init(packageURL: url, cleanupDirectoryURL: root, message: message)
+        let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let context = container.mainContext
+        coordinator.requestExport(context: context, options: .init(photos: .originals))
+        let request = try await waitForPickerRequest(coordinator)
+        coordinator.pickerRequest = nil
+        XCTAssertTrue(coordinator.isBusy)
+        XCTAssertTrue(adapter.cleanedDirectoryURLs.isEmpty)
+        coordinator.handlePickerResult(.selected(url), for: request, context: context)
+        coordinator.handlePickerResult(.cancelled, for: request, context: context)
+        await waitForIdle(coordinator)
+        XCTAssertEqual(coordinator.notice?.message, message)
+        XCTAssertEqual(adapter.cleanedDirectoryURLs, [root])
+    }
+
+    func testPickerReleasedWithoutDelegateResultCleansExportAndPermitsImport() async throws {
+        let adapter = FakeMobileBackupFileAdapter()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = root.appendingPathComponent("full.easytaskbackup")
+        adapter.exportArtifact = .init(packageURL: url, cleanupDirectoryURL: root, message: "완료")
+        let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
+        let container = try PlanBaseContainerFactory.makeInMemory()
+        let context = container.mainContext
+        coordinator.requestExport(context: context, options: .init(photos: .originals))
+        let request = try await waitForPickerRequest(coordinator)
+        var bridge: MobileBackupDocumentPicker.Coordinator? = .init { result in
+            coordinator.handlePickerResult(result, for: request, context: context)
+        }
+        let retained = { [weak bridge] in bridge }
+        coordinator.pickerRequest = nil
+        XCTAssertTrue(coordinator.isBusy)
+        XCTAssertTrue(adapter.cleanedDirectoryURLs.isEmpty)
+        bridge = nil // Interactive dismissal without a UIKit delegate callback.
+        XCTAssertNil(retained())
+        await waitForIdle(coordinator)
+        XCTAssertEqual(adapter.cleanedDirectoryURLs, [root])
+        XCTAssertNil(coordinator.notice)
+
+        coordinator.requestImport()
+        XCTAssertEqual(coordinator.pickerRequest, .importBackup)
+        bridge = .init { result in
+            coordinator.handlePickerResult(result, for: .importBackup, context: context)
+        }
+        coordinator.pickerRequest = nil
+        bridge = nil
+        await waitForIdle(coordinator)
+        XCTAssertEqual(adapter.prepareImportCount, 0)
+        XCTAssertNil(coordinator.notice)
+        XCTAssertEqual(adapter.cleanedDirectoryURLs, [root])
+    }
+
+    func testPickerFinishesOnceEvenIfSelectionFollowsSheetClosure() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("choice.json")
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json])
+        var results: [MobileBackupPickerResult] = []
+        var bridge: MobileBackupDocumentPicker.Coordinator? = .init { results.append($0) }
+        picker.delegate = bridge
+        await Swift.Task.yield()
+        XCTAssertTrue(results.isEmpty)
+        bridge?.documentPicker(picker, didPickDocumentsAt: [url])
+        bridge?.documentPickerWasCancelled(picker)
+        bridge = nil
+        await Swift.Task.yield()
+        XCTAssertEqual(results, [.selected(url)])
+    }
+
     func testExportCancellationCleansPreparedDirectoryWithoutNotice() async throws {
         let cleanupURL = URL(fileURLWithPath: "/tmp/mobile-backup-export")
         let packageURL = cleanupURL.appendingPathComponent(
@@ -275,13 +450,13 @@ final class MobileBackupServiceTests: XCTestCase {
         let adapter = FakeMobileBackupFileAdapter()
         adapter.exportArtifact = MobileBackupExportArtifact(
             packageURL: packageURL,
-            cleanupDirectoryURL: cleanupURL
+            cleanupDirectoryURL: cleanupURL, message: "완료"
         )
         let coordinator = MobileBackupCoordinator(fileAdapter: adapter)
         let container = try PlanBaseContainerFactory.makeInMemory()
         let context = container.mainContext
 
-        coordinator.requestExport(context: context)
+        coordinator.requestExport(context: context, options: .init(photos: .originals))
         let request = try await waitForPickerRequest(coordinator)
         coordinator.handlePickerResult(
             .cancelled,

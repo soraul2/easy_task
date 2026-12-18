@@ -1,4 +1,5 @@
 import AppKit
+import SwiftData
 import SwiftUI
 import PlanBaseCore
 
@@ -193,8 +194,9 @@ struct AddEventSheet: View {
 }
 
 struct EventEditorSheet: View {
-    @Bindable var event: CalendarEvent
-    var onDelete: (CalendarEvent) -> String?
+    let original: CalendarEventEditSnapshot
+    var onDeleted: (Int) -> Void
+    @State private var conflict: CalendarEventEditConflict?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
@@ -212,15 +214,16 @@ struct EventEditorSheet: View {
     @State private var recommendationSession: CalendarEventRecommendationSession?
 
     init(
-        event: CalendarEvent,
-        onDelete: @escaping (CalendarEvent) -> String?
+        original: CalendarEventEditSnapshot,
+        onDeleted: @escaping (Int) -> Void
     ) {
-        self.event = event
+        self.original = original
+        let event = original.draft
         _initialDraft = State(initialValue: CalendarEventReuseDraft(
             title: event.title, startAt: event.startAt, endAt: event.endAt,
             note: event.note ?? "", color: event.color ?? CalendarEventPalette.defaultColor
         ))
-        self.onDelete = onDelete
+        self.onDeleted = onDeleted
         _draftTitle = State(initialValue: event.title)
         _draftStartDate = State(initialValue: event.startAt)
         _draftEndDate = State(initialValue: event.endAt)
@@ -249,6 +252,12 @@ struct EventEditorSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if let conflict {
+                            CalendarEventConflictView(
+                                conflict: conflict, canSave: canSave, onSaveCopy: saveCopy
+                            )
+                            .id("event-conflict")
+                        }
                         DesktopEventTitleEditor(
                             title: recommendationTitleBinding,
                             session: recommendationSession,
@@ -286,6 +295,9 @@ struct EventEditorSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
+                }
+                .onChange(of: conflict?.id) {
+                    if conflict != nil { proxy.scrollTo("event-conflict", anchor: .top) }
                 }
                 .onChange(of: recommendationSession?.selectedID) { _, id in
                     if let id { proxy.scrollTo(id, anchor: .center) }
@@ -334,8 +346,14 @@ struct EventEditorSheet: View {
             Button("취소", role: .cancel) {}
             Button("삭제", role: .destructive) {
                 canRetrySave = false
-                if let failureMessage = onDelete(event) { message = failureMessage }
-                else { dismiss() }
+                do {
+                    onDeleted(try CalendarEventEditing.delete(original, in: modelContext))
+                    dismiss()
+                } catch let failure as CalendarEventEditConflict {
+                    conflict = failure
+                } catch {
+                    message = "일정을 삭제하지 못했어요."
+                }
             }
         } message: {
             if linkedTaskCount > 0 {
@@ -350,7 +368,7 @@ struct EventEditorSheet: View {
             recommendationSession = session
             session.update(
                 title: draftTitle,
-                excludingEventID: event.id
+                excludingEventID: original.id
             )
         }
         .onChange(of: currentDraft) {
@@ -362,14 +380,14 @@ struct EventEditorSheet: View {
         Binding(get: { draftTitle }, set: { value in
             guard draftTitle != value else { return }
             draftTitle = value
-            recommendationSession?.update(title: value, excludingEventID: event.id)
+            recommendationSession?.update(title: value, excludingEventID: original.id)
         })
     }
 
     private func requestDeletion() {
         canRetrySave = false
         do {
-            linkedTaskCount = try BoundedQueryService.tasksLinked(toEventID: event.id, in: modelContext).count
+            linkedTaskCount = try BoundedQueryService.tasksLinked(toEventID: original.id, in: modelContext).count
             showingDeleteConfirmation = true
         } catch {
             message = "일정 정보를 불러오지 못했어요."
@@ -380,24 +398,25 @@ struct EventEditorSheet: View {
         message = nil
         canRetrySave = false
         do {
-            let didUpdate = try PersistenceCommandService.perform(in: modelContext) {
-                CalendarEventRules.update(
-                    event,
-                    title: draftTitle,
-                    startAt: draftStartDate,
-                    endAt: draftEndDate,
-                    note: draftNote,
-                    color: draftColor
-                )
-            }
-            guard didUpdate else {
-                message = "일정 정보를 확인해 주세요."
-                return
-            }
+            try CalendarEventEditing.save(currentDraft, original: original, in: modelContext)
             dismiss()
+        } catch let failure as CalendarEventEditConflict {
+            conflict = failure
+        } catch is CalendarEventEditing.ValidationError {
+            message = "일정 정보를 확인해 주세요."
         } catch {
             message = "일정을 저장하지 못했어요."
             canRetrySave = true
+        }
+    }
+
+    private func saveCopy() {
+        canRetrySave = false
+        do {
+            try CalendarEventEditing.saveCopy(currentDraft, in: modelContext)
+            dismiss()
+        } catch {
+            message = "복제 일정을 추가하지 못했어요."
         }
     }
 

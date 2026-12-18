@@ -181,12 +181,9 @@ struct MobileReviewComposerSheet: View {
                             .accessibilityIdentifier("review-save-button")
                     }
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("키보드 닫기") {
-                        focusedField = nil
-                    }
-                }
+            }
+            .planBaseKeyboardActions(isPresented: focusedField != nil) {
+                Button("키보드 닫기") { focusedField = nil }
             }
             .onAppear(perform: load)
             .onChange(of: selectedItems) {

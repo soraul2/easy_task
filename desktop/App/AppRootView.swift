@@ -443,10 +443,7 @@ struct AppRootView: View {
                     delay: delay
                 )
             } catch {
-                print(
-                    "macOS 위젯 데이터 갱신 실패: " +
-                        error.localizedDescription
-                )
+                print("macOS 위젯 데이터 갱신 실패: \(CloudKitErrorDescription.diagnosticCode(for: error))")
                 if error as? CalendarWidgetSnapshotStore.StoreError
                     == .appGroupContainerUnavailable {
                     syncMonitor.recordIssue(

@@ -186,6 +186,16 @@ public enum FocusSessionService {
         return record
     }
 
+    /// The caller owns the transaction and its context's executor. No local
+    /// timer is cleared and no save is performed while the backup is staged.
+    static func stageInterruption(_ snapshot: FocusActiveSessionSnapshot, in context: ModelContext) throws {
+        let now = Date()
+        let draft = try FocusTimerRules.terminalDraft(for: snapshot, requestedOutcome: .interrupted, now: now)
+        if draft.focusedDurationSeconds > 0 {
+            _ = try persist(draft, at: now, in: context)
+        }
+    }
+
     public static func beginBreak(
         taskID: UUID,
         taskTitle: String,
@@ -301,7 +311,6 @@ private extension FocusSessionService {
         )
     }
 
-    @MainActor
     static func persist(
         _ draft: FocusSessionTerminalDraft,
         at timestamp: Date,

@@ -31,7 +31,7 @@ struct PlanBaseDesktopApp: App {
                 case .opening:
                     PlanBaseLoadingView()
                         .accessibilityIdentifier("planbase-startup-loading")
-                case .ready(let modelContainer, let context):
+                case .ready(_, let context):
                     Group {
 #if DEBUG
                         if Self.isCloudKitProbeRequested {
@@ -55,8 +55,7 @@ struct PlanBaseDesktopApp: App {
                         )
 #endif
                     }
-                    .modelContainer(modelContainer)
-                    .environment(\.modelContext, context)
+                    .planBaseStartupContext(context)
                 case .failed(let details):
                     PlanBaseRecoveryView(details: details) {
                         startup.retry()
@@ -81,10 +80,9 @@ struct PlanBaseDesktopApp: App {
                 switch startup.state {
                 case .opening:
                     PlanBaseLoadingView()
-                case .ready(let modelContainer, let context):
+                case .ready(_, let context):
                     FocusModeView()
-                        .modelContainer(modelContainer)
-                        .environment(\.modelContext, context)
+                        .planBaseStartupContext(context)
                         .background(FocusFloatingWindowConfigurator())
                 case .failed(let details):
                     PlanBaseRecoveryView(details: details) {
@@ -375,7 +373,7 @@ final class DesktopFocusNotificationScheduler {
                 )
             ))
         } catch {
-            print("macOS Focus notification reconciliation failed: \(error)")
+            print("macOS Focus notification reconciliation failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 

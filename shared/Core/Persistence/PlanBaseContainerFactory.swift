@@ -111,14 +111,13 @@ public enum PlanBaseContainerFactory {
                 "PlanBase legacy store migration completed: "
                     + "inserted=\(report.merge.insertedRecords), "
                     + "updated=\(report.merge.updatedRecords), "
-                    + "rejectedImages=\(migration.rejectedImageFileNames.count), "
-                    + "backup=\(migration.backupDirectoryURL.path)"
+                    + "rejectedImages=\(migration.rejectedImageFileNames.count)"
             )
             return container
         } catch {
             // Keep the backup and pending marker. The next launch discards only the
             // incomplete current store and retries from the immutable legacy payload.
-            print("PlanBase legacy store migration pending retry: \(error)")
+            print("PlanBase legacy store migration pending retry: \(CloudKitErrorDescription.diagnosticCode(for: error))")
             throw error
         }
     }

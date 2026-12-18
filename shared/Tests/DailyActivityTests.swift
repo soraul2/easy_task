@@ -259,6 +259,159 @@ func dailyActivitySearchAndPaginationIncludeProgressOnlyDays() async throws {
 }
 
 @Test @MainActor
+func dailyActivityBatchedHistoryPreservesRepresentativesAndChecklistSearch() async throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    context.autosaveEnabled = false
+    let day = try activityDate("2026-09-04")
+    var ids = [UUID]()
+    for index in 0...304 {
+        let task = Task(title: "작업 \(index)", plannedAt: day, order: Double(index), updatedAt: day)
+        context.insert(task)
+        ids.append(task.id)
+        context.insert(TaskProgressEvent(taskId: task.id, kind: .started,
+                                         occurredAt: day.addingTimeInterval(index.isMultiple(of: 2) ? -60 : 60)))
+        context.insert(TaskProgressEvent(taskId: task.id, kind: .stopped,
+                                         occurredAt: day.addingTimeInterval(900)))
+        guard index.isMultiple(of: 100) else { continue }
+        let older = Task(id: task.id, title: "이전", plannedAt: day, order: 0,
+                         updatedAt: day.addingTimeInterval(-1))
+        let inactive = Task(id: task.id, title: "비활성", plannedAt: day, order: 0,
+                            updatedAt: day.addingTimeInterval(1))
+        inactive.supersededAt = day
+        context.insert(older)
+        context.insert(inactive)
+        for order in [2, 1, 0] {
+            let item = TaskChecklistItem(taskId: task.id, title: "준비 \(order)", order: Double(order))
+            if order == 0 { item.supersededAt = day }
+            context.insert(item)
+        }
+    }
+    try context.save()
+    let service = DailyActivityQueryService(context: context)
+    let first = try await service.page(filter: dailyFilter(day))
+    let all = try #require(first.records.first?.activityEntries)
+    #expect(all.map(\.id) == ids)
+    #expect(all.allSatisfy { $0.matchingChecklistTitles.isEmpty })
+    #expect(all.enumerated().allSatisfy { index, entry in
+        entry.evidence.progressSeconds == (index.isMultiple(of: 2) ? 900 : 840)
+    })
+    var filter = dailyFilter(day)
+    filter.searchText = "준비"
+    let searched = try await service.page(filter: filter)
+    let record = try #require(searched.records.first)
+    let entries = try #require(record.activityEntries)
+    let matches = [ids[0], ids[100], ids[200], ids[300]]
+    #expect(record.matchedTaskIDs == Set(matches))
+    #expect(entries.prefix(4).map(\.id) == matches)
+    #expect(entries.prefix(4).allSatisfy { $0.matchingChecklistTitles == ["준비 1", "준비 2"] })
+    #expect(entries.dropFirst(4).map(\.id) == ids.filter { !matches.contains($0) })
+    #expect(record.tasks.map(\.id) == entries.map(\.id))
+    #expect(!context.hasChanges)
+}
+
+@Test @MainActor
+func dailyActivityFallbackUsesCompletionDatePrecedenceAcrossMultiplePages() async throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    context.autosaveEnabled = false
+    let day = try activityDate("2026-09-04")
+    let other = DayKey.addingDays(-1, to: day)
+    let key = DayKey.key(for: day)
+    let otherKey = DayKey.key(for: other)
+    var expected: Set<UUID> = []
+    var captured: Set<UUID> = []
+    for index in 0..<512 {
+        let task = Task(title: "완료 \(index)", status: .done, plannedAt: day, order: Double(index))
+        context.insert(task)
+        expected.insert(task.id)
+        switch index % 8 {
+        case 0:
+            task.completedDayKey = key
+            task.completedAt = other
+            task.archivedDayKey = otherKey
+        case 1:
+            task.completedAt = day
+            task.archivedDayKey = otherKey
+        case 2:
+            task.archivedDayKey = key
+        case 3:
+            break  // Only the planned date is known.
+        case 4:
+            task.completedAt = other
+            task.archivedDayKey = key
+            expected.remove(task.id)
+        case 5:
+            task.completedDayKey = otherKey
+            task.completedAt = day
+            expected.remove(task.id)
+        case 6:
+            task.archivedDayKey = otherKey
+            expected.remove(task.id)
+        default:
+            try TaskActivityService.recordCapturedCompletion(taskID: task.id, occurredAt: day, in: context)
+            captured.insert(task.id)
+        }
+    }
+    try context.save()
+    let done = try BoundedQueryService.archiveTasks(from: key, through: key, basis: .completed, in: context)
+    #expect(Set(done.map(\.id)) == expected)
+    let page = try await DailyActivityQueryService(context: context).page(filter: dailyFilter(day))
+    let entries = try #require(page.records.first?.activityEntries)
+    #expect(page.records.map(\.dayKey) == [key])
+    #expect(entries.count == expected.count)
+    #expect(Set(entries.filter(\.evidence.completed).map(\.id)) == captured)
+    #expect(Set(entries.filter(\.evidence.legacyCompletion).map(\.id)) == expected.subtracting(captured))
+    #expect(!context.hasChanges)
+}
+
+@Test @MainActor
+func dailyActivityDeletionDuringLegacyScanRejectsStalePageAndCanRetry() async throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let writer = container.mainContext
+    let day = try activityDate("2026-09-04")
+    var rows: [Task] = []
+    for index in 0..<300 {
+        let instanceID = try #require(UUID(uuidString: String(format: "15860010-0000-4000-8000-%012x", index)))
+        let task = Task(instanceID: instanceID, title: "완료 \(index)", status: .done,
+                        plannedAt: day, order: Double(index))
+        task.completedDayKey = DayKey.key(for: day)
+        writer.insert(task)
+        rows.append(task)
+    }
+    try writer.save()
+    let context = ModelContext(container)
+    context.autosaveEnabled = false
+    let service = DailyActivityQueryService(context: context)
+    let filter = dailyFilter(day)
+    let watched = rows[128].persistentModelID
+    let removed = rows[128].id
+    var finished = false
+    let request = Swift.Task { @MainActor in
+        defer { finished = true }
+        _ = try await service.page(filter: filter)
+    }
+    defer { request.cancel() }
+    var deleted = false
+    while !finished {
+        // The middle of the first batch is registered during the real scan.
+        if let task: Task = context.registeredModel(for: watched) {
+            try PersistenceCommandService.perform(in: context) { context.delete(task) }
+            deleted = true
+            break
+        }
+        await Swift.Task.yield()
+    }
+    try #require(deleted)
+    await #expect(throws: DailyActivityReadInvalidated.self) { try await request.value }
+    let retry = try await service.page(filter: filter)
+    let entries = try #require(retry.records.first?.activityEntries)
+    #expect(entries.count == 299)
+    #expect(!entries.contains { $0.id == removed })
+    #expect(!context.hasChanges)
+}
+
+@Test @MainActor
 func dailyActivityLegacyFallbackUsesLatestTaskVersionAcrossStatuses() async throws {
     let container = try PlanBaseContainerFactory.makeInMemory()
     let context = container.mainContext

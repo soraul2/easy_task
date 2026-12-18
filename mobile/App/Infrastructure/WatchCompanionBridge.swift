@@ -17,15 +17,22 @@ final class WatchCompanionBridge: NSObject, WCSessionDelegate {
     private var hasCompatibilityClient = UserDefaults.standard.bool(forKey: "PlanBaseWatchCompanionClient")
 
     func install(container: ModelContainer, context: ModelContext? = nil) {
-        guard WCSession.isSupported(), !PlanBaseLaunchEnvironment.isUITesting else { return }
+        guard WCSession.isSupported() else { return }
+        var journal = "WatchCompanion/phone-journal-v1.json"
+#if DEBUG
+        if PlanBaseLaunchEnvironment.isUITesting {
+            guard WatchCompanionProtocol.exercisesSimulatorPair else { return }
+            journal = "PairTest/phone-journal.json"
+        }
+#endif
         self.container = container
         appContext = context ?? container.mainContext
         do {
-            let url = URL.applicationSupportDirectory.appendingPathComponent("WatchCompanion/phone-journal-v1.json")
+            let url = URL.applicationSupportDirectory.appendingPathComponent(journal)
             service = try WatchCompanionService(journalURL: url)
         } catch {
             // No acknowledgement is sent when the durable journal cannot be opened.
-            print("PlanBase Watch 연결 저장소: \(error.localizedDescription)")
+            print("PlanBase Watch 연결 저장소: \(CloudKitErrorDescription.diagnosticCode(for: error))")
             return
         }
         guard subscriptions.isEmpty else { return }
@@ -58,7 +65,7 @@ final class WatchCompanionBridge: NSObject, WCSessionDelegate {
             let data = try WatchCompanionProtocol.encode(response)
             try WCSession.default.updateApplicationContext([WatchCompanionProtocol.payloadKey: data])
         } catch {
-            print("PlanBase Watch 목록 전송: \(error.localizedDescription)")
+            print("PlanBase Watch 목록 전송: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 
@@ -68,7 +75,7 @@ final class WatchCompanionBridge: NSObject, WCSessionDelegate {
         UserDefaults.standard.set(true, forKey: "PlanBaseWatchCompanionClient")
         do {
             let request = try WatchCompanionProtocol.decode(WatchCompanionRequest.self, from: data)
-            let response = try service.respond(to: request, in: ModelContext(container))
+            let response = try service.respond(to: request, in: ModelContext(container), notifying: appContext)
             let payload = [WatchCompanionProtocol.payloadKey: try WatchCompanionProtocol.encode(response)]
             if let reply { reply.send(payload) }
             // Background replies carry receipts; applicationContext is reserved for the
@@ -81,7 +88,7 @@ final class WatchCompanionBridge: NSObject, WCSessionDelegate {
             }
         } catch {
             reply?.send(["retry": true])
-            print("PlanBase Watch 변경 수신: \(error.localizedDescription)")
+            print("PlanBase Watch 변경 수신: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 

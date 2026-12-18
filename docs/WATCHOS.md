@@ -58,6 +58,12 @@ watchOS 10: WatchCompanionView / WatchCompanionController
 타이머 계산·위젯 snapshot API만 사용한다. watchOS 11 이상은 기존 저장소를 계속 연다.
 OS 업그레이드 시 남아 있는 연동 모드 타이머는 먼저 끝내고, 미전송 명령은 계속 전달한다.
 
+Watch의 전경 메시지 응답·오류 콜백은 WatchConnectivity 큐에서 진입한다. 수신 데이터만
+메인 액터로 넘긴 뒤 상태를 변경한다. iPhone에서는 별도 컨텍스트에서 명령별로 저장하고,
+실제 저장이 있었을 때만 화면의 보류 중인 초안을 보존하며 작업 변경을 묶음당 한 번 알린다.
+동일 명령을 다시 받으면 영수증을 반환한다. [격리 페어링 검사](STABILITY_CHECKS.md)에서
+오프라인 대기열, 재연결, 화면과 위젯 건수, 독립 실행 전환을 확인한다.
+
 ## SE 1세대 실기기 확인 순서
 
 새 호환 빌드 배포 후 iPhone과 Watch를 모두 같은 최신 TestFlight 빌드로 업데이트한다.

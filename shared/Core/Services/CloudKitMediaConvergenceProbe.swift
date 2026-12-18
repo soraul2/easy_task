@@ -113,7 +113,7 @@ extension CloudKitConvergenceProbe {
             context.insert(review)
             context.insert(attachment)
         }
-        log("LOCAL_MEDIA_SAVED token=\(token.uuidString) bytes=\(metadata.byteCount)")
+        log("LOCAL_MEDIA_SAVED")
     }
 
     @MainActor
@@ -137,7 +137,7 @@ extension CloudKitConvergenceProbe {
 
         guard markerReviews.count == reviews.count,
               markerAttachments.count == attachments.count else {
-            log("LOCAL_MEDIA_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("LOCAL_MEDIA_DELETE_SKIPPED")
             return
         }
 
@@ -149,10 +149,7 @@ extension CloudKitConvergenceProbe {
                 context.delete(review)
             }
         }
-        log(
-            "LOCAL_MEDIA_DELETED token=\(token.uuidString) " +
-                "reviews=\(markerReviews.count) attachments=\(markerAttachments.count)"
-        )
+        log("LOCAL_MEDIA_DELETED")
     }
 
     @MainActor

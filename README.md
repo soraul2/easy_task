@@ -66,7 +66,7 @@ desktop/     macOS 앱과 설정
 watch/       독립 실행형 watchOS 앱, 컴플리케이션 확장과 설정
 shared/      공통 코어, 위젯 발행 지원, 리소스, 단위 테스트
 docs/        운영 문서와 진행 중·완료된 설계 기록
-scripts/     빌드 및 CloudKit 검증 도구
+scripts/     빌드, 앱·화면 회귀 검사, 성능 및 CloudKit 검증 도구
 .local/      Git에 포함되지 않는 백업·진단·배포 증거
 ```
 
@@ -77,8 +77,13 @@ swift test
 ./scripts/verify-platform-builds.sh
 ```
 
+전체 플랫폼 검증은 Python 3.9 이상으로 실행 도구를 먼저 검사한다.
 전체 플랫폼 검증과 iOS archive에는 현재 Xcode SDK와 일치하는 watchOS Simulator
 runtime이 필요하다. Xcode의 Settings > Components에서 설치한다.
+
+격리된 앱 내부와 화면 검사는 `./scripts/verify-stability.py apps`로 실행한다.
+데이터 재현, 시스템 알림과 Watch 연결, 대용량 백업, 빌드 105 전후 성능 비교는
+[안정성 회귀 검사](docs/STABILITY_CHECKS.md)에서 각각 별도 명령으로 실행한다.
 
 위 명령은 개발용 검증 안내다. 빌드별 실제 실행 여부와 결과는 배포 기록을 따른다.
 `.local/backups/`는 안전 백업 영역이므로 명시적인 요청 없이 정리하거나 덮어쓰지 않는다.

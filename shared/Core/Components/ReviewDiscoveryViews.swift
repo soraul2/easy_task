@@ -224,13 +224,13 @@ private struct ReviewDiscoveryConnection: ViewModifier {
 private struct ArchiveScrollRestoration: ViewModifier {
     @Binding var savedID: String?
     @State private var currentID: String?
-    @State private var initialID: String?
+    @State private var initialTarget: (id: String, anchor: UnitPoint)?
     @State private var isRestoring = true
 
-    init(savedID: Binding<String?>) {
+    init(savedID: Binding<String?>, initialTarget: (id: String, anchor: UnitPoint)?) {
         _savedID = savedID
         _currentID = State(initialValue: savedID.wrappedValue)
-        _initialID = State(initialValue: savedID.wrappedValue)
+        _initialTarget = State(initialValue: initialTarget ?? savedID.wrappedValue.map { ($0, .top) })
     }
 
     func body(content: Content) -> some View {
@@ -246,11 +246,12 @@ private struct ArchiveScrollRestoration: ViewModifier {
                     if !isRestoring, let id { savedID = id }
                 }
                 .task {
-                    if let initialID {
+                    if let initialTarget {
                         await Swift.Task.yield()
                         guard !Swift.Task.isCancelled else { return }
-                        proxy.scrollTo(initialID, anchor: .top)
-                        currentID = initialID
+                        proxy.scrollTo(initialTarget.id, anchor: initialTarget.anchor)
+                        // A top-aligned binding write would undo a precise restoration.
+                        if initialTarget.anchor == .top { currentID = initialTarget.id }
                         await Swift.Task.yield()
                     }
                     isRestoring = false
@@ -261,8 +262,10 @@ private struct ArchiveScrollRestoration: ViewModifier {
 
 @available(watchOS 11, *)
 public extension View {
-    func archiveRestoringScrollPosition(id: Binding<String?>) -> some View {
-        modifier(ArchiveScrollRestoration(savedID: id))
+    func archiveRestoringScrollPosition(
+        id: Binding<String?>, initialTarget: (id: String, anchor: UnitPoint)? = nil
+    ) -> some View {
+        modifier(ArchiveScrollRestoration(savedID: id, initialTarget: initialTarget))
     }
 
     func reviewDiscoverySession(_ state: ArchiveScreenState) -> some View {

@@ -3,7 +3,6 @@ import SwiftData
 
 @available(watchOS 11, *)
 extension BackupPackageCodec {
-    @MainActor
     static func mergeChecklistItems(
         _ incoming: [TaskChecklistItemDTO],
         context: ModelContext,
@@ -71,7 +70,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeReviews(
         _ incoming: [DailyReviewDTO],
         context: ModelContext,
@@ -138,7 +136,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeDiaryBlocks(
         _ incoming: [DiaryBlockDTO],
         context: ModelContext,
@@ -205,7 +202,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeMemos(
         _ incoming: [MemoDTO],
         context: ModelContext,
@@ -267,7 +263,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeMemoDrawings(
         _ incoming: [MemoDrawingDTO],
         context: ModelContext,
@@ -321,7 +316,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeMemoChecklistItems(
         _ incoming: [MemoChecklistItemDTO],
         context: ModelContext,
@@ -378,7 +372,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeTaskCompletionActivities(
         _ incoming: [TaskCompletionActivityDTO],
         context: ModelContext,
@@ -429,7 +422,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeTaskProgressEvents(
         _ incoming: [TaskProgressEventDTO],
         context: ModelContext,
@@ -480,7 +472,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeFocusSessions(
         _ incoming: [FocusSessionDTO],
         context: ModelContext,
@@ -533,22 +524,23 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeAttachments(
-        _ contents: BackupPackageContents,
+        _ contents: BackupPackageSource,
         context: ModelContext,
+        savedPhotos: SavedBackupPhotos?,
         report: inout BackupPackageMergeReport
     ) throws {
         var existing = try uniqueByInstanceID(
-            context.fetch(FetchDescriptor<DiaryAttachment>()),
+            context.fetch(savedPhotos?.metadataDescriptor ?? FetchDescriptor<DiaryAttachment>()),
             recordType: "DiaryAttachment",
             instanceID: \.instanceID
         )
         let parents = BackupPackageParentLookup(context: context)
         for record in contents.records.attachments {
-            guard let data = contents.attachmentData[record.id] else {
-                throw BackupPackageError.missingAttachmentData(record.id)
-            }
+            try Swift.Task.checkCancellation()
+            let data = try contents.load(record.id)
+            // File providers may change an item between validation and merge.
+            try validatePhoto(data, for: record)
             if let current = existing[record.instanceID] {
                 guard current.id == record.id else {
                     throw BackupPackageError.identityCorruption(
@@ -563,7 +555,7 @@ extension BackupPackageCodec {
                         current,
                         allRecords: contents.records.attachments,
                         context: context,
-                        parents: parents
+                        parents: parents, savedPhotos: savedPhotos
                     ) else {
                         throw BackupPackageError.identityCorruption(
                             recordType: "DiaryAttachment",
@@ -579,7 +571,8 @@ extension BackupPackageCodec {
                 current.mimeType = record.mimeType
                 current.byteCount = record.byteCount
                 current.sha256 = record.sha256
-                current.data = data
+                current.data = try contents.storageBytes(data)
+                savedPhotos?.markStaged(current)
                 current.createdAt = min(current.createdAt, record.createdAt)
                 current.updatedAt = record.updatedAt
                 current.supersededAt = nil
@@ -594,11 +587,12 @@ extension BackupPackageCodec {
                     mimeType: record.mimeType,
                     byteCount: record.byteCount,
                     sha256: record.sha256,
-                    data: data,
+                    data: try contents.storageBytes(data),
                     createdAt: record.createdAt,
                     updatedAt: record.updatedAt
                 )
                 context.insert(attachment)
+                savedPhotos?.markStaged(attachment)
                 existing[record.instanceID] = attachment
                 report.insertedAttachments += 1
             }

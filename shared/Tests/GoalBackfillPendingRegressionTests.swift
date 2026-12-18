@@ -54,31 +54,56 @@ func goalBackfillPendingOriginalDirtyControl() throws {
     }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["PLANBASE_GOAL_BACKFILL_PENDING_REGRESSION"] == "1"))
+/// Probe the reader the product actually uses. The original SDK-only probe
+/// fetched saved models directly into the dirty context and reproduced lost
+/// edits even without invoking backfill. Keep the default fetch as a control.
+@Test
 @MainActor
 func goalBackfillPendingTaskFetchIsolation() throws {
+    let trace = ProcessInfo.processInfo.environment["PLANBASE_GOAL_BACKFILL_PENDING_REGRESSION"] == "1"
     for (name, includePending, processFirst) in [
         ("original-default-page", true, false),
-        ("original-saved-page", false, false),
-        ("original-saved-page-after-processPendingChanges", false, true),
+        ("isolated-saved-page", false, false),
+        ("isolated-saved-page-after-processPendingChanges", false, true),
     ] {
         let fixture = try goalPendingBackfillFixture()
         let context = fixture.context
         let expected = goalPendingWatchedValues(fixture)
-        goalPendingTrace("before-process-or-page", fixture, variant: name)
+        if trace { goalPendingTrace("before-process-or-page", fixture, variant: name) }
         if processFirst {
             context.processPendingChanges()
-            goalPendingTrace("after-process-before-page", fixture, variant: name)
+            if trace { goalPendingTrace("after-process-before-page", fixture, variant: name) }
             #expect(goalPendingWatchedValues(fixture) == expected)
         }
-        var descriptor = goalPendingSavedTaskDescriptor()
-        descriptor.includePendingChanges = includePending
-        let rows = try context.fetch(descriptor)
-        print("GOAL_BACKFILL_PENDING_PAGE variant=\(name) count=\(rows.count) physicalIDs=\(rows.map { $0.instanceID.uuidString }.sorted())")
-        goalPendingTrace("after-page-no-backfill", fixture, variant: name)
-        // These are data-preservation assertions, not an expectation that a saved
-        // page has the same membership as a query that includes pending changes.
+        let inserted = Set(context.insertedModelsArray.map(\.persistentModelID))
+        let changed = Set(context.changedModelsArray.map(\.persistentModelID))
+        let deleted = Set(context.deletedModelsArray.map(\.persistentModelID))
+        let rows: [Task]
+        if includePending {
+            var descriptor = goalPendingSavedTaskDescriptor()
+            descriptor.includePendingChanges = true
+            rows = try context.fetch(descriptor)
+        } else {
+            var pages = TaskActivityBackfillService.SavedTaskPages(context: context)
+            rows = try pages.fetch(offset: 0)
+            let reader = try #require(rows.first?.modelContext)
+            #expect(reader !== context)
+            #expect(!reader.autosaveEnabled && !reader.hasChanges)
+            #expect(rows.allSatisfy { $0.modelContext === reader })
+            #expect(try pages.fetch(offset: rows.count).isEmpty)
+        }
+        let indices = includePending ? [0, 1] + Array(5...101) : Array(0..<100)
+        #expect(rows.count == indices.count)
+        #expect(Set(rows.map(\.instanceID)) == Set(indices.map { fixture.tasks[$0].instanceID }))
+        if trace {
+            let physicalIDs = rows.map { $0.instanceID.uuidString }.sorted()
+            print("GOAL_BACKFILL_PENDING_PAGE variant=\(name) count=\(rows.count) physicalIDs=\(physicalIDs)")
+            goalPendingTrace("after-page-no-backfill", fixture, variant: name)
+        }
         #expect(goalPendingWatchedValues(fixture) == expected)
+        #expect(Set(context.insertedModelsArray.map(\.persistentModelID)) == inserted)
+        #expect(Set(context.changedModelsArray.map(\.persistentModelID)) == changed)
+        #expect(Set(context.deletedModelsArray.map(\.persistentModelID)) == deleted)
         #expect(context.hasChanges)
         withExtendedLifetime(fixture.container) {}
     }

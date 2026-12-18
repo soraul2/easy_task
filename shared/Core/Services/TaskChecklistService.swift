@@ -137,7 +137,8 @@ public enum TaskChecklistService {
         now: Date = Date()
     ) -> [TaskChecklistItem] {
         let normalizedDrafts = normalizedDrafts(drafts)
-        let activeExisting = activeItems(existingItems).filter { $0.taskId == taskID }
+        let siblings = existingItems.filter { $0.taskId == taskID }
+        let activeExisting = activeItems(siblings)
         let existingByID = activeExisting.reduce(into: [UUID: TaskChecklistItem]()) { result, item in
             guard let current = result[item.id] else {
                 result[item.id] = item
@@ -152,7 +153,9 @@ public enum TaskChecklistService {
         let retainedIDs = Set(normalizedDrafts.map(\.id))
         var result: [TaskChecklistItem] = []
 
-        for item in activeExisting where !retainedIDs.contains(item.id) {
+        let removed = activeExisting.filter { !retainedIDs.contains($0.id) }
+        DataIntegrityService.markRemovedDuplicates(of: removed, among: siblings, at: now)
+        for item in removed {
             context.delete(item)
         }
 
@@ -189,16 +192,20 @@ public enum TaskChecklistService {
     }
 
     @MainActor
-    public static func deleteItems(
-        for taskID: UUID,
-        in context: ModelContext
-    ) throws {
-        let items = try context.fetch(FetchDescriptor<TaskChecklistItem>(
+    static func allItems(for taskID: UUID, in context: ModelContext) throws -> [TaskChecklistItem] {
+        try context.fetch(FetchDescriptor<TaskChecklistItem>(
             predicate: #Predicate<TaskChecklistItem> { item in
                 item.taskId == taskID
             }
         ))
-        for item in items {
+    }
+
+    @MainActor
+    public static func deleteItems(
+        for taskID: UUID,
+        in context: ModelContext
+    ) throws {
+        for item in try allItems(for: taskID, in: context) {
             context.delete(item)
         }
     }

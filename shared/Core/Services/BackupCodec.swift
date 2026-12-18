@@ -8,13 +8,12 @@ public enum BackupCodec {
 
     @MainActor
     public static func makePayload(context: ModelContext) throws -> BackupPayload {
-        _ = try DataIntegrityService.reconcile(context: context)
+        _ = try DataIntegrityService.reconcile(context: context, scope: .export)
         return try makePayloadAfterReconciliation(context: context)
     }
 
     /// Internal export entry. The caller must reconcile this same context first,
     /// without suspension or mutation before constructing the payload.
-    @MainActor
     static func makePayloadAfterReconciliation(context: ModelContext) throws -> BackupPayload {
         let tasks = try context.fetch(FetchDescriptor<Task>()).filter { $0.supersededAt == nil }
         var tasksByPlacementID: [UUID: [Task]] = [:]
@@ -210,7 +209,8 @@ public enum BackupCodec {
             }
             _ = try DataIntegrityService.reconcile(
                 context: context,
-                saveChanges: false
+                saveChanges: false,
+                scope: .closedSnapshot
             )
 
             try beforeFinalSave()

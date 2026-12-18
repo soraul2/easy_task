@@ -129,7 +129,9 @@ public enum TaskEditingService {
         return try PersistenceCommandService.perform(in: context) {
             let candidates = try context.fetch(BoundedQueryService.taskCandidatesDescriptor(id: original.taskID))
             guard let task = BoundedQueryService.representativeTask(from: candidates) else { throw Failure.unavailable }
-            let checklist = try TaskChecklistService.items(for: task.id, in: context)
+            // Only visible versions participate in the draft comparison.
+            // Explicit removals also need to identify retired copies.
+            let checklist = try TaskChecklistService.allItems(for: task.id, in: context)
             guard TaskEditingSnapshot.TaskVersion(task) == original.taskVersion,
                   TaskEditingSnapshot.versions(of: checklist) == originalChecklist
             else { throw Failure.changed }

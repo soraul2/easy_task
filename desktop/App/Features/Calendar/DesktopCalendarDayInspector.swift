@@ -39,13 +39,13 @@ struct DesktopCalendarDayQueryHost: View {
 }
 
 private enum DesktopDayEventSheet: Identifiable {
-    case edit(UUID)
+    case edit(CalendarEventEditSnapshot)
     case duplicate(UUID)
 
     var id: String {
         switch self {
-        case .edit(let instanceID):
-            "edit-\(instanceID.uuidString)"
+        case .edit(let original):
+            "edit-\(original.instanceID.uuidString)"
         case .duplicate(let instanceID):
             "duplicate-\(instanceID.uuidString)"
         }
@@ -68,7 +68,7 @@ private struct DesktopCalendarDayInspector: View {
     @State private var eventEndDate: Date
     @State private var eventColor = CalendarEventPalette.defaultColor
     @State private var eventNote = ""
-    @State private var pendingDeleteEvent: CalendarEvent?
+    @State private var pendingDeleteEvent: CalendarEventEditSnapshot?
     @State private var pendingDeleteEventLinkedTaskCount = 0
     @State private var pendingDeletePlacement: TemplatePlacement?
     @State private var pendingPlacementDeleteSummary: TemplatePlacementDeleteSummary?
@@ -180,24 +180,8 @@ private struct DesktopCalendarDayInspector: View {
                     }?.id,
                     onAdd: addDuplicatedEvent
                 )
-            case .edit(let eventInstanceID):
-                if let event = events.first(where: {
-                    $0.supersededAt == nil && $0.instanceID == eventInstanceID
-                }) {
-                    EventEditorSheet(
-                        event: event,
-                        onDelete: deleteEventFromEditor
-                    )
-                } else {
-                    EmptySheetState(
-                        symbol: "calendar.badge.exclamationmark",
-                        title: "일정을 찾을 수 없음",
-                        message: "이미 삭제되었거나 다른 기기에서 갱신된 일정입니다."
-                    )
-                    .padding(22)
-                    .frame(width: 380)
-                    .background(AppTheme.panel)
-                }
+            case .edit(let original):
+                EventEditorSheet(original: original, onDeleted: showEventDeletion)
             }
         }
     }
@@ -263,7 +247,7 @@ private struct DesktopCalendarDayInspector: View {
                         Spacer()
 
                         Button {
-                            eventSheet = .edit(event.instanceID)
+                            eventSheet = .edit(CalendarEventEditSnapshot(event))
                         } label: {
                             Image(systemName: "pencil")
                                 .frame(width: PlanBaseControlMetrics.minimumTargetSize,
@@ -450,47 +434,28 @@ private struct DesktopCalendarDayInspector: View {
                 toEventID: event.id,
                 in: modelContext
             ).count
-            pendingDeleteEvent = event
+            pendingDeleteEvent = CalendarEventEditSnapshot(event)
             showingEventDeleteConfirmation = true
         } catch {
             notice = "일정 정보를 불러오지 못했어요."
         }
     }
 
-    private func deleteEventFromEditor(_ event: CalendarEvent) -> String? {
-        do {
-            let detachedCount = try performEventDeletion(event)
-            notice = detachedCount > 0
-                ? "일정을 삭제하고 작업 \(detachedCount)개의 연결을 해제했어요."
-                : "일정을 삭제했어요."
-            return nil
-        } catch {
-            return "일정을 삭제하지 못했어요."
-        }
+    private func showEventDeletion(_ detachedCount: Int) {
+        notice = detachedCount > 0
+            ? "일정을 삭제하고 작업 \(detachedCount)개의 연결을 해제했어요."
+            : "일정을 삭제했어요."
     }
 
-    private func deleteEvent(_ event: CalendarEvent) {
+    private func deleteEvent(_ event: CalendarEventEditSnapshot) {
         do {
-            let detachedCount = try performEventDeletion(event)
+            showEventDeletion(try CalendarEventEditing.delete(event, in: modelContext))
             pendingDeleteEvent = nil
             pendingDeleteEventLinkedTaskCount = 0
-            notice = detachedCount > 0
-                ? "일정을 삭제하고 작업 \(detachedCount)개의 연결을 해제했어요."
-                : "일정을 삭제했어요."
+        } catch let conflict as CalendarEventEditConflict {
+            notice = conflict.message
         } catch {
             notice = "일정을 삭제하지 못했어요."
-        }
-    }
-
-    private func performEventDeletion(_ event: CalendarEvent) throws -> Int {
-        try PersistenceCommandService.perform(in: modelContext) {
-            let linkedTasks = try BoundedQueryService.tasksLinked(
-                toEventID: event.id,
-                in: modelContext
-            )
-            let detachedCount = CalendarEventRules.detachTasks(from: event, in: linkedTasks)
-            modelContext.delete(event)
-            return detachedCount
         }
     }
 

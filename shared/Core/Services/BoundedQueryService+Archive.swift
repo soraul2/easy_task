@@ -149,25 +149,29 @@ extension BoundedQueryService {
         var upperBound: String
     }
 
-    @MainActor
-    static func archiveTasks(
+    struct ArchiveTaskCandidates {
+        var descriptor: FetchDescriptor<Task>
+        var include: (Task) -> Bool = { _ in true }
+    }
+
+    /// Both history screens use the same date precedence. Daily activity may
+    /// page these candidates before resolving all versions of each task ID.
+    static func archiveTaskCandidates(
         from startDayKey: String,
         through endDayKey: String,
-        basis: TaskHistoryDateBasis,
-        in context: ModelContext
-    ) throws -> [Task] {
+        basis: TaskHistoryDateBasis
+    ) -> [ArchiveTaskCandidates] {
         let doneStatus = TaskStatus.done.rawValue
-        let candidates: [Task]
         switch basis {
         case .planned:
-            candidates = try context.fetch(FetchDescriptor<Task>(
+            return [ArchiveTaskCandidates(descriptor: FetchDescriptor<Task>(
                 predicate: #Predicate<Task> { task in
                     task.supersededAt == nil &&
                         task.status == doneStatus &&
                         task.plannedDayKey >= startDayKey &&
                         task.plannedDayKey <= endDayKey
                 }
-            ))
+            ))]
         case .completed:
             guard let startDate = DayKey.date(from: startDayKey),
                   let endDate = DayKey.date(from: endDayKey) else {
@@ -181,10 +185,6 @@ extension BoundedQueryService {
                     (task.completedDayKey ?? "") >= startDayKey &&
                     (task.completedDayKey ?? "") <= endDayKey
             }
-            let completedDayDescriptor = FetchDescriptor<Task>(
-                predicate: completedDayPredicate
-            )
-            let completedDayTasks: [Task] = try context.fetch(completedDayDescriptor)
             let distantPast = Date.distantPast
             let completedAtPredicate = #Predicate<Task> { task in
                 task.supersededAt == nil &&
@@ -193,48 +193,43 @@ extension BoundedQueryService {
                     (task.completedAt ?? distantPast) >= startDate &&
                     (task.completedAt ?? distantPast) < endExclusive
             }
-            let completedAtDescriptor = FetchDescriptor<Task>(
-                predicate: completedAtPredicate
-            )
-            let completedAtTasks: [Task] = try context.fetch(completedAtDescriptor)
-
             let archivedDayPredicate = #Predicate<Task> { task in
-                (task.archivedDayKey ?? "") >= startDayKey &&
+                task.supersededAt == nil &&
+                    task.status == doneStatus &&
+                    task.completedDayKey == nil &&
+                    (task.archivedDayKey ?? "") >= startDayKey &&
                     (task.archivedDayKey ?? "") <= endDayKey
             }
-            let archivedDayDescriptor = FetchDescriptor<Task>(
-                predicate: archivedDayPredicate
-            )
-            let archivedDayTasks: [Task] = try context.fetch(archivedDayDescriptor)
-                .filter {
-                    $0.supersededAt == nil &&
-                        $0.status == doneStatus &&
-                        $0.completedDayKey == nil &&
-                        $0.completedAt == nil &&
-                        $0.archivedDayKey != nil
-                }
-
             let plannedDayPredicate = #Predicate<Task> { task in
-                task.plannedDayKey >= startDayKey &&
+                task.supersededAt == nil &&
+                    task.status == doneStatus &&
+                    task.completedDayKey == nil &&
+                    task.plannedDayKey >= startDayKey &&
                     task.plannedDayKey <= endDayKey
             }
-            let plannedDayDescriptor = FetchDescriptor<Task>(
-                predicate: plannedDayPredicate
-            )
-            let plannedDayTasks: [Task] = try context.fetch(plannedDayDescriptor)
-                .filter {
-                    $0.supersededAt == nil &&
-                        $0.status == doneStatus &&
-                        $0.completedDayKey == nil &&
-                        $0.completedAt == nil &&
-                        $0.archivedDayKey == nil
+            return [
+                ArchiveTaskCandidates(descriptor: FetchDescriptor(predicate: completedDayPredicate)),
+                ArchiveTaskCandidates(descriptor: FetchDescriptor(predicate: completedAtPredicate)),
+                ArchiveTaskCandidates(descriptor: FetchDescriptor(predicate: archivedDayPredicate)) {
+                    $0.completedAt == nil && $0.archivedDayKey != nil
+                },
+                ArchiveTaskCandidates(descriptor: FetchDescriptor(predicate: plannedDayPredicate)) {
+                    $0.completedAt == nil && $0.archivedDayKey == nil
                 }
-            candidates = completedDayTasks +
-                completedAtTasks +
-                archivedDayTasks +
-                plannedDayTasks
+            ]
         }
+    }
 
+    @MainActor
+    static func archiveTasks(
+        from startDayKey: String,
+        through endDayKey: String,
+        basis: TaskHistoryDateBasis,
+        in context: ModelContext
+    ) throws -> [Task] {
+        let doneStatus = TaskStatus.done.rawValue
+        let candidates = try archiveTaskCandidates(from: startDayKey, through: endDayKey, basis: basis)
+            .flatMap { try context.fetch($0.descriptor).filter($0.include) }
         let candidateIDs = Array(Set(candidates.map(\.id)))
         guard !candidateIDs.isEmpty else { return [] }
         let activeVersions = try context.fetch(FetchDescriptor<Task>(
@@ -243,19 +238,7 @@ extension BoundedQueryService {
                     candidateIDs.contains(task.id)
             }
         ))
-        var representatives: [UUID: Task] = [:]
-        for task in activeVersions {
-            guard let existing = representatives[task.id] else {
-                representatives[task.id] = task
-                continue
-            }
-            if task.updatedAt > existing.updatedAt ||
-                (task.updatedAt == existing.updatedAt &&
-                    task.instanceID.uuidString > existing.instanceID.uuidString) {
-                representatives[task.id] = task
-            }
-        }
-        return Array(representatives.values).filter {
+        return ArchiveQueryRules.representativeTasks(activeVersions).filter {
             let key = TaskHistoryDateRules.dayKey(for: $0, basis: basis)
             return $0.status == doneStatus && startDayKey <= key && key <= endDayKey
         }

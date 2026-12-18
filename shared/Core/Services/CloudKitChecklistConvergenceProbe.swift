@@ -112,7 +112,7 @@ extension CloudKitConvergenceProbe {
             context.insert(first)
             context.insert(second)
         }
-        log("LOCAL_CHECKLIST_SAVED token=\(token.uuidString)")
+        log("LOCAL_CHECKLIST_SAVED")
     }
 
     @MainActor
@@ -125,7 +125,7 @@ extension CloudKitConvergenceProbe {
         let markerTasks = tasks.filter { isChecklistTaskMarker($0, token: token) }
         let markerItems = items.filter(isChecklistItemMarker)
         guard markerTasks.count == tasks.count, markerItems.count == items.count else {
-            log("LOCAL_CHECKLIST_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("LOCAL_CHECKLIST_DELETE_SKIPPED")
             return
         }
 
@@ -137,10 +137,7 @@ extension CloudKitConvergenceProbe {
                 context.delete(task)
             }
         }
-        log(
-            "LOCAL_CHECKLIST_DELETED token=\(token.uuidString) " +
-                "tasks=\(markerTasks.count) items=\(markerItems.count)"
-        )
+        log("LOCAL_CHECKLIST_DELETED")
     }
 
     @MainActor

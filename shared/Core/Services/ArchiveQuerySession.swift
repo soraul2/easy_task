@@ -17,6 +17,7 @@ public final class ArchiveQuerySession {
     @ObservationIgnored private let changes: PersistenceViewRevision
     @ObservationIgnored private var loadedRevision: Int?
     @ObservationIgnored private var loadedDayKey: String?
+    @ObservationIgnored private var lastCleanDailyRequest: (revision: Int, day: String)?
     @ObservationIgnored private let context: ModelContext
     @ObservationIgnored private let dailyService: DailyActivityQueryService
     @ObservationIgnored private var appliedFilter = ArchiveFilter()
@@ -95,6 +96,15 @@ public final class ArchiveQuerySession {
     }
 
     public func refreshIfNeeded() {
+        // The view and its visibility observer can both request the initial
+        // page. Do not cancel the same read or erase a failure before the
+        // user can retry it. Edits, new revisions and explicit retries win.
+        if requestedFilter == appliedFilter, appliedFilter.contentMode == .dailyActivity,
+           isLoading || errorMessage != nil, !context.hasChanges,
+           let request = lastCleanDailyRequest, request.revision == changes.value,
+           request.day == DayKey.today {
+            return
+        }
         guard loadedRevision != changes.value || loadedDayKey != DayKey.today
                 || requestedFilter != appliedFilter || errorMessage != nil
                 || (appliedFilter.contentMode == .dailyActivity && context.hasChanges) else { return }
@@ -140,6 +150,7 @@ public final class ArchiveQuerySession {
 
     public func cancel() {
         if isLoading { loadedRevision = nil }
+        lastCleanDailyRequest = nil
         pendingSearch?.cancel()
         pendingLoad?.cancel()
         generation += 1
@@ -173,6 +184,7 @@ private extension ArchiveQuerySession {
         let requestGeneration = generation
         let requestRevision = changes.value
         let requestDayKey = DayKey.today
+        lastCleanDailyRequest = context.hasChanges ? nil : (requestRevision, requestDayKey)
         let filter = appliedFilter
         let canAppend = appending && loadedRevision == requestRevision && loadedDayKey == requestDayKey
         let before = canAppend ? nextBeforeDayKey : nil
@@ -182,6 +194,7 @@ private extension ArchiveQuerySession {
         pendingLoad = Swift.Task { [weak self] in
             guard let self else { return }
             do {
+                try Swift.Task.checkCancellation()
 #if DEBUG
                 if failNextPreviewLoad {
                     failNextPreviewLoad = false

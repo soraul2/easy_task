@@ -568,6 +568,68 @@ func goalArchiveCacheUpperWideningKeepsCompleteSpanningIntervals() async throws 
 }
 
 @Test @MainActor
+func goalArchiveCacheDuplicateAppearanceKeepsFailureUntilRetryOrNewSave() async throws {
+    let fixture = try GoalArchiveCacheFixture()
+    let probe = GoalArchiveCacheProbe()
+    let service = DailyActivityQueryService(context: fixture.context) { request in
+        try await probe.read(request, in: fixture.container)
+    }
+    let session = ArchiveQuerySession(context: fixture.context, dailyService: service)
+    defer { session.cancel() }
+    probe.failNext = true
+    session.apply(fixture.filter, debounceSearch: false)
+    await GoalArchiveCacheCompletion(session).wait()
+    let failure = try #require(session.errorMessage)
+    session.refreshIfNeeded()  // The view's first visibility notification.
+    #expect(!session.isLoading)
+    #expect(session.errorMessage == failure && session.records.isEmpty && !session.hasMore)
+    #expect(probe.requests.count == 1)
+    session.retry()
+    await GoalArchiveCacheCompletion(session).wait()
+    #expect(session.errorMessage == nil)
+    #expect(session.records.first?.activityEntries?.first?.evidence.progressSeconds == 600)
+    #expect(probe.requests.count == 2)
+
+    service.invalidate()
+    probe.failNext = true
+    session.refreshPreservingDepth()
+    await GoalArchiveCacheCompletion(session).wait()
+    #expect(session.errorMessage == failure && !session.records.isEmpty)
+    try PersistenceCommandService.perform(in: fixture.context) {
+        fixture.stop.occurredAt = fixture.day.addingTimeInterval(4_500)
+    }
+    session.refreshIfNeeded()
+    await GoalArchiveCacheCompletion(session).wait()
+    #expect(session.errorMessage == nil)
+    #expect(session.records.first?.activityEntries?.first?.evidence.progressSeconds == 900)
+    #expect(probe.requests.count == 4)
+}
+
+@Test @MainActor
+func goalArchiveCacheDuplicateAppearanceKeepsRunningReadAndAllowsCancellation() async throws {
+    let fixture = try GoalArchiveCacheFixture()
+    let gate = GoalArchiveCacheGate(blockedCalls: [0])
+    let service = DailyActivityQueryService(context: fixture.context) { request in
+        try await gate.read(request, in: fixture.container)
+    }
+    let session = ArchiveQuerySession(context: fixture.context, dailyService: service)
+    defer { session.cancel() }
+    session.apply(fixture.filter, debounceSearch: false)
+    await gate.waitForHeldCall(0)
+    session.refreshIfNeeded()
+    gate.release(0)
+    await GoalArchiveCacheCompletion(session).wait()
+    #expect(gate.requests.count == 1)
+    #expect(!session.records.isEmpty && session.errorMessage == nil)
+    session.refreshPreservingDepth()
+    session.cancel()
+    session.refreshIfNeeded()
+    #expect(session.isLoading)
+    await GoalArchiveCacheCompletion(session).wait()
+    #expect(!session.records.isEmpty && session.errorMessage == nil)
+}
+
+@Test @MainActor
 func goalArchiveCacheCurrentCancellationErrorSettlesSessionAndCanRetry() async throws {
     let fixture = try GoalArchiveCacheFixture()
     var calls = 0

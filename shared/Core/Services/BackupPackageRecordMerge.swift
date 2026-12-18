@@ -127,7 +127,6 @@ extension BackupPackageCodec {
         ))
     }
 
-    @MainActor
     static func mergeEvents(
         _ incoming: [CalendarEventDTO],
         context: ModelContext,
@@ -189,7 +188,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeTemplates(
         _ incoming: [TaskTemplateDTO],
         context: ModelContext,
@@ -247,7 +245,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeTemplateItems(
         _ incoming: [TaskTemplateItemDTO],
         context: ModelContext,
@@ -319,7 +316,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergePlacements(
         _ incoming: [TemplatePlacementDTO],
         context: ModelContext,
@@ -375,7 +371,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func mergeTasks(
         _ incoming: [TaskDTO],
         sourceFormatVersion: Int?,
@@ -442,7 +437,6 @@ extension BackupPackageCodec {
         }
     }
 
-    @MainActor
     static func apply(
         _ dto: TaskDTO,
         to task: Task,

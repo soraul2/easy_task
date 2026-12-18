@@ -133,17 +133,16 @@ wait_for_success() {
     result_line="$(grep -F 'PLANBASE_CKPROBE RESULT ' "$log_file" 2>/dev/null | tail -n 1 || true)"
     if [[ "$result_line" == *'"passed":true'* &&
           "$result_line" == *"\"role\":\"$role\""* ]]; then
-      cat "$log_file"
+      print "CloudKit $role passed."
       return 0
     fi
     if [[ "$result_line" == *'"passed":false'* &&
           "$result_line" == *"\"role\":\"$role\""* ]]; then
-      cat "$log_file" >&2
+      print -u2 "CloudKit $role failed."
       return 1
     fi
     if [[ -n "$process_id" ]] && ! kill -0 "$process_id" 2>/dev/null; then
       wait "$process_id" 2>/dev/null || true
-      cat "$log_file" >&2 || true
       print -u2 "CloudKit probe process exited before a $role result."
       return 1
     fi
@@ -151,7 +150,6 @@ wait_for_success() {
     (( elapsed += 1 ))
   done
 
-  cat "$log_file" >&2 || true
   print -u2 "CloudKit probe timed out waiting for local $role result."
   return 1
 }
@@ -268,7 +266,9 @@ fi
 
 print "[3/5] Installing iPhone app"
 xcrun devicectl device install app --device "$device_id" "$ios_app"
-print "Probe kind=$probe_kind tokens: macOS=$token_mac iPhone=$token_ios"
+# Retain the generated markers for manual cleanup without echoing them to the console.
+(umask 077; print "macOS=$token_mac iPhone=$token_ios" > "$log_root/cleanup-markers")
+print "Probe kind=$probe_kind"
 
 if [[ "$probe_kind" == "conflict" ]]; then
   print "[4/5] Writing deterministic conflict candidates"

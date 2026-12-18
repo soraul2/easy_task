@@ -4,7 +4,6 @@ import SwiftData
 /// A short-lived view of parents for one child merge stage. Create a new lookup
 /// after each parent merge or reconciliation; never retain it across a restore.
 /// Loading is lazy so untouched parent tables are neither fetched nor indexed.
-@MainActor
 @available(watchOS 11, *)
 final class BackupPackageParentLookup {
     private let context: ModelContext

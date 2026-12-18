@@ -129,6 +129,12 @@ public final class DailyActivityQueryService {
         }
     }
 
+    private func yieldAndValidate(_ source: DailyProgressReadSource, _ generation: Int,
+                                  reviewRevision: Int? = nil) async throws {
+        await Swift.Task.yield()
+        try validate(source: source, generation: generation, reviewRevision: reviewRevision)
+    }
+
     private func prepareProgressIndex(from lowerDate: Date, source: DailyProgressReadSource,
                                       generation: Int) async throws -> [UUID: TaskProgressProjection] {
         try validate(source: source, generation: generation)
@@ -168,6 +174,46 @@ public final class DailyActivityQueryService {
         }
     }
 
+    // The calendar math and locale-aware sort only need immutable values. Keep
+    // SwiftData objects on the owning actor, including pending editor changes.
+    @concurrent
+    private static func progressFacts(_ progress: [UUID: TaskProgressProjection],
+                                      from start: Date, through end: Date) async throws
+        -> [String: [UUID: DailyActivityEvidence]]
+    {
+        var facts: [String: [UUID: DailyActivityEvidence]] = [:]
+        let calendar = DayKey.calendar
+        var keys: [Date: String] = [:]
+        for (taskID, projection) in progress {
+            try Swift.Task.checkCancellation()
+            let progressByDay = DailyActivityRules.progressEvidenceByDay(
+                projection, from: start, through: end, calendar: calendar)
+            for (day, evidence) in progressByDay {
+                let key = keys[day] ?? DayKey.key(for: day, calendar: calendar)
+                keys[day] = key
+                facts[key, default: [:]][taskID] = evidence
+            }
+        }
+        return facts
+    }
+
+    @concurrent
+    private static func sortedEntries(_ entries: [DailyActivityEntry], matchedTaskIDs: Set<UUID>)
+        async throws -> [DailyActivityEntry]
+    {
+        try Swift.Task.checkCancellation()
+        return entries.sorted {
+            if matchedTaskIDs.contains($0.id) != matchedTaskIDs.contains($1.id) {
+                return matchedTaskIDs.contains($0.id)
+            }
+            if $0.evidence.completed != $1.evidence.completed { return $0.evidence.completed }
+            if $0.title != $1.title {
+                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
     private func window(from start: Date, through end: Date, filter: ArchiveFilter,
                         source: DailyProgressReadSource, generation: Int) async throws
         -> ArchiveQueryPage
@@ -176,14 +222,20 @@ public final class DailyActivityQueryService {
         let lower = DayKey.key(for: start)
         let upper = DayKey.key(for: end)
         let endExclusive = DayKey.addingDays(1, to: end)
-        var facts: [String: [UUID: DailyActivityEvidence]] = [:]
+        var facts = try await Self.progressFacts(progress, from: start, through: end)
+        try validate(source: source, generation: generation)
         let activities = try await fetch(
             FetchDescriptor<TaskCompletionActivity>(
                 predicate: #Predicate {
                     $0.supersededAt == nil && $0.activityDayKey >= lower && $0.activityDayKey <= upper
                 }, sortBy: [SortDescriptor(\TaskCompletionActivity.instanceID)]
             ))
-        for activity in activities {
+        var activityIDs: Set<UUID> = []
+        for (offset, activity) in activities.enumerated() {
+            if offset > 0, offset.isMultiple(of: batchSize) {
+                try await yieldAndValidate(source, generation)
+            }
+            activityIDs.insert(activity.taskId)
             guard let origin = TaskCompletionActivityOrigin(rawValue: activity.originRawValue) else {
                 continue
             }
@@ -196,21 +248,6 @@ public final class DailyActivityQueryService {
             }
         }
 
-        for (taskID, projection) in progress {
-            try Swift.Task.checkCancellation()
-            let progressByDay = DailyActivityRules.progressEvidenceByDay(
-                projection, from: start, through: end)
-            for (date, evidence) in progressByDay {
-                let key = DayKey.key(for: date)
-                var combined = facts[key, default: [:]][taskID, default: .init()]
-                combined.started = evidence.started
-                combined.progressSeconds = evidence.progressSeconds
-                combined.unknownProgress = evidence.unknownProgress
-                facts[key, default: [:]][taskID] = combined
-            }
-            await Swift.Task.yield()
-        }
-
         let focusCandidates = try await fetch(
             FetchDescriptor<FocusSession>(
                 predicate: #Predicate {
@@ -218,61 +255,62 @@ public final class DailyActivityQueryService {
                 },
                 sortBy: [SortDescriptor(\FocusSession.instanceID)]
             ))
-        var focusVersions: [FocusSession] = []
         for ids in chunks(Array(Set(focusCandidates.map(\.id)))) {
-            focusVersions += try await fetch(
+            let focusVersions = try await fetch(
                 FetchDescriptor<FocusSession>(
                     predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.id) },
                     sortBy: [SortDescriptor(\FocusSession.instanceID)]
                 ))
-        }
-        let focusRepresentatives = Dictionary(grouping: focusVersions, by: \.id).values.compactMap { rows in
-            rows.max {
-                if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
-                return $0.instanceID.uuidString < $1.instanceID.uuidString
+            for rows in Dictionary(grouping: focusVersions, by: \.id).values {
+                let representative = rows.max {
+                    if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
+                    return $0.instanceID.uuidString < $1.instanceID.uuidString
+                }
+                guard let session = representative, session.endedAt >= start, session.endedAt < endExclusive,
+                    session.focusedDurationSeconds > 0, session.endedAt >= session.startedAt,
+                    FocusSessionOutcome(rawValue: session.outcomeRawValue) != nil else { continue }
+                let key = DayKey.key(for: session.endedAt)
+                facts[key, default: [:]][session.taskId, default: .init()].focusSeconds +=
+                    session.focusedDurationSeconds
+                facts[key, default: [:]][session.taskId, default: .init()].focusSessionCount += 1
             }
-        }
-        for session in focusRepresentatives where session.endedAt >= start && session.endedAt < endExclusive {
-            guard session.focusedDurationSeconds > 0,
-                session.endedAt >= session.startedAt,
-                FocusSessionOutcome(rawValue: session.outcomeRawValue) != nil
-            else { continue }
-            let key = DayKey.key(for: session.endedAt)
-            facts[key, default: [:]][session.taskId, default: .init()].focusSeconds +=
-                session.focusedDurationSeconds
-            facts[key, default: [:]][session.taskId, default: .init()].focusSessionCount += 1
+            try await yieldAndValidate(source, generation)
         }
 
-        // Old records remain findable, but only if no canonical activity exists on any date.
-        let fallbackTasks = try BoundedQueryService.archiveTasks(
-            from: lower, through: upper, basis: .completed, in: context)
-        var IDsWithActivity = Set<UUID>()
-        for ids in chunks(fallbackTasks.map(\.id)) {
-            let rows = try await fetch(
-                FetchDescriptor<TaskCompletionActivity>(
-                    predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.taskId) },
-                    sortBy: [SortDescriptor(\TaskCompletionActivity.instanceID)]
-                ))
-            IDsWithActivity.formUnion(rows.map(\.taskId))
-        }
-        for task in fallbackTasks where !IDsWithActivity.contains(task.id) {
-            let key = TaskHistoryDateRules.completionDate(for: task).dayKey
-            facts[key, default: [:]][task.id, default: .init()].legacyCompletion = true
-        }
-
-        let taskIDs = Set(facts.values.flatMap { $0.keys })
-        var taskRows: [Task] = []
+        let legacyIDs = try await legacyCandidates(from: lower, through: upper,
+            excluding: activityIDs, source: source, generation: generation)
+        let taskIDs = Set(facts.values.flatMap { $0.keys }).union(legacyIDs)
+        let query = filter.normalizedSearchText
+        let hasSearch = !query.isEmpty
+        var tasks: [UUID: Task] = [:]
+        var checklistByTask: [UUID: [TaskChecklistItem]] = [:]
+        // Each ID belongs to exactly one batch, including all its active versions.
+        // Most batches are shorter than the page size and fetch() won't yield.
         for ids in chunks(Array(taskIDs)) {
-            taskRows += try await fetch(
+            let taskRows = try await fetch(
                 FetchDescriptor<Task>(
                     predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.id) },
                     sortBy: [SortDescriptor(\Task.instanceID)]
                 ))
+            for task in ArchiveQueryRules.representativeTasks(taskRows) {
+                tasks[task.id] = task
+                // Resolve the current representative once, even when a previous
+                // version is done and its current version was reopened.
+                if legacyIDs.contains(task.id), task.status == TaskStatus.done.rawValue {
+                    let key = TaskHistoryDateRules.completionDate(for: task).dayKey
+                    if lower <= key, key <= upper {
+                        facts[key, default: [:]][task.id, default: .init()].legacyCompletion = true
+                    }
+                }
+            }
+            if hasSearch {
+                for item in try TaskChecklistService.items(for: ids, in: context) {
+                    checklistByTask[item.taskId, default: []].append(item)
+                }
+            }
+            try await yieldAndValidate(source, generation)
         }
-        let tasks = Dictionary(
-            uniqueKeysWithValues: ArchiveQueryRules.representativeTasks(taskRows).map { ($0.id, $0) })
-        let checklist = try TaskChecklistService.items(for: Array(taskIDs), in: context)
-        let checklistByTask = Dictionary(grouping: checklist, by: \.taskId)
+        let reviewRevision = reviewChanges.value
         let reviews = try BoundedQueryService.archiveReviews(from: lower, through: upper, in: context)
         let attachments = try BoundedQueryService.archiveAttachments(
             reviewIDs: reviews.map(\.id), in: context)
@@ -293,21 +331,25 @@ public final class DailyActivityQueryService {
             }
         }
 
-        let query = filter.normalizedSearchText
-        let hasSearch = !query.isEmpty
         var records: [ArchiveDayRecord] = []
         for day in Set(facts.keys).union(reviewsByDay.keys).sorted(by: >) {
             let dayFacts = facts[day] ?? [:]
             let review = reviewsByDay[day]
-            let matchedTaskIDs = Set(
-                dayFacts.keys.filter { id in
-                    guard hasSearch, filter.scope.includesTasks else { return false }
-                    if let task = tasks[id] {
-                        return ArchiveQueryRules.matchesSearch(
-                            task, checklistItems: checklistByTask[id] ?? [], query: query)
+            var matchedTaskIDs: Set<UUID> = []
+            if hasSearch, filter.scope.includesTasks {
+                for (offset, id) in dayFacts.keys.enumerated() {
+                    if offset > 0, offset.isMultiple(of: batchSize) {
+                        try await yieldAndValidate(source, generation, reviewRevision: reviewRevision)
                     }
-                    return ArchiveQueryRules.contains("현재 작업 정보 없음", query: query)
-                })
+                    if let task = tasks[id] {
+                        if ArchiveQueryRules.matchesSearch(task, checklistItems: checklistByTask[id] ?? [], query: query) {
+                            matchedTaskIDs.insert(id)
+                        }
+                    } else if ArchiveQueryRules.contains("현재 작업 정보 없음", query: query) {
+                        matchedTaskIDs.insert(id)
+                    }
+                }
+            }
             let reviewMatch =
                 hasSearch && filter.scope.includesReviews
                 && (review.map { ArchiveQueryRules.matchesSearch($0, query: query) } ?? false)
@@ -317,8 +359,13 @@ public final class DailyActivityQueryService {
                 : ((filter.scope.includesTasks && !dayFacts.isEmpty)
                     || (filter.scope.includesReviews && review != nil))
             guard matches else { continue }
-            let entries = dayFacts.map { id, evidence in
-                DailyActivityEntry(
+            var unsorted: [DailyActivityEntry] = []
+            unsorted.reserveCapacity(dayFacts.count)
+            for (id, evidence) in dayFacts {
+                if !unsorted.isEmpty, unsorted.count.isMultiple(of: batchSize) {
+                    try await yieldAndValidate(source, generation, reviewRevision: reviewRevision)
+                }
+                unsorted.append(DailyActivityEntry(
                     id: id, title: tasks[id]?.title ?? "현재 작업 정보 없음", note: tasks[id]?.note,
                     evidence: evidence, canOpenTask: tasks[id] != nil,
                     matchingChecklistTitles: hasSearch
@@ -326,17 +373,10 @@ public final class DailyActivityQueryService {
                             ArchiveQueryRules.contains($0.title, query: query)
                         }.map(\.title) : [], searchQuery: query,
                     currentStatusRawValue: tasks[id]?.status
-                )
-            }.sorted {
-                if matchedTaskIDs.contains($0.id) != matchedTaskIDs.contains($1.id) {
-                    return matchedTaskIDs.contains($0.id)
-                }
-                if $0.evidence.completed != $1.evidence.completed { return $0.evidence.completed }
-                if $0.title != $1.title {
-                    return $0.title.localizedStandardCompare($1.title) == .orderedAscending
-                }
-                return $0.id.uuidString < $1.id.uuidString
+                ))
             }
+            let entries = try await Self.sortedEntries(unsorted, matchedTaskIDs: matchedTaskIDs)
+            try validate(source: source, generation: generation, reviewRevision: reviewRevision)
             records.append(
                 ArchiveDayRecord(
                     dayKey: day, tasks: entries.compactMap { tasks[$0.id] }, review: review,
@@ -348,13 +388,49 @@ public final class DailyActivityQueryService {
             records: records, attachments: attachments, blocks: blocks, nextBeforeDayKey: nil, hasMore: false)
     }
 
+    /// Old completions are visible only if there is no canonical activity
+    /// on any date. IDs with an activity in this window need no second lookup.
+    private func legacyCandidates(from lower: String, through upper: String,
+                                  excluding activityIDs: Set<UUID>, source: DailyProgressReadSource,
+                                  generation: Int) async throws -> Set<UUID> {
+        var candidates: Set<UUID> = []
+        for query in BoundedQueryService.archiveTaskCandidates(from: lower, through: upper, basis: .completed) {
+            var descriptor = query.descriptor
+            descriptor.sortBy = [SortDescriptor(\Task.instanceID)]
+            let rows = try await fetch(descriptor)
+            try validate(source: source, generation: generation)
+            for (offset, task) in rows.enumerated() {
+                if offset > 0, offset.isMultiple(of: batchSize) {
+                    try await yieldAndValidate(source, generation)
+                }
+                if !activityIDs.contains(task.id), query.include(task) {
+                    candidates.insert(task.id)
+                }
+            }
+        }
+        for ids in chunks(Array(candidates)) {
+            let rows = try await fetch(
+                FetchDescriptor<TaskCompletionActivity>(
+                    predicate: #Predicate { $0.supersededAt == nil && ids.contains($0.taskId) },
+                    sortBy: [SortDescriptor(\TaskCompletionActivity.instanceID)]
+                ))
+            candidates.subtract(rows.map(\.taskId))
+            try await yieldAndValidate(source, generation)
+        }
+        return candidates
+    }
+
     private func chunks(_ ids: [UUID]) -> [[UUID]] {
         stride(from: 0, to: ids.count, by: 100).map { Array(ids[$0..<min($0 + 100, ids.count)]) }
     }
 
     private func fetch<Model: PersistentModel>(_ descriptor: FetchDescriptor<Model>) async throws -> [Model] {
+        let startedClean = !context.hasChanges
         var result: [Model] = []
         try await batches(descriptor) { result += $0 }
+        // The saved fetch already applied its predicate. A save invalidates
+        // the request through the observed revision; only drafts need overlay.
+        if startedClean, !context.hasChanges { return result }
         // A batch yield can change a registered row without changing the
         // progress source (for example while an unrelated draft is pending).
         // Recheck the current window and overlay edits made during the scan.
@@ -373,6 +449,7 @@ public final class DailyActivityQueryService {
         _ source: FetchDescriptor<Model>,
         consume: ([Model]) -> Void
     ) async throws {
+        let generation = readerGeneration
         let pending = context.insertedModelsArray + context.changedModelsArray + context.deletedModelsArray
         let pendingIDs = Set(pending.compactMap { ($0 as? Model)?.persistentModelID })
         let deletedIDs = Set(context.deletedModelsArray.map(\.persistentModelID))
@@ -387,6 +464,9 @@ public final class DailyActivityQueryService {
             if page.fetchedCount < batchSize { break }
             offset += page.fetchedCount
             await Swift.Task.yield()
+            // A command may have deleted a registered row while this request
+            // was suspended. Reject it before reading any fields of that row.
+            guard generation == readerGeneration else { throw DailyActivityReadInvalidated.changed }
         }
         var seen = Set<PersistentIdentifier>()
         let pendingRows = try pending.compactMap { $0 as? Model }.filter {
@@ -477,26 +557,38 @@ private actor DailyProgressIndexReader {
             predicate: #Predicate {
                 $0.supersededAt == nil && $0.occurredAt >= lowerDate
             })
-        var taskIDs = Set<UUID>()
+        var groups: [UUID: [TaskProgressEventSnapshot]] = [:]
         try modelContext.enumerate(candidates, batchSize: 256) { event in
             try Swift.Task.checkCancellation()
-            if !identifiers.contains(event.persistentModelID) { taskIDs.insert(event.taskId) }
+            guard !identifiers.contains(event.persistentModelID),
+                  !existingTaskIDs.contains(event.taskId) else { return }
+            groups[event.taskId, default: []].append(TaskProgressEventSnapshot(event))
         }
+        var taskIDs = Set(groups.keys)
         taskIDs.formUnion(
             pending.filter { $0.supersededAt == nil && $0.occurredAt >= lowerDate }.map(\.taskId))
         taskIDs.subtract(existingTaskIDs)
-        let ids = Array(taskIDs)
-        var groups: [UUID: [TaskProgressEventSnapshot]] = [:]
-        for offset in stride(from: 0, to: ids.count, by: 100) {
-            let batch = Array(ids[offset..<min(offset + 100, ids.count)])
-            let descriptor = FetchDescriptor<TaskProgressEvent>(
-                predicate: #Predicate {
-                    $0.supersededAt == nil && batch.contains($0.taskId)
-                })
-            try modelContext.enumerate(descriptor, batchSize: 256) { event in
+        guard !taskIDs.isEmpty else { return [:] }
+
+        // Reuse the snapshots above. Only earlier history is missing, including
+        // starts before the window or older versions of an event already seen.
+        var earlier = FetchDescriptor<TaskProgressEvent>(
+            predicate: #Predicate { $0.supersededAt == nil && $0.occurredAt < lowerDate })
+        earlier.fetchLimit = 1
+        if try !modelContext.fetchIdentifiers(earlier).isEmpty {
+            let ids = Array(taskIDs)
+            for offset in stride(from: 0, to: ids.count, by: 100) {
                 try Swift.Task.checkCancellation()
-                guard !identifiers.contains(event.persistentModelID) else { return }
-                groups[event.taskId, default: []].append(TaskProgressEventSnapshot(event))
+                let batch = Array(ids[offset..<min(offset + 100, ids.count)])
+                let descriptor = FetchDescriptor<TaskProgressEvent>(
+                    predicate: #Predicate {
+                        $0.supersededAt == nil && $0.occurredAt < lowerDate && batch.contains($0.taskId)
+                    })
+                try modelContext.enumerate(descriptor, batchSize: 256) { event in
+                    try Swift.Task.checkCancellation()
+                    guard !identifiers.contains(event.persistentModelID) else { return }
+                    groups[event.taskId, default: []].append(TaskProgressEventSnapshot(event))
+                }
             }
         }
         for event in pending where taskIDs.contains(event.taskId) {
@@ -505,7 +597,7 @@ private actor DailyProgressIndexReader {
         var index: [UUID: TaskProgressProjection] = [:]
         for taskID in taskIDs {
             try Swift.Task.checkCancellation()
-            index[taskID] = TaskProgressEventRules.projection(snapshots: groups[taskID] ?? [])
+            index[taskID] = TaskProgressEventRules.projection(snapshots: groups.removeValue(forKey: taskID) ?? [])
         }
         return index
     }

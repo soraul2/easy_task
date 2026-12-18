@@ -10,6 +10,10 @@ enum PlanBaseLaunchEnvironment {
 #if DEBUG
         let processInfo = ProcessInfo.processInfo
         return processInfo.arguments.contains("--ui-testing")
+            // A hosted XCTest bundle has no UI launch arguments. Keep its
+            // background startup and widget requests on synthetic data too.
+            || processInfo.environment["XCTestBundlePath"] != nil
+            || processInfo.environment["XCTestConfigurationFilePath"] != nil
             // Xcode can relaunch an already-installed UI test target without
             // forwarding XCUIApplication launch arguments. The automation
             // socket remains present and keeps that relaunch off user data.
@@ -156,7 +160,7 @@ struct PlanBaseMobileApp: App {
                     PlanBaseLoadingView()
                         .accessibilityIdentifier("planbase-startup-loading")
                         .planBaseAccessibilityTextSizeFixture()
-                case .ready(let modelContainer, let context):
+                case .ready(_, let context):
                     Group {
 #if DEBUG
                         if Self.isCloudKitProbeRequested {
@@ -181,8 +185,7 @@ struct PlanBaseMobileApp: App {
 #endif
                     }
                     .planBaseAccessibilityTextSizeFixture()
-                    .modelContainer(modelContainer)
-                    .environment(\.modelContext, context)
+                    .planBaseStartupContext(context)
                 case .failed(let details):
                     PersistenceRecoveryView(details: details) {
                         startup.retry()
@@ -257,7 +260,7 @@ struct PlanBaseMobileApp: App {
 #endif
             return try await PlanBaseContainerFactory.makeAppPersistentAsync()
         } catch {
-            print("PlanBase 저장소를 열 수 없습니다: \(error.localizedDescription)")
+            print("PlanBase 저장소를 열 수 없습니다: \(CloudKitErrorDescription.diagnosticCode(for: error))")
             throw error
         }
     }
@@ -286,6 +289,20 @@ struct PlanBaseMobileApp: App {
         in modelContainer: ModelContainer
     ) throws {
         let arguments = ProcessInfo.processInfo.arguments
+        if PlanBaseLaunchEnvironment.isUITesting, arguments.contains("--ui-testing-related-recovery") {
+            let context = modelContainer.mainContext
+            let stamp = Date()
+            let task = TodoTask(title: "복구 시험 작업", plannedAt: stamp, order: 100)
+            let memo = Memo(content: "복구 시험 메모", preferredMode: .checklist)
+            context.insert(task)
+            context.insert(memo)
+            context.insert(TaskChecklistItem(taskId: task.id, title: "선택할 항목", order: 100,
+                                             updatedAt: stamp, supersededAt: stamp))
+            context.insert(MemoChecklistItem(memoId: memo.id, title: "남겨둘 항목", order: 100,
+                                             updatedAt: stamp, supersededAt: stamp))
+            try context.save()
+            return
+        }
         if PlanBaseLaunchEnvironment.isUITesting, arguments.contains("--ui-testing-discovery-fixtures") {
             try DiscoveryPreviewFixtures.seed(in: modelContainer.mainContext)
             return

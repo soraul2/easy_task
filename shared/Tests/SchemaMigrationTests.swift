@@ -297,23 +297,23 @@ func v3AttachmentPersistsInFileBackedStore() throws {
 @MainActor
 func versionedV1StoreMigratesToV2WithoutDataLoss() throws {
     try withTemporaryStore { storeURL in
-        let v1Schema = Schema(versionedSchema: EasyTaskSchemaV1.self)
-        let configuration = ModelConfiguration(
-            "PlanBaseV1",
-            schema: v1Schema,
-            url: storeURL,
-            allowsSave: true,
-            cloudKitDatabase: .none
-        )
-        let v1Container = try ModelContainer(
-            for: v1Schema,
-            configurations: configuration
-        )
-        try writeV1Fixture(to: v1Container, title: "v1 fixture")
+        try autoreleasepool {
+            let v1Schema = Schema(versionedSchema: EasyTaskSchemaV1.self)
+            let configuration = ModelConfiguration(
+                "PlanBaseV1",
+                schema: v1Schema,
+                url: storeURL,
+                allowsSave: true,
+                cloudKitDatabase: .none
+            )
+            let v1Container = try ModelContainer(
+                for: v1Schema,
+                configurations: configuration
+            )
+            try writeV1Fixture(to: v1Container, title: "v1 fixture")
+        }
 
-        let migrated = try PlanBaseContainerFactory.makePersistent(storeURL: storeURL)
-        try expectFixture(in: migrated, title: "v1 fixture")
-        try expectStableInstanceIdentityBackfill(in: migrated)
+        try expectStableInstanceIdentityBackfill(at: storeURL, title: "v1 fixture")
     }
 }
 
@@ -627,11 +627,11 @@ func compatibleV5StoreWithUnknownMigrationChecksumMigratesToCurrentWithoutDataLo
 @MainActor
 func existingUnversionedStoreOpensWithSchemaV1WithoutDataLoss() throws {
     try withTemporaryStore { storeURL in
-        try writeUnversionedV1Fixture(to: storeURL, title: "legacy fixture")
+        try autoreleasepool {
+            try writeUnversionedV1Fixture(to: storeURL, title: "legacy fixture")
+        }
 
-        let migrated = try PlanBaseContainerFactory.makePersistent(storeURL: storeURL)
-        try expectFixture(in: migrated, title: "legacy fixture")
-        try expectStableInstanceIdentityBackfill(in: migrated)
+        try expectStableInstanceIdentityBackfill(at: storeURL, title: "legacy fixture")
     }
 }
 
@@ -774,39 +774,41 @@ func migratedDuplicateLogicalIDsConvergeRegardlessOfInsertionOrder() throws {
 private func migratedDuplicateTaskWinner(reversed: Bool) throws -> String {
     var winnerTitle = ""
     try withTemporaryStore { storeURL in
-        let v1Schema = Schema(versionedSchema: EasyTaskSchemaV1.self)
-        let configuration = ModelConfiguration(
-            "PlanBaseV1Duplicates",
-            schema: v1Schema,
-            url: storeURL,
-            allowsSave: true,
-            cloudKitDatabase: .none
-        )
-        let v1Container = try ModelContainer(for: v1Schema, configurations: configuration)
-        let context = v1Container.mainContext
-        let day = try #require(DayKey.date(from: "2026-07-10"))
-        let logicalID = UUID(uuidString: "10000000-0000-0000-0000-000000000001")!
-        let timestamp = Date(timeIntervalSince1970: 100)
-        let first = EasyTaskSchemaV1.Task(
-            id: logicalID,
-            title: "alpha",
-            plannedAt: day,
-            order: 100,
-            createdAt: timestamp,
-            updatedAt: timestamp
-        )
-        let second = EasyTaskSchemaV1.Task(
-            id: logicalID,
-            title: "omega",
-            plannedAt: day,
-            order: 100,
-            createdAt: timestamp,
-            updatedAt: timestamp
-        )
-        for task in reversed ? [second, first] : [first, second] {
-            context.insert(task)
+        try autoreleasepool {
+            let v1Schema = Schema(versionedSchema: EasyTaskSchemaV1.self)
+            let configuration = ModelConfiguration(
+                "PlanBaseV1Duplicates",
+                schema: v1Schema,
+                url: storeURL,
+                allowsSave: true,
+                cloudKitDatabase: .none
+            )
+            let v1Container = try ModelContainer(for: v1Schema, configurations: configuration)
+            let context = v1Container.mainContext
+            let day = try #require(DayKey.date(from: "2026-07-10"))
+            let logicalID = UUID(uuidString: "10000000-0000-0000-0000-000000000001")!
+            let timestamp = Date(timeIntervalSince1970: 100)
+            let first = EasyTaskSchemaV1.Task(
+                id: logicalID,
+                title: "alpha",
+                plannedAt: day,
+                order: 100,
+                createdAt: timestamp,
+                updatedAt: timestamp
+            )
+            let second = EasyTaskSchemaV1.Task(
+                id: logicalID,
+                title: "omega",
+                plannedAt: day,
+                order: 100,
+                createdAt: timestamp,
+                updatedAt: timestamp
+            )
+            for task in reversed ? [second, first] : [first, second] {
+                context.insert(task)
+            }
+            try context.save()
         }
-        try context.save()
 
         let migrated = try PlanBaseContainerFactory.makePersistent(storeURL: storeURL)
         let migratedTasks = try migrated.mainContext.fetch(FetchDescriptor<Task>())
@@ -1103,7 +1105,16 @@ private func expectFixture(in container: ModelContainer, title: String) throws {
 }
 
 @MainActor
-private func expectStableInstanceIdentityBackfill(in container: ModelContainer) throws {
+private func expectStableInstanceIdentityBackfill(at url: URL, title: String) throws {
+    let first = try autoreleasepool { try migratedInstanceIDs(at: url, title: title) }
+    let reopened = try autoreleasepool { try migratedInstanceIDs(at: url, title: title) }
+    #expect(first == reopened)
+}
+
+@MainActor
+private func migratedInstanceIDs(at url: URL, title: String) throws -> [UUID] {
+    let container = try PlanBaseContainerFactory.makePersistent(storeURL: url)
+    try expectFixture(in: container, title: title)
     let context = container.mainContext
     let instanceIDs = [
         try #require(context.fetch(FetchDescriptor<CalendarEvent>()).first).instanceID,
@@ -1115,6 +1126,7 @@ private func expectStableInstanceIdentityBackfill(in container: ModelContainer) 
         try #require(context.fetch(FetchDescriptor<DiaryBlock>()).first).instanceID
     ]
     #expect(Set(instanceIDs).count == instanceIDs.count)
+    return instanceIDs
 }
 
 @MainActor

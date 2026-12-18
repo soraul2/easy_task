@@ -315,10 +315,7 @@ public enum CloudKitConvergenceProbe {
             return nil
         }
 
-        log(
-            "START kind=\(configuration.kind.rawValue) " +
-                "role=\(configuration.role.rawValue) token=\(configuration.token.uuidString)"
-        )
+        log("START")
         let result: CloudKitProbeRunResult
         do {
             switch configuration.kind {
@@ -473,7 +470,7 @@ extension CloudKitConvergenceProbe {
         try PersistenceCommandService.perform(in: context) {
             context.insert(event)
         }
-        log("LOCAL_SAVED token=\(token.uuidString)")
+        log("LOCAL_SAVED")
     }
 
     @MainActor
@@ -487,7 +484,7 @@ extension CloudKitConvergenceProbe {
                 event.note?.hasPrefix(token.uuidString) == true
         }
         guard markers.count == records.count else {
-            log("LOCAL_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("LOCAL_DELETE_SKIPPED")
             return
         }
         try PersistenceCommandService.perform(in: context) {
@@ -495,7 +492,7 @@ extension CloudKitConvergenceProbe {
                 context.delete(event)
             }
         }
-        log("LOCAL_DELETED token=\(token.uuidString) count=\(markers.count)")
+        log("LOCAL_DELETED")
     }
 
     @MainActor
@@ -587,15 +584,30 @@ extension CloudKitConvergenceProbe {
         return arguments[valueIndex]
     }
 
-    private static func emit(_ result: CloudKitProbeRunResult) {
+    // The shell probe reads only role and passed. Keep IDs, local snapshots
+    // and user-facing diagnostics in the in-process return value.
+    static func publicResult(_ result: CloudKitProbeRunResult) -> String {
+        struct Summary: Encodable {
+            let kind: CloudKitProbeKind
+            let role: CloudKitProbeRole
+            let passed: Bool
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let payload = (try? encoder.encode(result))
+        let summary = Summary(kind: result.kind, role: result.role, passed: result.passed)
+        return (try? encoder.encode(summary))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        log("RESULT \(payload)")
     }
 
-    static func log(_ message: String) {
+    static func emit(_ result: CloudKitProbeRunResult) {
+        writeLog("RESULT \(publicResult(result))")
+    }
+
+    static func log(_ phase: StaticString) {
+        writeLog(phase.description)
+    }
+
+    private static func writeLog(_ message: String) {
         logger.notice("\(message, privacy: .public)")
         print("\(logPrefix) \(message)")
         fflush(stdout)
@@ -642,7 +654,7 @@ extension CloudKitConvergenceProbe {
                     ]
                 )
             }
-            log("EXPORT_COMPLETED id=\(summary.identifier.uuidString) succeeded=true")
+            log("EXPORT_COMPLETED")
         case .timedOut:
             throw CocoaError(
                 .fileWriteUnknown,
@@ -717,12 +729,7 @@ extension CloudKitConvergenceProbe {
                   let startedAt = summary.startedAt,
                   startedAt >= earliestStartDate else { return }
 
-            log(
-                "EXPORT_EVENT id=\(summary.identifier.uuidString) " +
-                    "completed=\(summary.isCompleted) " +
-                    "succeeded=\(summary.succeeded) " +
-                    "error=\(summary.errorDescription ?? "none")"
-            )
+            log("EXPORT_EVENT")
 
             lock.lock()
             defer { lock.unlock() }

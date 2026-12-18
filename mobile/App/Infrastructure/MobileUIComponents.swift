@@ -51,7 +51,11 @@ struct MobileAdaptiveSplitView<Sidebar: View, Detail: View>: View {
                 if !usesColumns, sizeClass == .regular { sizeClass = .compact }
             }
             .onChange(of: usesColumns) { _, expanded in
-                if expanded { visibility = .all }
+                guard expanded else { return }
+                // During an iPad window resize the split view can still publish
+                // its collapsed visibility in this update. Restore both columns
+                // after that update, only when crossing back to a wide layout.
+                DispatchQueue.main.async { visibility = .all }
             }
         }
     }
@@ -92,6 +96,8 @@ struct MobileAdaptiveLayoutTestModifier: ViewModifier {
 enum MobileNoticeTone {
     case success, information, error
 
+    var accessibilityValue: String { self == .error ? "오류" : "" }
+
     var symbol: String {
         switch self {
         case .success: "checkmark.circle.fill"
@@ -127,7 +133,7 @@ struct MobileNoticeBanner: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message)
-        .accessibilityValue(tone == .error ? "오류" : "")
+        .accessibilityValue(tone.accessibilityValue)
         .onAppear { AccessibilityNotification.Announcement(message).post() }
         .onChange(of: message) { _, message in
             AccessibilityNotification.Announcement(message).post()

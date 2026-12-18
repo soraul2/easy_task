@@ -52,7 +52,7 @@ final class TaskLiveActivityCoordinator {
         while let request = pending {
             pending = nil
             do { try await reconcileOnce(request) }
-            catch { print("PlanBase Live Activity reconciliation failed: \(error)") }
+            catch { print("PlanBase Live Activity reconciliation failed: \(CloudKitErrorDescription.diagnosticCode(for: error))") }
 #if DEBUG
             NotificationCenter.default.post(name: Self.didReconcileNotification, object: nil)
 #endif
@@ -153,7 +153,7 @@ final class TaskLiveActivityCoordinator {
             observe(activity)
         } catch {
             // Permissions and foreground eligibility can change. A failed request is retryable.
-            print("PlanBase Live Activity request failed: \(error)")
+            print("PlanBase Live Activity request failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 
@@ -260,7 +260,7 @@ private enum TaskLiveActivityTimerAudit {
             try handle.seekToEnd()
             try handle.write(contentsOf: data)
         } catch {
-            print("Live timer audit write failed: \(error)")
+            print("Live timer audit write failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 }

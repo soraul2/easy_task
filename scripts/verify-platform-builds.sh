@@ -118,6 +118,7 @@ verify_privacy_manifest() {
 trap cleanup EXIT
 
 cd "$repo_root"
+unset SDKROOT
 
 if ! xcrun simctl list runtimes available | grep -q "watchOS"; then
   print -u2 \
@@ -126,10 +127,15 @@ if ! xcrun simctl list runtimes available | grep -q "watchOS"; then
 fi
 
 git diff --check
-swift test --scratch-path "$derived_root/SwiftPM"
-swift test --scratch-path "$derived_root/SwiftPM" -c release
+print "Offline stability runner checks"
+python3 -B scripts/tests/test_verify_stability.py
+print "SwiftPM Debug and Release (shared/Tests)"
+mac_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+SDKROOT="$mac_sdk" swift test --scratch-path "$derived_root/SwiftPM"
+SDKROOT="$mac_sdk" swift test --scratch-path "$derived_root/SwiftPM" -c release
 
 for configuration in Debug Release; do
+  print "iOS + embedded Watch, widgets and privacy manifests ($configuration)"
   xcodebuild -quiet \
     -project PlanBase.xcodeproj \
     -scheme PlanBase-iOS \
@@ -153,20 +159,51 @@ for configuration in Debug Release; do
   verify_privacy_manifest "$watch_app_path"
   verify_privacy_manifest "$watch_widget_path"
 
+  print "Standalone Watch scheme + complication and privacy manifests ($configuration)"
+  xcodebuild -quiet \
+    -project PlanBase.xcodeproj \
+    -scheme PlanBase-watchOS \
+    -configuration "$configuration" \
+    -destination "generic/platform=watchOS Simulator" \
+    -derivedDataPath "$derived_root/watchOS-$configuration" \
+    CODE_SIGNING_ALLOWED=NO \
+    build
+
+  standalone_watch="$derived_root/watchOS-$configuration/Build/Products/$configuration-watchsimulator/PlanBaseWatch.app"
+  standalone_widget="$standalone_watch/PlugIns/PlanBaseWatchWidgetExtension.appex"
+  verify_embedded_watch_app "$standalone_watch"
+  verify_embedded_widget "$standalone_widget" "com.soraul2.easytask.watchkitapp.widget"
+  verify_privacy_manifest "$standalone_watch"
+  verify_privacy_manifest "$standalone_widget"
+
+  print "macOS + widget and privacy manifests ($configuration)"
   xcodebuild -quiet \
     -project PlanBase.xcodeproj \
     -scheme PlanBase-macOS \
     -configuration "$configuration" \
+    -destination "generic/platform=macOS" \
     -derivedDataPath "$derived_root/macOS-$configuration" \
     CODE_SIGNING_ALLOWED=NO \
     build
 
-  macos_widget_path="$derived_root/macOS-$configuration/Build/Products/$configuration/PlanBase.app/Contents/PlugIns/PlanBaseWidgetExtension.appex"
+  macos_app_path="$derived_root/macOS-$configuration/Build/Products/$configuration/PlanBase.app"
+  macos_widget_path="$macos_app_path/Contents/PlugIns/PlanBaseWidgetExtension.appex"
   macos_widget_bundle_identifier="com.soraul2.easytask.widget"
   if [[ "$configuration" == "Debug" ]]; then
     macos_widget_bundle_identifier="com.soraul2.easytask.macos.widget"
   fi
   verify_embedded_widget "$macos_widget_path" "$macos_widget_bundle_identifier"
-  verify_privacy_manifest "$derived_root/macOS-$configuration/Build/Products/$configuration/PlanBase.app"
+  verify_privacy_manifest "$macos_app_path"
   verify_privacy_manifest "$macos_widget_path"
+  # Check the widget against every architecture in the Mac app, including
+  # configurations that would otherwise pick only the build host's CPU.
+  macos_archs="$(xcrun lipo -archs "$macos_app_path/Contents/MacOS/PlanBase")"
+  for macos_arch in ${=macos_archs}; do
+    if ! xcrun lipo "$macos_widget_path/Contents/MacOS/PlanBaseWidgetExtension" -verify_arch "$macos_arch"; then
+      print -u2 "Missing Mac widget architecture $macos_arch ($configuration)"
+      exit 1
+    fi
+  done
+  print "Verified Mac app and widget architectures ($configuration) $macos_archs"
 done
+print "Platform builds and shared tests passed. For simulator, desktop and workload tests, see scripts/verify-stability.py --help."

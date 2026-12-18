@@ -38,6 +38,15 @@ public enum TaskActivityBackfillService {
                                       isCancelled: isCancelled, stablePendingScope: false)
     }
 
+    // The detached import worker exclusively owns its context. Its cancellation
+    // probe cannot mutate pending activities, so retain the batched fast path.
+    static func backfillImport(
+        in context: ModelContext, isCancelled: () -> Bool
+    ) throws -> TaskActivityBackfillReport {
+        try backfillLegacyCompletions(in: context, createdAt: Date(),
+                                      isCancelled: isCancelled, stablePendingScope: true)
+    }
+
     private static func backfillLegacyCompletions(
         in context: ModelContext, createdAt: Date,
         isCancelled: () -> Bool, stablePendingScope: Bool
@@ -57,38 +66,11 @@ public enum TaskActivityBackfillService {
             .filter { seenPending.insert($0.persistentModelID).inserted }
         var offset = 0
         var report = TaskActivityBackfillReport()
-        var savedReader: ModelContext?
+        var pages = SavedTaskPages(context: context)
 
         while true {
             if isCancelled() { throw CancellationError() }
-            var descriptor = FetchDescriptor<Task>(
-                predicate: #Predicate<Task> { task in
-                    task.supersededAt == nil &&
-                        task.status == doneStatus &&
-                        task.completedAt != nil
-                },
-                sortBy: [SortDescriptor(\Task.instanceID)]
-            )
-            descriptor.fetchOffset = offset
-            descriptor.fetchLimit = batchSize
-            descriptor.includePendingChanges = false
-            // A saved-only fetch in a dirty context can replace pending model
-            // fields with stored values. Keep that read graph separate, without
-            // saving, restoring, or discarding the caller's pending changes.
-            let pageContext: ModelContext
-            if context.hasChanges {
-                if let savedReader {
-                    pageContext = savedReader
-                } else {
-                    let reader = ModelContext(context.container)
-                    reader.autosaveEnabled = false
-                    savedReader = reader
-                    pageContext = reader
-                }
-            } else {
-                pageContext = context
-            }
-            let batch = try pageContext.fetch(descriptor).map(SavedCompletionCandidate.init)
+            let batch = try pages.fetch(offset: offset).map(SavedCompletionCandidate.init)
             // A caller callback can also save changes and leave the context clean.
             // Only reuse a page's positive matches in the no-callback overload.
             let knownCompletions: Set<PersistentIdentifier> = stablePendingScope
@@ -136,6 +118,37 @@ public enum TaskActivityBackfillService {
             )
         }
         return report
+    }
+
+    /// Scoped to one synchronous pass. A saved-only fetch on a dirty context can
+    /// overwrite registered fields before the caller filters out pending rows.
+    /// Recheck on each page because the previous page may have inserted activity.
+    struct SavedTaskPages {
+        private let context: ModelContext
+        private var savedReader: ModelContext?
+
+        init(context: ModelContext) { self.context = context }
+
+        mutating func fetch(offset: Int) throws -> [Task] {
+            let doneStatus = TaskStatus.done.rawValue
+            var descriptor = FetchDescriptor<Task>(
+                predicate: #Predicate<Task> { task in
+                    task.supersededAt == nil &&
+                        task.status == doneStatus &&
+                        task.completedAt != nil
+                },
+                sortBy: [SortDescriptor(\Task.instanceID)]
+            )
+            descriptor.fetchOffset = offset
+            descriptor.fetchLimit = batchSize
+            descriptor.includePendingChanges = false
+            guard context.hasChanges else { return try context.fetch(descriptor) }
+            if let savedReader { return try savedReader.fetch(descriptor) }
+            let reader = ModelContext(context.container)
+            reader.autosaveEnabled = false
+            savedReader = reader
+            return try reader.fetch(descriptor)
+        }
     }
 }
 

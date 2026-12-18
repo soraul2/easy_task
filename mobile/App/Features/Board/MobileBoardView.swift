@@ -144,10 +144,20 @@ struct MobileBoardView: View {
         let tasks = boardTasks.filter { $0.modelContext != nil }
         let displayedTaskIDs = Set(tasks.map(\.id))
         NavigationStack {
-            boardLayout(tasks: tasks)
+            GeometryReader { space in
+                VStack(spacing: 0) {
+                    // Leave room for the quick-entry row at the largest text
+                    // size. The notice adapts to the remaining keyboard space.
+                    boardLayout(tasks: tasks)
+                        .frame(minHeight: min(112, space.size.height / 2))
+                        .clipped()
+                    // Interactive feedback must shrink the scroll viewport.
+                    if hasNoticeActions { statusNoticeOverlay }
+                }
+            }
             .background(AppTheme.background.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                statusNoticeOverlay
+                if !hasNoticeActions { statusNoticeOverlay }
             }
             .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: statusNotice)
             .navigationTitle("칸반")
@@ -287,6 +297,10 @@ struct MobileBoardView: View {
         }
     }
 
+    private var hasNoticeActions: Bool {
+        statusDestination != nil || completionUndo != nil
+    }
+
     @ViewBuilder
     private var statusNoticeOverlay: some View {
         if let statusNotice {
@@ -313,6 +327,8 @@ struct MobileBoardView: View {
         return { undoCompletion() }
     }
 
+    private enum BoardAnchor: Hashable { case quickAdd }
+
     @ViewBuilder
     private func boardLayout(tasks: [TodoTask]) -> some View {
         GeometryReader { geometry in
@@ -321,8 +337,12 @@ struct MobileBoardView: View {
                 && geometry.size.width >= minimumBoardColumnWidth * 3
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        boardControls(tasks: tasks, showsColumns: showsColumns)
+                    // Measure the fixed set of controls and columns together.
+                    // An outer lazy stack can underestimate the column height
+                    // during a resize and clamp the scroll offset. The task
+                    // rows inside each BoardTaskList remain lazy.
+                    VStack(spacing: 0) {
+                        boardControls(tasks: tasks, showsColumns: showsColumns, proxy: proxy)
                         if let carryoverSession {
                             CarryoverArrivalBanner(session: carryoverSession) { presentedSheet = .carryover }
                                 .padding(.horizontal, 16)
@@ -375,7 +395,7 @@ struct MobileBoardView: View {
     }
 
     @ViewBuilder
-    private func boardControls(tasks: [TodoTask], showsColumns: Bool) -> some View {
+    private func boardControls(tasks: [TodoTask], showsColumns: Bool, proxy: ScrollViewProxy) -> some View {
         BoardHeader(
             selectedDate: $selectedDate,
             isTodayBoard: isTodayBoard,
@@ -385,6 +405,7 @@ struct MobileBoardView: View {
         BoardQuickAdd(
             selectedDate: selectedDate,
             focusRequestID: quickAddFocusRequestID,
+            revealInput: { proxy.scrollTo(BoardAnchor.quickAdd, anchor: .top) },
             onAdd: addQuickTask,
             onAddedSavedTask: { title in
                 selectedStatus = .todo
@@ -393,8 +414,9 @@ struct MobileBoardView: View {
             onOpenSavedTasks: { presentedSheet = .savedTasks },
             onOpenTemplates: { presentedSheet = .templates }
         )
+        .id(BoardAnchor.quickAdd)
         BoardStatusPicker(
-            selectedStatus: $selectedStatus,
+            selectedStatus: Binding(get: { selectedStatus }, set: selectStatusFilter),
             taskCount: { status in tasks.filter { $0.status == status.rawValue }.count }
         )
         .opacity(showsColumns ? 0 : 1)
@@ -434,7 +456,7 @@ struct MobileBoardView: View {
                 }
             },
             progressText: progressText,
-            highlightedTaskID: highlightedTaskID
+            highlightedTaskID: $highlightedTaskID
         )
         .id(status)
     }
@@ -652,6 +674,21 @@ struct MobileBoardView: View {
         guard let message = pendingSheetNotice else { return }
         pendingSheetNotice = nil
         showBoardNotice(message)
+    }
+
+    private func selectStatusFilter(_ status: TaskStatus) {
+        selectedStatus = status
+        // Reaching the moved card by hand consumes the same shortcut. If it
+        // expired later the viewport could shift during a checklist tap.
+        // Keep cross-day navigation and the full completion undo window.
+        guard completionUndo == nil,
+              let destination = statusDestination, destination.status == status,
+              boardTasks.contains(where: {
+                  $0.modelContext != nil && $0.supersededAt == nil &&
+                  $0.id == destination.taskID && $0.status == status.rawValue
+              }) else { return }
+        clearBoardNotice()
+        highlightTask(destination.taskID)
     }
 
     private func showStatusDestination() {

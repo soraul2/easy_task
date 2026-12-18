@@ -3,8 +3,16 @@ import PlanBaseCore
 import SwiftData
 import SwiftUI
 
+// A reference keeps the last relative position across pane changes without
+// invalidating the entire archive on every scroll update.
+@MainActor
+final class MobileReviewPosition {
+    var target: (id: String, anchor: UnitPoint)?
+}
+
 struct MobileReviewDiscoveryView: View {
     @Bindable var state: ArchiveScreenState
+    let readingPosition: MobileReviewPosition
     var onOpenBoardDate: (Date) -> Void
     var onShowTheme: () -> Void
     @Environment(\.modelContext) private var context
@@ -52,6 +60,22 @@ struct MobileReviewDiscoveryView: View {
                         }) {
                             MobileArchiveImageCarousel(attachments: record.attachments, legacyFileNames: record.legacyFileNames)
                         }
+                        .onGeometryChange(for: CGFloat?.self) { proxy in
+                            guard let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) else { return nil }
+                            // Match the same point of the card and the viewport on restore.
+                            // A card that fills the viewport can have a negative span.
+                            let span = viewport.height - proxy.size.height
+                            guard abs(span) > 0.5 else { return nil }
+                            let fraction = -viewport.minY / span
+                            guard (0...1).contains(fraction) else { return nil }
+                            return fraction
+                        } action: { [id = record.id] fraction in
+                            if let fraction {
+                                readingPosition.target = (id, UnitPoint(x: 0.5, y: fraction))
+                            } else if readingPosition.target?.id == id {
+                                readingPosition.target = nil
+                            }
+                        }
                         .id(record.id)
                     }
                     ReviewDiscoveryFooter(session: state.reviewSession)
@@ -60,16 +84,12 @@ struct MobileReviewDiscoveryView: View {
                 .padding(16)
                 .padding(.bottom, MobileLayout.bottomTabClearance)
             }
-            .archiveRestoringScrollPosition(id: $state.reviewScrollDayKey)
+            .archiveRestoringScrollPosition(
+                id: $state.reviewScrollDayKey, initialTarget: readingPosition.target
+            )
             .scrollDismissesKeyboard(.interactively)
             .background(AppTheme.background)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if verticalSizeClass != .compact {
-                    ArchivePanePicker(selection: $state.pane)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .background(AppTheme.background)
-                }
-            }
+            .modifier(MobileArchivePaneHeader(selection: $state.pane))
             // Keep the drawer mode stable across rotation. Switching it can stall
             // search activation at accessibility sizes with increased contrast.
             .searchable(text: $state.reviewFilter.searchText,

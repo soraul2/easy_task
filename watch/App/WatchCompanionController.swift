@@ -26,7 +26,9 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
         super.init()
         do {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+            if WatchCompanionProtocol.exercisesSimulatorPair {
+                fileURL = URL.applicationSupportDirectory.appendingPathComponent("PairTest/watch-state.json")
+            } else if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
                 fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("WatchCompanionUITest-\(ProcessInfo.processInfo.processIdentifier)/state.json")
             } else {
                 fileURL = try WatchCompanionStateStore.fileURL()
@@ -51,7 +53,12 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
         scheduleNotification()
         publishWidget()
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
+        if WatchCompanionProtocol.exercisesSimulatorPair {
+            if ProcessInfo.processInfo.arguments.contains("--ui-testing-watch-offline") {
+                if state.pending.isEmpty { _ = addTask("연동 확인 작업") }
+                return
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
 #endif
         guard !activated, WCSession.isSupported() else { refresh(); return }
         activated = true
@@ -173,7 +180,9 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
 
     private func flush(requestSnapshot: Bool = false) {
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing") &&
+            (!WatchCompanionProtocol.exercisesSimulatorPair ||
+             ProcessInfo.processInfo.arguments.contains("--ui-testing-watch-offline")) { return }
 #endif
         let session = WCSession.default
         guard session.activationState == .activated, !sending,
@@ -184,7 +193,9 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
             let data = try WatchCompanionProtocol.encode(request)
             if session.isReachable {
                 sending = true
-                session.sendMessage([WatchCompanionProtocol.payloadKey: data], replyHandler: { [weak self] message in
+                // WCSession calls both blocks on its own operation queue. Do not
+                // inherit MainActor isolation at the callback entry point.
+                session.sendMessage([WatchCompanionProtocol.payloadKey: data], replyHandler: { @Sendable [weak self] message in
                     let responseData = message[WatchCompanionProtocol.payloadKey] as? Data
                     Swift.Task { @MainActor in
                         guard let self else { return }
@@ -192,7 +203,7 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
                         if let responseData { self.receive(responseData) }
                         else { self.issue = "iPhone 저장을 기다리고 있어요."; self.enqueueBackground(data) }
                     }
-                }, errorHandler: { [weak self] _ in
+                }, errorHandler: { @Sendable [weak self] _ in
                     Swift.Task { @MainActor in
                         self?.sending = false
                         self?.enqueueBackground(data)
@@ -203,6 +214,11 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
     }
 
     private func enqueueBackground(_ data: Data) {
+#if DEBUG
+        // The simulator supports foreground messages only. Leave the durable
+        // queue intact until the next reachability callback or app launch.
+        if WatchCompanionProtocol.exercisesSimulatorPair { return }
+#endif
         // Preserve order and avoid accumulating duplicate background transfers.
         guard WCSession.default.outstandingUserInfoTransfers.allSatisfy({
             $0.userInfo[WatchCompanionProtocol.payloadKey] == nil

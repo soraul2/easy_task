@@ -30,29 +30,19 @@ enum MobileBackupServiceError: LocalizedError, Equatable {
 struct MobileBackupExportArtifact: Equatable, Sendable {
     let packageURL: URL
     let cleanupDirectoryURL: URL
+    let message: String
 }
 
-final class MobileBackupPreparedImport: @unchecked Sendable {
-    enum Payload {
-        case package(BackupPackageContents)
-        case legacyJSON(BackupPayload)
-    }
-
-    let payload: Payload
+struct MobileBackupPreparedImport: Sendable {
+    let url: URL
     let cleanupDirectoryURL: URL
-
-    init(payload: Payload, cleanupDirectoryURL: URL) {
-        self.payload = payload
-        self.cleanupDirectoryURL = cleanupDirectoryURL
-    }
 }
 
 @MainActor
 protocol MobileBackupFileAdapter {
     func prepareImport(from sourceURL: URL) async throws -> MobileBackupPreparedImport
     func prepareExport(
-        contents: BackupPackageContents,
-        suggestedFileName: String
+        context: ModelContext, options: BackupExportOptions, suggestedFileName: String
     ) async throws -> MobileBackupExportArtifact
     func cleanup(directoryURL: URL) async
 }
@@ -63,108 +53,59 @@ final class SystemMobileBackupFileAdapter: MobileBackupFileAdapter {
         guard sourceURL.startAccessingSecurityScopedResource() else {
             throw MobileBackupServiceError.securityScopedAccessDenied
         }
-        defer {
-            sourceURL.stopAccessingSecurityScopedResource()
+        defer { sourceURL.stopAccessingSecurityScopedResource() }
+
+        let ext = sourceURL.pathExtension.lowercased()
+        guard ext == "easytaskbackup" || ext == "json" else {
+            throw MobileBackupServiceError.unsupportedSelection(sourceURL.lastPathComponent)
         }
 
-        let pathExtension = sourceURL.pathExtension.lowercased()
-        guard pathExtension == "easytaskbackup" || pathExtension == "json" else {
-            throw MobileBackupServiceError.unsupportedSelection(
-                sourceURL.lastPathComponent
-            )
-        }
-
-        return try await Swift.Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let cleanupDirectoryURL = fileManager.temporaryDirectory
-                .appendingPathComponent(
-                    "PlanBaseMobileImport-\(UUID().uuidString)",
-                    isDirectory: true
-                )
-            let destinationURL = cleanupDirectoryURL.appendingPathComponent(
-                sourceURL.lastPathComponent,
-                isDirectory: pathExtension != "json"
-            )
-
+        // Keep one stable, protected copy from the file provider for verification
+        // and the subsequent merge. The coordinator removes it on every exit.
+        let job = Swift.Task.detached(priority: .userInitiated) {
+            let files = FileManager.default
+            let directory = files.temporaryDirectory
+                .appendingPathComponent("PlanBaseMobileImport-\(UUID().uuidString)", isDirectory: true)
+            let url = directory.appendingPathComponent("selection.\(ext)", isDirectory: ext != "json")
             do {
-                try fileManager.createDirectory(
-                    at: cleanupDirectoryURL,
-                    withIntermediateDirectories: true
-                )
-                try fileManager.copyItem(at: sourceURL, to: destinationURL)
-
-                if pathExtension == "json" {
-                    let data = try Data(
-                        contentsOf: destinationURL,
-                        options: [.mappedIfSafe]
-                    )
-                    let payload = try BackupCodec.decode(data)
-                    return MobileBackupPreparedImport(
-                        payload: .legacyJSON(payload),
-                        cleanupDirectoryURL: cleanupDirectoryURL
-                    )
-                }
-
-                let contents = try BackupPackageCodec.read(from: destinationURL)
-                return MobileBackupPreparedImport(
-                    payload: .package(contents),
-                    cleanupDirectoryURL: cleanupDirectoryURL
-                )
+                try Swift.Task.checkCancellation()
+                try files.createDirectory(at: directory, withIntermediateDirectories: false,
+                                          attributes: [.protectionKey: FileProtectionType.complete])
+                try files.copyItem(at: sourceURL, to: url)
+                try Swift.Task.checkCancellation()
+                return MobileBackupPreparedImport(url: url, cleanupDirectoryURL: directory)
             } catch {
-                try? fileManager.removeItem(at: cleanupDirectoryURL)
-                if error is BackupPackageError || error is BackupServiceError {
-                    throw error
-                }
-                if error is DecodingError {
-                    throw MobileBackupServiceError.invalidBackupFormat
-                }
-                throw MobileBackupServiceError.fileOperation(
-                    error.localizedDescription
-                )
+                try? files.removeItem(at: directory)
+                throw error
             }
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
     }
 
     func prepareExport(
-        contents: BackupPackageContents,
-        suggestedFileName: String
+        context: ModelContext, options: BackupExportOptions, suggestedFileName: String
     ) async throws -> MobileBackupExportArtifact {
-        let transfer = MobileBackupContentsTransfer(contents)
-        return try await Swift.Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let cleanupDirectoryURL = fileManager.temporaryDirectory
-                .appendingPathComponent(
-                    "PlanBaseMobileExport-\(UUID().uuidString)",
-                    isDirectory: true
-                )
-            let packageURL = cleanupDirectoryURL.appendingPathComponent(
-                suggestedFileName,
-                isDirectory: true
+        let files = FileManager.default
+        let directory = files.temporaryDirectory
+            .appendingPathComponent("PlanBaseMobileExport-\(UUID().uuidString)", isDirectory: true)
+        let url = directory.appendingPathComponent(suggestedFileName, isDirectory: true)
+        do {
+            try files.createDirectory(at: directory, withIntermediateDirectories: false,
+                                      attributes: [.protectionKey: FileProtectionType.complete])
+            let estimate = try await BackupTransferService.export(
+                from: context, to: url, photos: options.photos, password: options.password
             )
-
-            do {
-                try fileManager.createDirectory(
-                    at: cleanupDirectoryURL,
-                    withIntermediateDirectories: true
-                )
-                try BackupPackageCodec.write(
-                    transfer.contents,
-                    to: packageURL
-                )
-                return MobileBackupExportArtifact(
-                    packageURL: packageURL,
-                    cleanupDirectoryURL: cleanupDirectoryURL
-                )
-            } catch {
-                try? fileManager.removeItem(at: cleanupDirectoryURL)
-                if error is BackupPackageError {
-                    throw error
-                }
-                throw MobileBackupServiceError.fileOperation(
-                    error.localizedDescription
-                )
-            }
-        }.value
+            try Swift.Task.checkCancellation()
+            return MobileBackupExportArtifact(packageURL: url, cleanupDirectoryURL: directory,
+                                              message: options.successMessage(estimate))
+        } catch {
+            await cleanup(directoryURL: directory)
+            throw error
+        }
     }
 
     func cleanup(directoryURL: URL) async {
@@ -174,24 +115,16 @@ final class SystemMobileBackupFileAdapter: MobileBackupFileAdapter {
     }
 }
 
-private final class MobileBackupContentsTransfer: @unchecked Sendable {
-    let contents: BackupPackageContents
-
-    init(_ contents: BackupPackageContents) {
-        self.contents = contents
-    }
-}
-
 enum MobileBackupPickerRequest: Identifiable, Equatable {
     case importBackup
-    case exportBackup(URL)
+    case exportBackup(MobileBackupExportArtifact)
 
     var id: String {
         switch self {
         case .importBackup:
             "import"
-        case .exportBackup(let url):
-            "export-\(url.path)"
+        case .exportBackup(let artifact):
+            "export-\(artifact.packageURL.path)"
         }
     }
 }
@@ -220,13 +153,19 @@ struct MobileBackupNotice: Identifiable, Equatable {
 @MainActor
 final class MobileBackupCoordinator: ObservableObject {
     @Published private(set) var isBusy = false
+    @Published private(set) var operation: Swift.Task<Void, Never>?
+
+    func cancelOperation() { operation?.cancel() }
     @Published var pickerRequest: MobileBackupPickerRequest?
     @Published var notice: MobileBackupNotice?
     @Published var isConfirmingFocusTerminationForImport = false
 
     private let fileAdapter: any MobileBackupFileAdapter
-    private var pendingExportArtifact: MobileBackupExportArtifact?
+    private var outstandingRequest: MobileBackupPickerRequest?
     private var focusSnapshotPendingImport: FocusActiveSessionSnapshot?
+    private var pendingUnlock: MobileBackupPreparedImport?
+    @Published var showsUnlock = false
+    @Published private(set) var unlockError: String?
 
     init(fileAdapter: (any MobileBackupFileAdapter)? = nil) {
         self.fileAdapter = fileAdapter ?? SystemMobileBackupFileAdapter()
@@ -236,12 +175,15 @@ final class MobileBackupCoordinator: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         notice = nil
+        outstandingRequest = .importBackup
         pickerRequest = .importBackup
     }
 
     func requestImport(context _: ModelContext) {
         guard !isBusy else { return }
         notice = nil
+        focusSnapshotPendingImport = nil
+        if PlanBaseLaunchEnvironment.isUITesting { requestImport(); return }
         do {
             guard let snapshot = try FocusSessionService.activeSnapshot() else {
                 requestImport()
@@ -254,31 +196,10 @@ final class MobileBackupCoordinator: ObservableObject {
         }
     }
 
-    func terminateFocusAndRequestImport(context: ModelContext) {
-        guard let snapshot = focusSnapshotPendingImport else { return }
+    func confirmFocusForImport() {
+        guard focusSnapshotPendingImport != nil else { return }
         isConfirmingFocusTerminationForImport = false
-        focusSnapshotPendingImport = nil
-
-        do {
-            if snapshot.phase == .breakTime {
-                let current = try FocusSessionService.activeSnapshot()
-                guard current?.sessionID == snapshot.sessionID,
-                      current?.revision == snapshot.revision else {
-                    throw FocusSessionServiceError.staleCommand
-                }
-                try FocusActiveSessionStore.clear()
-            } else {
-                _ = try FocusSessionService.endFocus(
-                    outcome: .interrupted,
-                    expectedSessionID: snapshot.sessionID,
-                    expectedRevision: snapshot.revision,
-                    in: context
-                )
-            }
-            requestImport()
-        } catch {
-            finishWithFailure(error)
-        }
+        requestImport()
     }
 
     func cancelFocusTerminationForImport() {
@@ -286,20 +207,27 @@ final class MobileBackupCoordinator: ObservableObject {
         focusSnapshotPendingImport = nil
     }
 
-    func requestExport(context: ModelContext) {
+    func requestExport(context: ModelContext, options: BackupExportOptions) {
         guard !isBusy else { return }
         isBusy = true
         notice = nil
 
-        Swift.Task { @MainActor in
+        operation = Swift.Task { @MainActor in
+            defer { operation = nil }
             do {
-                let contents = try BackupPackageCodec.makeContents(context: context)
                 let artifact = try await fileAdapter.prepareExport(
-                    contents: contents,
+                    context: context, options: options,
                     suggestedFileName: "planbase-backup-\(DayKey.today).easytaskbackup"
                 )
-                pendingExportArtifact = artifact
-                pickerRequest = .exportBackup(artifact.packageURL)
+                guard !Swift.Task.isCancelled else {
+                    await fileAdapter.cleanup(directoryURL: artifact.cleanupDirectoryURL)
+                    isBusy = false
+                    return
+                }
+                outstandingRequest = .exportBackup(artifact)
+                pickerRequest = outstandingRequest
+            } catch is CancellationError {
+                isBusy = false
             } catch {
                 finishWithFailure(error)
             }
@@ -311,36 +239,36 @@ final class MobileBackupCoordinator: ObservableObject {
         for request: MobileBackupPickerRequest,
         context: ModelContext
     ) {
+        // The sheet binding may clear before UIKit delivers the selected URL.
+        // The picker bridge owns the terminal result.
+        guard outstandingRequest == request else { return }
+        outstandingRequest = nil
         pickerRequest = nil
 
         switch request {
         case .importBackup:
             switch result {
             case .selected(let url):
-                Swift.Task { @MainActor in
+                operation = Swift.Task { @MainActor in
+                    defer { operation = nil }
                     await importSelectedURL(url, context: context)
                 }
             case .cancelled:
+                focusSnapshotPendingImport = nil
                 isBusy = false
             case .failed(let message):
                 finishWithFailure(MobileBackupServiceError.fileOperation(message))
             }
 
-        case .exportBackup:
-            let artifact = pendingExportArtifact
-            pendingExportArtifact = nil
+        case .exportBackup(let artifact):
             Swift.Task { @MainActor in
-                if let artifact {
-                    await fileAdapter.cleanup(
-                        directoryURL: artifact.cleanupDirectoryURL
-                    )
-                }
+                await fileAdapter.cleanup(directoryURL: artifact.cleanupDirectoryURL)
 
                 switch result {
                 case .selected:
                     notice = MobileBackupNotice(
                         kind: .success,
-                        message: "이미지 원본을 포함한 백업을 내보냈습니다."
+                        message: artifact.message
                     )
                 case .cancelled:
                     break
@@ -358,56 +286,73 @@ final class MobileBackupCoordinator: ObservableObject {
     }
 
     func importSelectedURL(_ url: URL, context: ModelContext) async {
-        var cleanupDirectoryURL: URL?
-
         do {
             let prepared = try await fileAdapter.prepareImport(from: url)
-            cleanupDirectoryURL = prepared.cleanupDirectoryURL
-            let message: String
-
-            switch prepared.payload {
-            case .package(let contents):
-                let report = try BackupPackageCodec.restoreMerging(
-                    contents,
-                    into: context
-                )
-                let recordCount = report.insertedRecords + report.updatedRecords
-                let attachmentCount = report.insertedAttachments
-                    + report.updatedAttachments
-                message = "백업을 병합했습니다. 데이터 \(recordCount)건, 이미지 \(attachmentCount)건 반영"
-
-            case .legacyJSON(let payload):
-                let report = try BackupPackageCodec.restoreLegacyJSONMerging(
-                    payload,
-                    into: context
-                )
-                let recordCount = report.merge.insertedRecords
-                    + report.merge.updatedRecords
-                let missingImageCount = Set(
-                    report.referencedImageFileNames
-                ).count
-                message = "JSON V1을 병합했습니다. 데이터 \(recordCount)건 반영 · 이미지 원본 미포함 \(missingImageCount)개"
-            }
-
-            if let cleanupDirectoryURL {
-                await fileAdapter.cleanup(directoryURL: cleanupDirectoryURL)
-            }
-            NotificationCenter.default.post(
-                name: PersistenceCommandService.dataChangedNotification,
-                object: context
-            )
-            notice = MobileBackupNotice(kind: .success, message: message)
+            await restore(prepared, password: nil, context: context)
+        } catch is CancellationError {
+            focusSnapshotPendingImport = nil
             isBusy = false
         } catch {
-            if let cleanupDirectoryURL {
-                await fileAdapter.cleanup(directoryURL: cleanupDirectoryURL)
-            }
             finishWithFailure(error)
         }
     }
 
+    func unlock(_ password: BackupPassword, context: ModelContext) {
+        guard let prepared = pendingUnlock, operation == nil else { return }
+        unlockError = nil
+        operation = Swift.Task { @MainActor in
+            defer { operation = nil }
+            await restore(prepared, password: password, context: context)
+        }
+    }
+
+    func cancelUnlock() {
+        if let operation {
+            operation.cancel()
+        } else if let prepared = pendingUnlock {
+            operation = Swift.Task { @MainActor in
+                defer { operation = nil }
+                await finishImport(prepared)
+            }
+        }
+    }
+
+    private func restore(
+        _ prepared: MobileBackupPreparedImport, password: BackupPassword?, context: ModelContext
+    ) async {
+        do {
+            let focus = PlanBaseLaunchEnvironment.isUITesting ? nil :
+                BackupFocusAuthorization(confirmed: focusSnapshotPendingImport)
+            let result = try await BackupTransferService.restore(
+                from: prepared.url, into: context, password: password, focus: focus
+            )
+            await finishImport(prepared)
+            notice = MobileBackupNotice(kind: .success, message: result.message)
+        } catch let error as BackupProtectionError
+                    where !Swift.Task.isCancelled && (error == .passwordRequired || error == .authenticationFailed) {
+            pendingUnlock = prepared
+            unlockError = error == .passwordRequired ? nil : error.localizedDescription
+            showsUnlock = true
+        } catch {
+            await finishImport(prepared)
+            if error is CancellationError || Swift.Task.isCancelled { return }
+            if error is DecodingError { finishWithFailure(MobileBackupServiceError.invalidBackupFormat) }
+            else { finishWithFailure(error) }
+        }
+    }
+
+    private func finishImport(_ prepared: MobileBackupPreparedImport) async {
+        pendingUnlock = nil
+        showsUnlock = false
+        unlockError = nil
+        focusSnapshotPendingImport = nil
+        await fileAdapter.cleanup(directoryURL: prepared.cleanupDirectoryURL)
+        isBusy = false
+    }
+
     private func finishWithFailure(_ error: Error) {
-        pendingExportArtifact = nil
+        focusSnapshotPendingImport = nil
+        outstandingRequest = nil
         pickerRequest = nil
         isBusy = false
         notice = MobileBackupNotice(
@@ -417,9 +362,54 @@ final class MobileBackupCoordinator: ObservableObject {
     }
 }
 
+struct MobileBackupUnlockView: View {
+    @Environment(\.modelContext) private var context
+    @ObservedObject var coordinator: MobileBackupCoordinator
+    @State private var password = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("백업을 내보낼 때 설정한 비밀번호를 입력하세요. 잊은 비밀번호는 복구할 수 없습니다.")
+                    SecureField("비밀번호", text: $password)
+                        .accessibilityIdentifier("backup-unlock-password")
+                        .disabled(coordinator.operation != nil)
+                    if let message = coordinator.unlockError {
+                        Text(message).foregroundStyle(.red)
+                            .accessibilityIdentifier("backup-unlock-error")
+                    }
+                    if coordinator.operation != nil { ProgressView("백업 확인 중") }
+                }
+            }
+            .navigationTitle("백업 잠금 해제")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("취소") {
+                        password = ""
+                        coordinator.cancelUnlock()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("가져오기") {
+                        guard let input = BackupPassword(password) else { return }
+                        password = ""
+                        coordinator.unlock(input, context: context)
+                    }
+                    .accessibilityIdentifier("backup-unlock-confirm")
+                    .disabled(!BackupPassword.accepts(password) || coordinator.operation != nil)
+                }
+            }
+        }
+        .onDisappear { password = "" }
+        .interactiveDismissDisabled()
+    }
+}
+
 struct MobileBackupDocumentPicker: UIViewControllerRepresentable {
     let request: MobileBackupPickerRequest
-    let onComplete: (MobileBackupPickerResult) -> Void
+    let onComplete: @MainActor (MobileBackupPickerResult) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onComplete: onComplete)
@@ -437,9 +427,9 @@ struct MobileBackupDocumentPicker: UIViewControllerRepresentable {
                 asCopy: false
             )
             picker.allowsMultipleSelection = false
-        case .exportBackup(let packageURL):
+        case .exportBackup(let artifact):
             picker = UIDocumentPickerViewController(
-                forExporting: [packageURL],
+                forExporting: [artifact.packageURL],
                 asCopy: true
             )
         }
@@ -452,11 +442,28 @@ struct MobileBackupDocumentPicker: UIViewControllerRepresentable {
         context: Context
     ) {}
 
+    @MainActor
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let onComplete: (MobileBackupPickerResult) -> Void
+        private var onComplete: (@MainActor (MobileBackupPickerResult) -> Void)?
 
-        init(onComplete: @escaping (MobileBackupPickerResult) -> Void) {
+        init(onComplete: @escaping @MainActor (MobileBackupPickerResult) -> Void) {
             self.onComplete = onComplete
+        }
+
+        deinit {
+            // Some Files sheets allow a swipe dismissal without sending a
+            // cancellation. The picker delegate is weak. Once it goes away
+            // a late selection can no longer arrive. Leave SwiftUI teardown
+            // before changing the published state or cleaning the export.
+            if let onComplete {
+                Swift.Task { @MainActor in onComplete(.cancelled) }
+            }
+        }
+
+        private func finish(_ result: MobileBackupPickerResult) {
+            let completion = onComplete
+            onComplete = nil
+            completion?(result)
         }
 
         func documentPicker(
@@ -464,14 +471,14 @@ struct MobileBackupDocumentPicker: UIViewControllerRepresentable {
             didPickDocumentsAt urls: [URL]
         ) {
             guard let url = urls.first else {
-                onComplete(.failed("선택한 파일을 확인할 수 없습니다."))
+                finish(.failed("선택한 파일을 확인할 수 없습니다."))
                 return
             }
-            onComplete(.selected(url))
+            finish(.selected(url))
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onComplete(.cancelled)
+            finish(.cancelled)
         }
     }
 

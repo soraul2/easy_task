@@ -170,6 +170,7 @@ public enum BackupPackageError: LocalizedError, Equatable {
     case attachmentChecksumMismatch(UUID)
     case packageTooLarge(actualBytes: Int, maximumBytes: Int)
     case metadataTooLarge(fileName: String, actualBytes: Int, maximumBytes: Int)
+    case pendingReferences
     case unresolvedLegacyAttachments(Int)
     case tooManyAttachments(actual: Int, maximum: Int)
     case identityCorruption(recordType: String, instanceID: UUID)
@@ -217,6 +218,8 @@ public enum BackupPackageError: LocalizedError, Equatable {
             return "백업 첨부 전체 크기가 제한을 초과했습니다. size=\(actualBytes), max=\(maximumBytes)"
         case .metadataTooLarge(let fileName, let actualBytes, let maximumBytes):
             return "백업 메타데이터 파일이 너무 큽니다. file=\(fileName), size=\(actualBytes), max=\(maximumBytes)"
+        case .pendingReferences:
+            return "연결된 기록을 아직 찾지 못해 백업을 중단했습니다. 동기화가 끝나면 다시 시도해 주세요. 원본은 그대로 보존됩니다."
         case .unresolvedLegacyAttachments(let count):
             return "이관되지 않은 기존 이미지 \(count)개가 있어 백업을 만들 수 없습니다. 앱을 다시 연 뒤 이미지를 확인하세요."
         case .tooManyAttachments(let actual, let maximum):

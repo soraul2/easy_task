@@ -1,8 +1,38 @@
 #if DEBUG
 import Foundation
+import os
 import SwiftData
 import Testing
 @testable import EasyTaskCore
+
+@Test @MainActor
+func responsivenessFixtureCommitsAllFamiliesTogetherAndReopens() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = ModelContext(container)
+    let commits = OSAllocatedUnfairLock(initialState: 0)
+    let observer = NotificationCenter.default.addObserver(
+        forName: ModelContext.didSave, object: context, queue: nil
+    ) { _ in commits.withLock { $0 += 1 } }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    try ResponsivenessPreviewFixtures.seed(in: context)
+    let commitCount = commits.withLock { $0 }
+    #expect(commitCount == 1)
+    let reader = ModelContext(container)
+    try ResponsivenessPreviewFixtures.seed(in: reader)
+    #expect(try reader.fetchCount(FetchDescriptor<EasyTaskCore.Task>()) == 3_000)
+    #expect(try reader.fetchCount(FetchDescriptor<TaskProgressEvent>()) == 6_000)
+    #expect(try reader.fetchCount(FetchDescriptor<TaskTemplate>()) == 1_000)
+    #expect(try reader.fetchCount(FetchDescriptor<TaskTemplateItem>()) == 1_000)
+    #expect(try reader.fetchCount(FetchDescriptor<CalendarEvent>()) == 180)
+    #expect(try reader.fetchCount(FetchDescriptor<Memo>()) == 200)
+    let completions = try reader.fetch(FetchDescriptor<TaskCompletionActivity>())
+    #expect(completions.count == 2_760)
+    #expect(Set(completions.map(\.taskId)).count == completions.count)
+    #expect(completions.allSatisfy {
+        $0.id == TaskActivityRules.logicalID(taskID: $0.taskId, activityDayKey: $0.activityDayKey)
+            && TaskActivityService.isValidCapture($0)
+    })
+}
 
 /// Opt-in, optimized local-store microbenchmarks. These do not measure rendered frames.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["PLANBASE_RESPONSIVENESS_PERFORMANCE"] == "1"))

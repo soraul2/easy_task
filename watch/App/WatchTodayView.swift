@@ -328,7 +328,7 @@ struct WatchTodayView: View {
                 forceWrite: forceWrite
             )
         } catch {
-            print("PlanBase Watch 위젯 갱신 실패: \(error.localizedDescription)")
+            print("PlanBase Watch 위젯 갱신 실패: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
     }
 

@@ -307,12 +307,7 @@ public enum CloudKitSyncService {
 
         let eventError = event.error
         if let eventError, event.endDate != nil, !event.succeeded {
-            let eventKind = kind(for: event.type).rawValue
-            let eventIdentifier = event.identifier.uuidString
-            let diagnostic = CloudKitErrorDescription.diagnosticDescription(for: eventError)
-            logger.error(
-                "CloudKit \(eventKind, privacy: .public) event \(eventIdentifier, privacy: .public) failed: \(diagnostic, privacy: .public)"
-            )
+            logFailure(kind: kind(for: event.type), error: eventError)
         }
 
         return CloudKitSyncEventSummary(
@@ -325,6 +320,11 @@ public enum CloudKitSyncService {
             errorDescription: eventError.map(CloudKitErrorDescription.userFacingDescription),
             isSystemDeferred: eventError.map(CloudKitErrorDescription.isSystemDeferred) ?? false
         )
+    }
+
+    static func logFailure(kind: CloudKitSyncEventKind, error: any Error) {
+        let diagnostic = CloudKitErrorDescription.diagnosticDescription(for: error)
+        logger.error("CloudKit \(kind.rawValue, privacy: .public) failed: \(diagnostic, privacy: .public)")
     }
 
     public static func shouldReconcile(after summary: CloudKitSyncEventSummary) -> Bool {
@@ -350,6 +350,7 @@ public enum CloudKitSyncService {
                 context: context,
                 saveChanges: false,
                 backfillLegacyTaskActivity: false,
+                scope: .live,
                 inspectDiaryAttachment: DiaryAttachmentService.inspectReusingSuccessfulDecode
             )
         }

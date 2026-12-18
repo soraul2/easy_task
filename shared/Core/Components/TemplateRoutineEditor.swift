@@ -1,9 +1,6 @@
 #if os(iOS) || os(macOS)
 import SwiftData
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 @available(watchOS 11, *)
 struct TemplateEditorRequest: Identifiable {
@@ -13,6 +10,13 @@ struct TemplateEditorRequest: Identifiable {
     var drafts: [TemplateTaskDraft]
     var favorite: Bool = false
     var adjustment = false
+}
+
+// Each list row hosts its fields independently. Retain focus by draft
+// identity when rows are added, removed or reordered.
+private enum TemplateRoutineField: Hashable {
+    case name
+    case title(UUID), note(UUID), checklist(UUID), estimate(UUID), tags(UUID)
 }
 
 @available(watchOS 11, *)
@@ -28,7 +32,7 @@ struct TemplateRoutineEditor: View {
     @State private var failure: String?
     @State private var showsDiscard = false
     @State private var saveAsCopy = false
-    @FocusState private var nameFocused: Bool
+    @FocusState private var focusedField: TemplateRoutineField?
 
     init(request: TemplateEditorRequest, onSaved: @escaping (String) -> Void,
          onAdjusted: @escaping ([TemplateTaskDraft]) -> Void) {
@@ -75,7 +79,7 @@ struct TemplateRoutineEditor: View {
                             .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                     } else {
                         TextField("템플릿 이름", text: $name)
-                            .focused($nameFocused)
+                            .focused($focusedField, equals: .name)
                             .accessibilityIdentifier("template-draft-name")
                         Toggle("즐겨찾기", isOn: $favorite)
                     }
@@ -86,7 +90,7 @@ struct TemplateRoutineEditor: View {
                 }
                 Section {
                     ForEach($drafts) { $draft in
-                        TemplateRoutineDraftRow(draft: $draft,
+                        TemplateRoutineDraftRow(draft: $draft, focusedField: $focusedField,
                             canMoveUp: drafts.first?.id != draft.id,
                             canMoveDown: drafts.last?.id != draft.id,
                             onMove: { offset in move(draft.id, by: offset) },
@@ -113,6 +117,10 @@ struct TemplateRoutineEditor: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
+            .planBaseKeyboardActions(isPresented: focusedField != nil) {
+                Button("키보드 닫기") { focusedField = nil }
+                    .accessibilityIdentifier("template-editor-keyboard-dismiss")
+            }
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -125,15 +133,6 @@ struct TemplateRoutineEditor: View {
                         .disabled(!isValid)
                         .accessibilityIdentifier("template-draft-save")
                 }
-                #if os(iOS)
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("키보드 닫기") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                    .accessibilityIdentifier("template-editor-keyboard-dismiss")
-                }
-                #endif
             }
         }
         .tint(AppTheme.accent)
@@ -185,6 +184,7 @@ struct TemplateRoutineEditor: View {
 @available(watchOS 11, *)
 private struct TemplateRoutineDraftRow: View {
     @Binding var draft: TemplateTaskDraft
+    let focusedField: FocusState<TemplateRoutineField?>.Binding
     var canMoveUp: Bool
     var canMoveDown: Bool
     var onMove: (Int) -> Void
@@ -195,6 +195,7 @@ private struct TemplateRoutineDraftRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("작업 제목", text: $draft.title)
+                .focused(focusedField, equals: .title(draft.id))
                 .font(.headline)
                 .accessibilityIdentifier("template-editor-task-title")
             HStack {
@@ -212,16 +213,19 @@ private struct TemplateRoutineDraftRow: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.large)
-            DisclosureGroup("메모·체크리스트·추가 정보", isExpanded: $expanded) {
+            DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField("메모", text: $draft.note, axis: .vertical).lineLimit(2...5)
+                        .focused(focusedField, equals: .note(draft.id))
                     TextField("체크리스트 · 한 줄에 하나씩", text: Binding(
                         get: { draft.checklistTitles.joined(separator: "\n") },
                         set: { draft.checklistTitles = $0.components(separatedBy: .newlines) }
                     ), axis: .vertical).lineLimit(2...8)
+                        .focused(focusedField, equals: .checklist(draft.id))
                     HStack {
                         Text("예상 시간")
                         TextField("선택 입력", text: $estimatedText)
+                            .focused(focusedField, equals: .estimate(draft.id))
                             .accessibilityLabel("\(draft.title) 예상 시간, 분")
                             #if os(iOS)
                             .keyboardType(.numberPad)
@@ -236,11 +240,26 @@ private struct TemplateRoutineDraftRow: View {
                         Text("없음").tag(nil as String?)
                         ForEach(TaskPriority.allCases) { Text($0.title).tag(Optional($0.rawValue)) }
                     }
+                    #if os(iOS)
+                    // In a List the automatic picker can claim taps anywhere
+                    // in the row, including the disclosure label above it.
+                    .pickerStyle(.menu)
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("template-editor-priority")
+                    #endif
                     TextField("태그 · 쉼표로 구분", text: Binding(
                         get: { draft.tags.joined(separator: ", ") },
                         set: { draft.tags = $0.components(separatedBy: ",") }
                     ))
+                    .focused(focusedField, equals: .tags(draft.id))
                 }.padding(.top, 10)
+            } label: {
+                Text("메모·체크리스트·추가 정보")
+                    #if os(iOS)
+                    .frame(maxWidth: .infinity, minHeight: PlanBaseControlMetrics.minimumTargetSize,
+                           alignment: .leading)
+                    .contentShape(Rectangle())
+                    #endif
             }
             .font(.subheadline)
         }

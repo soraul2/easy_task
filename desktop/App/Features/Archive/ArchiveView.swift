@@ -17,6 +17,10 @@ struct ArchiveView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var message: String?
     @State private var showingFilter = false
+    @State private var showingRecovery = false
+    @State private var showingExportOptions = false
+    @State private var exportOptions: BackupExportOptions?
+    @State private var backupOperation: Swift.Task<Void, Never>?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -212,6 +216,19 @@ struct ArchiveView: View {
                 session: state.querySession?.makeDaySession() ?? ArchiveQuerySession(context: modelContext),
                 onOpenBoardDate: onOpenBoardDate)
         }
+        .overlay {
+            if let backupOperation {
+                BackupTransferProgressView { backupOperation.cancel() }
+            }
+        }
+        .sheet(isPresented: $showingExportOptions, onDismiss: {
+            guard let options = exportOptions else { return }
+            exportOptions = nil
+            runBackup(options: options)
+        }) {
+            BackupExportOptionsView { exportOptions = $0 }
+        }
+        .sheet(isPresented: $showingRecovery) { RelatedDataRecoveryView() }
         .sheet(item: $selectedTask) { selection in
             TaskRecordSheet(selection: selection)
         }
@@ -262,14 +279,17 @@ struct ArchiveView: View {
 
             Menu {
                 Button {
-                    exportBackup()
+                    showingExportOptions = true
                 } label: {
                     Label("백업 내보내기", systemImage: "square.and.arrow.up")
                 }
                 Button {
-                    importBackup()
+                    runBackup(options: nil)
                 } label: {
                     Label("백업 가져오기", systemImage: "square.and.arrow.down")
+                }
+                Button { showingRecovery = true } label: {
+                    Label("숨겨진 기록 복구", systemImage: "arrow.uturn.backward.circle")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -278,6 +298,7 @@ struct ArchiveView: View {
                     .calendarToolbarButtonBackground()
             }
             .buttonStyle(.plain)
+            .disabled(backupOperation != nil)
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .accessibilityLabel("기록 및 백업 메뉴")
@@ -366,30 +387,27 @@ struct ArchiveView: View {
         return arguments[valueIndex] == "activity"
     }
 
-    private func exportBackup() {
-        do {
-            switch try BackupService.exportPackage(context: modelContext) {
-            case .completed(let completionMessage):
-                message = completionMessage
-            case .cancelled:
+    private func runBackup(options: BackupExportOptions?) {
+        guard backupOperation == nil else { return }
+        message = nil
+        backupOperation = Swift.Task { @MainActor in
+            defer { backupOperation = nil }
+            do {
+                let result: BackupServiceResult
+                if let options {
+                    result = try await BackupService.exportPackage(context: modelContext, options: options)
+                } else {
+                    result = try await BackupService.importBackup(context: modelContext)
+                }
+                if case .completed(let status) = result {
+                    message = status
+                    if options == nil { state.querySession?.refreshPreservingDepth() }
+                }
+            } catch is CancellationError {
                 message = nil
+            } catch {
+                message = error.localizedDescription
             }
-        } catch {
-            message = "내보내기 실패: \(error.localizedDescription)"
-        }
-    }
-
-    private func importBackup() {
-        do {
-            switch try BackupService.importBackup(context: modelContext) {
-            case .completed(let completionMessage):
-                message = completionMessage
-                state.querySession?.refreshPreservingDepth()
-            case .cancelled:
-                message = nil
-            }
-        } catch {
-            message = "가져오기 실패: \(error.localizedDescription)"
         }
     }
 }

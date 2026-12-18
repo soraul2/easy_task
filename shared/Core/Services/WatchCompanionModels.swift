@@ -2,6 +2,18 @@ import Foundation
 
 /// Value-only protocol shared with watchOS 10. No SwiftData model crosses the wire.
 public enum WatchCompanionProtocol {
+#if DEBUG
+    /// Only the two disposable simulators started by the regression script
+    /// may use WatchConnectivity while the synthetic UI store is active.
+    public static var exercisesSimulatorPair: Bool {
+#if targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("--ui-testing") && args.contains("--ui-testing-watch-pair")
+#else
+        false
+#endif
+    }
+#endif
     public static let version = 1
     public static let payloadKey = "planbase.watch.companion.v1"
     public static let maximumPayloadBytes = 60_000

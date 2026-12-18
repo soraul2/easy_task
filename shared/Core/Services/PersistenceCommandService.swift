@@ -204,6 +204,13 @@ public enum PersistenceCommandService {
         postChanges(state.committed, in: context)
     }
 
+    /// A private context committed successfully. Observers scoped to the UI
+    /// context must invalidate their snapshots without saving pending edits.
+    @MainActor
+    static func publishExternalSave(in context: ModelContext, domains: PersistenceChangeDomains = .all) {
+        postChanges(.unknown(in: domains), in: context)
+    }
+
     @MainActor
     private static func postChanges(_ changes: PersistenceChangeSummary, in context: ModelContext) {
         guard !changes.domains.isEmpty else { return }

@@ -83,7 +83,7 @@ private extension CloudKitConvergenceProbe {
         try PersistenceCommandService.perform(in: context) {
             context.insert(marker)
         }
-        log("FOCUS_LOCAL_SAVED token=\(token.uuidString)")
+        log("FOCUS_LOCAL_SAVED")
     }
 
     @MainActor
@@ -91,7 +91,7 @@ private extension CloudKitConvergenceProbe {
         let records = try focusMarkers(token: token, context: context)
         let markers = records.filter(isFocusMarker)
         guard markers.count == records.count else {
-            log("FOCUS_LOCAL_DELETE_SKIPPED token=\(token.uuidString) collision=true")
+            log("FOCUS_LOCAL_DELETE_SKIPPED")
             return
         }
         try PersistenceCommandService.perform(in: context) {
@@ -99,7 +99,7 @@ private extension CloudKitConvergenceProbe {
                 context.delete(marker)
             }
         }
-        log("FOCUS_LOCAL_DELETED token=\(token.uuidString) count=\(markers.count)")
+        log("FOCUS_LOCAL_DELETED")
     }
 
     @MainActor

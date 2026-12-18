@@ -46,7 +46,7 @@ private struct MobileCalendarDaySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var eventEditorRoute: MobileEventEditorRoute?
-    @State private var pendingDeleteEvent: CalendarEvent?
+    @State private var pendingDeleteEvent: CalendarEventEditSnapshot?
     @State private var pendingDeletePlacement: TemplatePlacement?
     @State private var showingDeleteConfirmation = false
     @State private var showingPlacementDeleteConfirmation = false
@@ -199,17 +199,14 @@ private struct MobileCalendarDaySheet: View {
                     )
                 case .edit(let event):
                     MobileEventEditorSheet(
-                        initialDate: event.startAt,
-                        event: event,
+                        initialDate: event.draft.startAt,
+                        original: event,
                         onComplete: { pendingEditorNotice = $0 }
                     )
-                case .duplicate(let event, let targetDate):
+                case .duplicate(let draft):
                     MobileEventEditorSheet(
-                        initialDate: targetDate,
-                        duplicateDraft: CalendarEventReuseRules.duplicateDraft(
-                            from: event,
-                            targetStartAt: targetDate
-                        ),
+                        initialDate: draft.startAt,
+                        duplicateDraft: draft,
                         onComplete: { pendingEditorNotice = $0 }
                     )
                 }
@@ -260,7 +257,7 @@ private struct MobileCalendarDaySheet: View {
     private func eventActions(_ event: CalendarEvent) -> some View {
         HStack(spacing: 4) {
             Button {
-                eventEditorRoute = .edit(event)
+                eventEditorRoute = .edit(CalendarEventEditSnapshot(event))
             } label: {
                 Image(systemName: "pencil")
                     .frame(width: 44, height: 44)
@@ -319,7 +316,7 @@ private struct MobileCalendarDaySheet: View {
                 toEventID: event.id,
                 in: modelContext
             ).count
-            pendingDeleteEvent = event
+            pendingDeleteEvent = CalendarEventEditSnapshot(event)
             showingDeleteConfirmation = true
         } catch {
             showDayNotice("일정 정보를 불러오지 못했어요", tone: .error)
@@ -327,10 +324,9 @@ private struct MobileCalendarDaySheet: View {
     }
 
     private func duplicateEvent(_ event: CalendarEvent) {
-        eventEditorRoute = .duplicate(
-            event,
-            DayKey.startOfDay(for: date)
-        )
+        eventEditorRoute = .duplicate(CalendarEventReuseRules.duplicateDraft(
+            from: event, targetStartAt: DayKey.startOfDay(for: date)
+        ))
     }
 
     private func requestPlacementDeletion(_ placement: TemplatePlacement) {
@@ -350,17 +346,9 @@ private struct MobileCalendarDaySheet: View {
         }
     }
 
-    private func deleteEvent(_ event: CalendarEvent) {
+    private func deleteEvent(_ event: CalendarEventEditSnapshot) {
         do {
-            let detachedCount = try PersistenceCommandService.perform(in: modelContext) {
-                let linkedTasks = try BoundedQueryService.tasksLinked(
-                    toEventID: event.id,
-                    in: modelContext
-                )
-                let detachedCount = CalendarEventRules.detachTasks(from: event, in: linkedTasks)
-                modelContext.delete(event)
-                return detachedCount
-            }
+            let detachedCount = try CalendarEventEditing.delete(event, in: modelContext)
             pendingDeleteEvent = nil
             pendingDeleteEventLinkedTaskCount = 0
             if detachedCount > 0 {
@@ -368,6 +356,8 @@ private struct MobileCalendarDaySheet: View {
             } else {
                 showDayNotice("일정을 삭제했어요")
             }
+        } catch let conflict as CalendarEventEditConflict {
+            showDayNotice(conflict.message, tone: .error)
         } catch {
             showDayNotice("일정을 삭제하지 못했어요", tone: .error)
         }

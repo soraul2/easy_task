@@ -6,7 +6,7 @@ private enum CalendarSheet: Identifiable {
     case addEvent
     case duplicateEvent(UUID)
     case templatePlacement
-    case editEvent(UUID)
+    case editEvent(CalendarEventEditSnapshot)
     case day(Date)
 
     var id: String {
@@ -14,7 +14,7 @@ private enum CalendarSheet: Identifiable {
         case .addEvent: "addEvent"
         case .duplicateEvent(let id): "duplicateEvent-\(id.uuidString)"
         case .templatePlacement: "templatePlacement"
-        case .editEvent(let id): "editEvent-\(id.uuidString)"
+        case .editEvent(let original): "editEvent-\(original.instanceID.uuidString)"
         case .day(let date): "day-\(DayKey.key(for: date))"
         }
     }
@@ -45,7 +45,7 @@ struct CalendarView: View {
     @State private var showingRepeatOptions = false
     @State private var placementNotice: String?
     @State private var calendarMessage: String?
-    @State private var pendingEventDeletion: CalendarEvent?
+    @State private var pendingEventDeletion: CalendarEventEditSnapshot?
 
     private let onOpenBoardDate: (Date) -> Void
 
@@ -139,24 +139,8 @@ struct CalendarView: View {
                         presentedSheet = nil
                     }
                 )
-            case .editEvent(let eventInstanceID):
-                if let event = events.first(where: {
-                    $0.supersededAt == nil && $0.instanceID == eventInstanceID
-                }) {
-                    EventEditorSheet(
-                        event: event,
-                        onDelete: removeEvent
-                    )
-                } else {
-                    EmptySheetState(
-                        symbol: "calendar.badge.exclamationmark",
-                        title: "일정을 찾을 수 없음",
-                        message: "이미 삭제되었거나 더 이상 사용할 수 없는 일정입니다."
-                    )
-                    .padding(22)
-                    .frame(width: 380)
-                    .background(AppTheme.panel)
-                }
+            case .editEvent(let original):
+                EventEditorSheet(original: original, onDeleted: { _ in })
             case .day(let date):
                 DesktopCalendarDayQueryHost(
                     dayKey: DayKey.key(for: date),
@@ -211,7 +195,7 @@ struct CalendarView: View {
                 }
             }
         } message: { event in
-            Text("‘\(event.title)’ 일정을 삭제합니다. 연결된 작업은 유지되며 일정 연결만 해제됩니다. 삭제한 일정은 되돌릴 수 없어요.")
+            Text("‘\(event.draft.title)’ 일정을 삭제합니다. 연결된 작업은 유지되며 일정 연결만 해제됩니다. 삭제한 일정은 되돌릴 수 없어요.")
         }
         .alert("저장 실패", isPresented: Binding(
             get: { calendarMessage != nil },
@@ -391,13 +375,13 @@ struct CalendarView: View {
                             xOffset: cellWidth * CGFloat(segment.startColumn) + 5,
                             yOffset: CGFloat(segment.weekIndex) * cellHeight + eventTopInset + CGFloat(segment.lane) * laneHeight,
                             onEdit: { event in
-                                presentedSheet = .editEvent(event.instanceID)
+                                presentedSheet = .editEvent(CalendarEventEditSnapshot(event))
                             },
                             onDuplicate: { event in
                                 prepareDuplicateEvent(event)
                             },
                             onDelete: { event in
-                                pendingEventDeletion = event
+                                pendingEventDeletion = CalendarEventEditSnapshot(event)
                             }
                         )
                     }
@@ -506,17 +490,12 @@ struct CalendarView: View {
         self.navigationDate = nil
     }
 
-    private func removeEvent(_ event: CalendarEvent) -> String? {
+    private func removeEvent(_ event: CalendarEventEditSnapshot) -> String? {
         do {
-            try PersistenceCommandService.perform(in: modelContext) {
-                let linkedTasks = try BoundedQueryService.tasksLinked(
-                    toEventID: event.id,
-                    in: modelContext
-                )
-                CalendarEventRules.detachTasks(from: event, in: linkedTasks)
-                modelContext.delete(event)
-            }
+            try CalendarEventEditing.delete(event, in: modelContext)
             return nil
+        } catch let conflict as CalendarEventEditConflict {
+            return conflict.message
         } catch {
             return "일정을 삭제하지 못했어요."
         }

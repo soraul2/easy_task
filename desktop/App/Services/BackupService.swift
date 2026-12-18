@@ -11,90 +11,99 @@ enum BackupServiceResult {
 
 enum BackupService {
     @MainActor
-    static func exportPackage(context: ModelContext) throws -> BackupServiceResult {
-        let contents = try BackupPackageCodec.makeContents(context: context)
+    static func exportPackage(context: ModelContext, options: BackupExportOptions) async throws -> BackupServiceResult {
+        guard let url = chooseExportLocation() else { return .cancelled }
+        let estimate = try await BackupTransferService.export(
+            from: context, to: url, photos: options.photos, password: options.password
+        )
+        return .completed(options.successMessage(estimate))
+    }
+
+    @MainActor
+    static func importBackup(context: ModelContext) async throws -> BackupServiceResult {
+        guard let url = chooseImportLocation() else { return .cancelled }
+        guard let focus = try confirmFocusForImport() else { return .cancelled }
+        var password: BackupPassword?
+        let result: BackupTransferResult
+        while true {
+            try Swift.Task.checkCancellation()
+            do {
+                result = try await BackupTransferService.restore(
+                    from: url, into: context, password: password, focus: focus
+                )
+                break
+            } catch let error as BackupProtectionError
+                        where error == .passwordRequired || error == .authenticationFailed {
+                try Swift.Task.checkCancellation()
+                guard let input = askForPassword(error) else { return .cancelled }
+                password = input
+            }
+        }
+        password = nil
+        if !result.needsRefresh, !result.needsFocusReview, let names = result.legacyImageNames {
+            let missingCount = names.filter {
+                !FileManager.default.fileExists(atPath: DiaryImageStore.imageURL(for: $0).path)
+            }.count
+            if missingCount > 0 {
+                return .completed("JSON 백업을 가져왔습니다. 포함되지 않은 이미지 원본 \(missingCount)개를 확인하세요.")
+            }
+            return .completed("JSON 백업을 가져왔습니다.")
+        }
+        return .completed(result.message)
+    }
+
+    @MainActor
+    private static func chooseExportLocation() -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [backupPackageType]
         panel.nameFieldStringValue = "planbase-backup-\(DayKey.today).easytaskbackup"
         panel.isExtensionHidden = false
-        guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
-        try BackupPackageCodec.write(contents, to: url)
-        return .completed("이미지 원본을 포함한 백업을 내보냈습니다.")
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     @MainActor
-    static func importBackup(context: ModelContext) throws -> BackupServiceResult {
+    private static func chooseImportLocation() -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [backupPackageType, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
-        guard try endActiveFocusForImportIfConfirmed(context: context) else {
-            return .cancelled
-        }
-        try FocusSessionService.requireNoActiveSessionForBackupImport()
-
-        if url.pathExtension.lowercased() != "json" {
-            let contents = try BackupPackageCodec.read(from: url)
-            let report = try BackupPackageCodec.restoreMerging(contents, into: context)
-            let imported = report.insertedRecords + report.updatedRecords
-            let attachments = report.insertedAttachments + report.updatedAttachments
-            notifyDataChanged(context: context)
-            return .completed("백업을 병합했습니다. 데이터 \(imported)건, 이미지 \(attachments)건 반영")
-        }
-
-        let payload = try BackupCodec.decode(Data(contentsOf: url))
-        let report = try BackupPackageCodec.restoreLegacyJSONMerging(payload, into: context)
-        notifyDataChanged(context: context)
-        let missingCount = report.referencedImageFileNames.filter {
-            !FileManager.default.fileExists(atPath: DiaryImageStore.imageURL(for: $0).path)
-        }.count
-        if missingCount > 0 {
-            return .completed("JSON V1을 가져왔습니다. 포함되지 않은 이미지 원본 \(missingCount)개를 확인하세요.")
-        }
-        return .completed("JSON V1 백업을 가져왔습니다.")
-    }
-
-    private static func notifyDataChanged(context: ModelContext) {
-        NotificationCenter.default.post(
-            name: PersistenceCommandService.dataChangedNotification,
-            object: context
-        )
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     @MainActor
-    private static func endActiveFocusForImportIfConfirmed(
-        context: ModelContext
-    ) throws -> Bool {
-        guard let snapshot = try FocusSessionService.activeSnapshot() else {
-            return true
-        }
-
+    private static func askForPassword(_ error: BackupProtectionError) -> BackupPassword? {
         let alert = NSAlert()
-        alert.messageText = "진행 중인 타이머를 종료할까요?"
-        alert.informativeText = "백업을 병합하기 전에 현재 집중 기록을 안전하게 저장합니다."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "종료하고 백업 가져오기")
+        alert.messageText = "백업 잠금 해제"
+        alert.informativeText = error.localizedDescription + " 잊은 비밀번호는 복구할 수 없습니다."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 26))
+        field.placeholderString = "비밀번호"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "가져오기")
         alert.addButton(withTitle: "취소")
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
-
-        if snapshot.phase == .breakTime {
-            let current = try FocusSessionService.activeSnapshot()
-            guard current?.sessionID == snapshot.sessionID,
-                  current?.revision == snapshot.revision else {
-                throw FocusSessionServiceError.staleCommand
-            }
-            try FocusActiveSessionStore.clear()
-        } else {
-            _ = try FocusSessionService.endFocus(
-                outcome: .interrupted,
-                expectedSessionID: snapshot.sessionID,
-                expectedRevision: snapshot.revision,
-                in: context
-            )
+        defer { field.stringValue = "" }
+        while alert.runModal() == .alertFirstButtonReturn {
+            if let input = BackupPassword(field.stringValue) { return input }
+            field.stringValue = ""
+            alert.informativeText = "내보낼 때 설정한 비밀번호를 8자 이상 입력해 주세요."
         }
-        return true
+        return nil
+    }
+
+    @MainActor
+    private static func confirmFocusForImport() throws -> BackupFocusAuthorization? {
+        let snapshot = try FocusSessionService.activeSnapshot()
+        if snapshot != nil {
+            let alert = NSAlert()
+            alert.messageText = "진행 중인 타이머를 종료할까요?"
+            alert.informativeText = "백업을 확인하고 병합할 때 현재 타이머를 종료합니다. 취소하거나 인증에 실패하면 타이머가 유지됩니다."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "종료하고 백업 가져오기")
+            alert.addButton(withTitle: "취소")
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        }
+        return BackupFocusAuthorization(confirmed: snapshot)
     }
 
     private static let backupPackageType = UTType(
