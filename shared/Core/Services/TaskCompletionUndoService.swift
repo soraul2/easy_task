@@ -138,7 +138,7 @@ public enum TaskCompletionUndoService {
         in context: ModelContext,
         now: Date
     ) throws -> Bool {
-        guard now >= token.completedAt, now < token.expiresAt else { return false }
+        guard now.timeIntervalSinceReferenceDate >= token.completedAt.timeIntervalSinceReferenceDate, now < token.expiresAt else { return false }
         let candidates = try context.fetch(BoundedQueryService.taskCandidatesDescriptor(id: token.taskID))
             .filter { $0.supersededAt == nil }
         guard candidates.count == 1, let task = candidates.first,

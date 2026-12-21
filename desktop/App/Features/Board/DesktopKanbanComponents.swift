@@ -407,12 +407,14 @@ struct TaskCard: View {
     private func reminderText(for reminderAt: Date) -> String {
         let formatted = reminderAt.formatted(date: .abbreviated, time: .shortened)
         if status == .done { return "설정했던 알림 · \(formatted)" }
-        if reminderAt <= Date() { return "지난 알림 · \(formatted)" }
+        if reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate {
+            return "지난 알림 · \(formatted)"
+        }
         return formatted
     }
 
     private func reminderSystemImage(for reminderAt: Date) -> String {
-        status == .done || reminderAt <= Date() ? "bell.slash" : "bell"
+        status == .done || reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate ? "bell.slash" : "bell"
     }
 
     private func commitTitle() {

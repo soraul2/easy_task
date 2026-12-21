@@ -442,11 +442,11 @@ struct TaskDetailSheet: View {
         if status == .done {
             return "설정했던 알림"
         }
-        return reminderAt <= Date() ? "지난 알림" : "알림"
+        return reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate ? "지난 알림" : "알림"
     }
 
     private func reminderSystemImage(for reminderAt: Date) -> String {
-        status == .done || reminderAt <= Date() ? "bell.slash" : "bell"
+        status == .done || reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate ? "bell.slash" : "bell"
     }
 
     private func parsedEstimatedMinutesInput() -> (value: Int?, errorMessage: String?) {

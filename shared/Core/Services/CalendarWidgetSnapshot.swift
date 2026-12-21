@@ -473,7 +473,7 @@ public struct CalendarWidgetSnapshot: Codable, Equatable, Sendable {
 
         var counts: [String: Int] = [:]
         var date = startDate
-        while date <= endDate {
+        while date.timeIntervalSinceReferenceDate <= endDate.timeIntervalSinceReferenceDate {
             let dayKey = DayKey.key(for: date)
             let count = Set(events.lazy.filter {
                 $0.startDayKey <= dayKey && dayKey <= $0.endDayKey

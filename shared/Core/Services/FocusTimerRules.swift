@@ -242,7 +242,7 @@ public enum FocusTimerRules {
         now: Date = Date()
     ) -> Bool {
         snapshot.runState == .running &&
-            snapshot.deadline.map { $0 <= now } == true
+            snapshot.deadline.map { $0.timeIntervalSinceReferenceDate <= now.timeIntervalSinceReferenceDate } == true
     }
 
     public static func pause(

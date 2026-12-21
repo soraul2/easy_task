@@ -144,7 +144,7 @@ public final class WatchCompanionService {
         guard command.phoneID == journal.phoneID else {
             throw CommandFailure.message("연결된 iPhone이 변경되었습니다. 작업을 다시 확인해 주세요.")
         }
-        guard command.createdAt <= now.addingTimeInterval(300),
+        guard command.createdAt.timeIntervalSinceReferenceDate <= now.addingTimeInterval(300).timeIntervalSinceReferenceDate,
               now.timeIntervalSince(command.createdAt) <= WatchCompanionProtocol.maximumCommandAge else {
             throw CommandFailure.message("오래되었거나 시간이 맞지 않는 변경입니다. iPhone에서 확인해 주세요.")
         }
@@ -198,7 +198,8 @@ public final class WatchCompanionService {
             guard try context.fetch(FetchDescriptor<FocusSession>(predicate: #Predicate { $0.id == id })).isEmpty else { return }
             guard try task(record.taskID, in: context) != nil,
                   let outcome = FocusSessionOutcome(rawValue: record.outcome),
-                  record.startedAt <= record.endedAt, record.endedAt <= now.addingTimeInterval(300),
+                  record.startedAt.timeIntervalSinceReferenceDate <= record.endedAt.timeIntervalSinceReferenceDate,
+                  record.endedAt.timeIntervalSinceReferenceDate <= now.addingTimeInterval(300).timeIntervalSinceReferenceDate,
                   record.plannedSeconds == FocusTimerRules.normalizedFocusSeconds(record.plannedSeconds),
                   record.focusedSeconds >= 0, record.focusedSeconds <= record.plannedSeconds,
                   Double(record.focusedSeconds) <= record.endedAt.timeIntervalSince(record.startedAt) + 1 else {

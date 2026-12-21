@@ -93,10 +93,12 @@ private extension FocusSessionIntegrityService {
         report.scannedRecords += 1
         report.normalizedFields += DataIntegrityService.normalizeTimestamps(session)
 
+        // Early 27.2 betas pass Date.>='s availability check but lack its symbol.
+        // Compare the same scalar values used by Foundation's fallback instead.
         guard FocusSessionOutcome(rawValue: session.outcomeRawValue) != nil,
               DataIntegrityService.isFinite(session.startedAt),
               DataIntegrityService.isFinite(session.endedAt),
-              session.endedAt >= session.startedAt,
+              session.endedAt.timeIntervalSinceReferenceDate >= session.startedAt.timeIntervalSinceReferenceDate,
               session.plannedDurationSeconds >= FocusTimerRules.minimumFocusSeconds,
               session.plannedDurationSeconds <= FocusTimerRules.maximumFocusSeconds else {
             supersede(session, at: session.updatedAt, report: &report)

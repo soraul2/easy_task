@@ -352,7 +352,7 @@ private extension BackupCodec {
             let field = "memos[\(index)]"
             try validateDate(memo.createdAt, field: "\(field).createdAt")
             try validateDate(memo.updatedAt, field: "\(field).updatedAt")
-            guard memo.createdAt <= memo.updatedAt else {
+            guard memo.createdAt.timeIntervalSinceReferenceDate <= memo.updatedAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).updatedAt",
                     value: "before createdAt"
@@ -384,7 +384,7 @@ private extension BackupCodec {
             }
             try validateDate(drawing.createdAt, field: "\(field).createdAt")
             try validateDate(drawing.updatedAt, field: "\(field).updatedAt")
-            guard drawing.createdAt <= drawing.updatedAt else {
+            guard drawing.createdAt.timeIntervalSinceReferenceDate <= drawing.updatedAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).updatedAt",
                     value: "before createdAt"
@@ -406,7 +406,7 @@ private extension BackupCodec {
             try validateFinite(item.order, field: "\(field).order")
             try validateDate(item.createdAt, field: "\(field).createdAt")
             try validateDate(item.updatedAt, field: "\(field).updatedAt")
-            guard item.createdAt <= item.updatedAt else {
+            guard item.createdAt.timeIntervalSinceReferenceDate <= item.updatedAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).updatedAt",
                     value: "before createdAt"
@@ -444,7 +444,7 @@ private extension BackupCodec {
             if let color = event.color, CalendarEventColor(rawValue: color) == nil {
                 throw BackupServiceError.invalidEnum(field: "\(field).color", value: color)
             }
-            guard event.startAt <= event.endAt else {
+            guard event.startAt.timeIntervalSinceReferenceDate <= event.endAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).endAt",
                     value: "before startAt"
@@ -481,7 +481,7 @@ private extension BackupCodec {
                     value: activity.id.uuidString
                 )
             }
-            guard activity.createdAt <= activity.updatedAt else {
+            guard activity.createdAt.timeIntervalSinceReferenceDate <= activity.updatedAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).updatedAt",
                     value: "before createdAt"
@@ -510,7 +510,7 @@ private extension BackupCodec {
             try validateDate(event.occurredAt, field: "\(field).occurredAt")
             try validateDate(event.createdAt, field: "\(field).createdAt")
             try validateDate(event.updatedAt, field: "\(field).updatedAt")
-            guard event.createdAt <= event.updatedAt else {
+            guard event.createdAt.timeIntervalSinceReferenceDate <= event.updatedAt.timeIntervalSinceReferenceDate else {
                 throw BackupServiceError.invalidValue(
                     field: "\(field).updatedAt",
                     value: "before createdAt"
@@ -544,8 +544,8 @@ private extension BackupCodec {
             try validateDate(session.endedAt, field: "\(field).endedAt")
             try validateDate(session.createdAt, field: "\(field).createdAt")
             try validateDate(session.updatedAt, field: "\(field).updatedAt")
-            guard session.endedAt >= session.startedAt,
-                  session.createdAt <= session.updatedAt,
+            guard session.endedAt.timeIntervalSinceReferenceDate >= session.startedAt.timeIntervalSinceReferenceDate,
+                  session.createdAt.timeIntervalSinceReferenceDate <= session.updatedAt.timeIntervalSinceReferenceDate,
                   session.plannedDurationSeconds >= FocusTimerRules.minimumFocusSeconds,
                   session.plannedDurationSeconds <= FocusTimerRules.maximumFocusSeconds,
                   session.focusedDurationSeconds >= 0,

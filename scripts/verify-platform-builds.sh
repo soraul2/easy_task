@@ -129,6 +129,7 @@ fi
 git diff --check
 print "Offline stability runner checks"
 python3 -B scripts/tests/test_verify_stability.py
+python3 -B scripts/tests/test_verify_date_runtime_symbols.py
 print "SwiftPM Debug and Release (shared/Tests)"
 mac_sdk="$(xcrun --sdk macosx --show-sdk-path)"
 SDKROOT="$mac_sdk" swift test --scratch-path "$derived_root/SwiftPM"
@@ -158,6 +159,8 @@ for configuration in Debug Release; do
     "com.soraul2.easytask.watchkitapp.widget"
   verify_privacy_manifest "$watch_app_path"
   verify_privacy_manifest "$watch_widget_path"
+  python3 -B scripts/verify-date-runtime-symbols.py \
+    "$derived_root/iOS-$configuration/Build/Products/$configuration-iphonesimulator/PlanBase.app"
 
   print "Standalone Watch scheme + complication and privacy manifests ($configuration)"
   xcodebuild -quiet \
@@ -175,6 +178,7 @@ for configuration in Debug Release; do
   verify_embedded_widget "$standalone_widget" "com.soraul2.easytask.watchkitapp.widget"
   verify_privacy_manifest "$standalone_watch"
   verify_privacy_manifest "$standalone_widget"
+  python3 -B scripts/verify-date-runtime-symbols.py "$standalone_watch"
 
   print "macOS + widget and privacy manifests ($configuration)"
   xcodebuild -quiet \
@@ -195,6 +199,7 @@ for configuration in Debug Release; do
   verify_embedded_widget "$macos_widget_path" "$macos_widget_bundle_identifier"
   verify_privacy_manifest "$macos_app_path"
   verify_privacy_manifest "$macos_widget_path"
+  python3 -B scripts/verify-date-runtime-symbols.py "$macos_app_path"
   # Check the widget against every architecture in the Mac app, including
   # configurations that would otherwise pick only the build host's CPU.
   macos_archs="$(xcrun lipo -archs "$macos_app_path/Contents/MacOS/PlanBase")"

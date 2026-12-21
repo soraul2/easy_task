@@ -12,13 +12,13 @@ public enum DailyActivityRules {
     ) -> [Date: DailyActivityEvidence] {
         let lower = calendar.startOfDay(for: lowerDate)
         let last = calendar.startOfDay(for: upperDate)
-        guard lower <= last,
+        guard lower.timeIntervalSinceReferenceDate <= last.timeIntervalSinceReferenceDate,
               let upper = calendar.date(byAdding: .day, value: 1, to: last) else { return [:] }
         var evidence: [Date: DailyActivityEvidence] = [:]
-        for start in projection.recordedStarts where lower <= start && start < upper {
+        for start in projection.recordedStarts where lower.timeIntervalSinceReferenceDate <= start.timeIntervalSinceReferenceDate && start < upper {
             evidence[calendar.startOfDay(for: start), default: .init()].started = true
         }
-        for start in projection.unknownIntervalStarts where lower <= start && start < upper {
+        for start in projection.unknownIntervalStarts where lower.timeIntervalSinceReferenceDate <= start.timeIntervalSinceReferenceDate && start < upper {
             evidence[calendar.startOfDay(for: start), default: .init()].unknownProgress = true
         }
         for interval in projection.intervals {
@@ -47,8 +47,8 @@ public enum DailyActivityRules {
             return DailyActivityEvidence()
         }
         var result = DailyActivityEvidence()
-        result.started = projection.recordedStarts.contains { start <= $0 && $0 < end }
-        result.unknownProgress = projection.unknownIntervalStarts.contains { start <= $0 && $0 < end }
+        result.started = projection.recordedStarts.contains { start.timeIntervalSinceReferenceDate <= $0.timeIntervalSinceReferenceDate && $0 < end }
+        result.unknownProgress = projection.unknownIntervalStarts.contains { start.timeIntervalSinceReferenceDate <= $0.timeIntervalSinceReferenceDate && $0 < end }
         result.progressSeconds = projection.intervals.reduce(0) { sum, interval in
             sum + max(0, min(end, interval.stoppedAt).timeIntervalSince(max(start, interval.startedAt)))
         }

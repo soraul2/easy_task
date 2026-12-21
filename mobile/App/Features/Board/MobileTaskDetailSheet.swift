@@ -390,7 +390,8 @@ struct MobileTaskDetailSheet: View {
                 .authorizationState()
         }
         .onChange(of: reminderEnabled) { _, isEnabled in
-            guard isEnabled, reminderDate <= Date() else { return }
+            guard isEnabled,
+                  reminderDate.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate else { return }
             reminderDate = Self.defaultReminderDate(for: plannedDate)
         }
         .onChange(of: scenePhase) { _, nextPhase in
@@ -473,7 +474,7 @@ struct MobileTaskDetailSheet: View {
         if status != .done,
             reminderEnabled,
             reminderWasEdited,
-            reminderAt.map({ $0 <= Date() }) != false
+            reminderAt.map({ $0.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate }) != false
         {
             saveError = "알림 시각은 현재보다 이후로 선택해 주세요"
             return

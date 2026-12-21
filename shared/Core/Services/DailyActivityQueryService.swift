@@ -88,7 +88,8 @@ public final class DailyActivityQueryService {
         var records: [ArchiveDayRecord] = []
         var attachments: [DiaryAttachment] = []
         var blocks: [DiaryBlock] = []
-        while upperDate >= lowerDate, records.count < BoundedQueryService.archivePageSize {
+        while upperDate.timeIntervalSinceReferenceDate >= lowerDate.timeIntervalSinceReferenceDate,
+              records.count < BoundedQueryService.archivePageSize {
             try Swift.Task.checkCancellation()
             let windowStart = max(lowerDate, DayKey.addingDays(-29, to: upperDate))
             let window = try await window(
@@ -139,7 +140,9 @@ public final class DailyActivityQueryService {
                                       generation: Int) async throws -> [UUID: TaskProgressProjection] {
         try validate(source: source, generation: generation)
         if !source.hasChanges, progressSource == source,
-           let progressCoverageStart, progressCoverageStart <= lowerDate, let progressIndex {
+           let progressCoverageStart,
+           progressCoverageStart.timeIntervalSinceReferenceDate <= lowerDate.timeIntervalSinceReferenceDate,
+           let progressIndex {
             return progressIndex
         }
         let existing = !source.hasChanges && progressSource == source ? (progressIndex ?? [:]) : [:]
@@ -266,8 +269,10 @@ public final class DailyActivityQueryService {
                     if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
                     return $0.instanceID.uuidString < $1.instanceID.uuidString
                 }
-                guard let session = representative, session.endedAt >= start, session.endedAt < endExclusive,
-                    session.focusedDurationSeconds > 0, session.endedAt >= session.startedAt,
+                guard let session = representative,
+                    session.endedAt.timeIntervalSinceReferenceDate >= start.timeIntervalSinceReferenceDate,
+                    session.endedAt < endExclusive, session.focusedDurationSeconds > 0,
+                    session.endedAt.timeIntervalSinceReferenceDate >= session.startedAt.timeIntervalSinceReferenceDate,
                     FocusSessionOutcome(rawValue: session.outcomeRawValue) != nil else { continue }
                 let key = DayKey.key(for: session.endedAt)
                 facts[key, default: [:]][session.taskId, default: .init()].focusSeconds +=
@@ -566,7 +571,10 @@ private actor DailyProgressIndexReader {
         }
         var taskIDs = Set(groups.keys)
         taskIDs.formUnion(
-            pending.filter { $0.supersededAt == nil && $0.occurredAt >= lowerDate }.map(\.taskId))
+            pending.filter {
+                $0.supersededAt == nil
+                    && $0.occurredAt.timeIntervalSinceReferenceDate >= lowerDate.timeIntervalSinceReferenceDate
+            }.map(\.taskId))
         taskIDs.subtract(existingTaskIDs)
         guard !taskIDs.isEmpty else { return [:] }
 

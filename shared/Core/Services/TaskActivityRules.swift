@@ -400,7 +400,7 @@ private extension TaskActivityRules {
         }
         var current = 0
         var best = 0
-        while cursor <= end {
+        while cursor.timeIntervalSinceReferenceDate <= end.timeIntervalSinceReferenceDate {
             let dayKey = DayKey.key(for: cursor, calendar: calendar)
             if activeDayKeys.contains(dayKey) {
                 current += 1

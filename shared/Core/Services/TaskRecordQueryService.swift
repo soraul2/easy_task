@@ -25,7 +25,7 @@ enum TaskRecordQueryService {
             }
         }.filter {
             knownDate($0.startedAt) != nil && knownDate($0.endedAt) != nil
-                && $0.endedAt >= $0.startedAt && $0.focusedDurationSeconds > 0
+                && $0.endedAt.timeIntervalSinceReferenceDate >= $0.startedAt.timeIntervalSinceReferenceDate && $0.focusedDurationSeconds > 0
                 && FocusSessionOutcome(rawValue: $0.outcomeRawValue) != nil
         }
         let activityRows = try await fetch(

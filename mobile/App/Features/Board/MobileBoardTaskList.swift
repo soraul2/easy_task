@@ -296,7 +296,7 @@ private struct MobileTaskRow: View {
         if status == .done {
             return ("설정했던 알림 · \(formatted)", "bell.slash.fill")
         }
-        if reminderAt <= Date() {
+        if reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate {
             return ("지난 알림 · \(formatted)", "bell.slash.fill")
         }
         let report = TaskNotificationScheduler.shared.report

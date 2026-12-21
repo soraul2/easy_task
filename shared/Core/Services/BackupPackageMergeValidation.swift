@@ -309,7 +309,7 @@ extension BackupPackageCodec {
                 }
             let expectedInstanceIDs: [UUID] = orderedIncomingRecords.compactMap { record -> UUID? in
                 guard let local = activeLocalByInstanceID[record.instanceID],
-                      local.updatedAt <= record.updatedAt else {
+                      local.updatedAt.timeIntervalSinceReferenceDate <= record.updatedAt.timeIntervalSinceReferenceDate else {
                     return nil
                 }
                 return record.instanceID

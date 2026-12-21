@@ -132,7 +132,8 @@ struct PlanBaseTaskActivityAttributes: ActivityAttributes {
             switch focusRunStateRawValue {
             case "running":
                 guard let focusDeadline, focusDeadline.timeIntervalSinceReferenceDate.isFinite,
-                      focusDeadline >= elapsedTimerStartedAt,
+                      // Early 27.2 betas do not provide Foundation's new Date >= symbol.
+                      focusDeadline.timeIntervalSinceReferenceDate >= elapsedTimerStartedAt.timeIntervalSinceReferenceDate,
                       focusRemainingSecondsAtPause == nil else {
                     return .invalid(.invalidDeadline)
                 }

@@ -116,7 +116,7 @@ extension BoundedQueryService {
             if matchedRecords.count >= archivePageSize {
                 break
             }
-            if scanLowerDate <= lowerDate {
+            if scanLowerDate.timeIntervalSinceReferenceDate <= lowerDate.timeIntervalSinceReferenceDate {
                 exhaustedRange = true
                 break
             }

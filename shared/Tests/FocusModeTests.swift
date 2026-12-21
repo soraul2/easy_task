@@ -289,6 +289,46 @@ func focusIntegrityClampsDurationAndConvergesDuplicates() throws {
 
 @Test
 @MainActor
+func startupRetainsFocusHistoryAndRejectsOnlyReversedDates() async throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let task = Task(title: "시작 시 집중 기록 검증", plannedAt: start, order: 100)
+    container.mainContext.insert(task)
+    let durations: [TimeInterval] = [-1, 0, 300]
+    let records = durations.map { duration in
+        FocusSession(
+            taskId: task.id,
+            startedAt: start,
+            endedAt: start.addingTimeInterval(duration),
+            plannedDurationSeconds: 300,
+            focusedDurationSeconds: max(0, Int(duration)),
+            outcome: .stopped,
+            createdAt: start,
+            updatedAt: start.addingTimeInterval(600)
+        )
+    }
+    for record in records { container.mainContext.insert(record) }
+    try container.mainContext.save()
+    let expected = Dictionary(uniqueKeysWithValues: zip(records.map(\.id), durations))
+
+    // Exercise the same detached integrity pass that crashed before the UI opened.
+    _ = try await PlanBaseBootstrapService.prepare(container: container)
+    let fresh = ModelContext(container)
+    let restored = try fresh.fetch(FetchDescriptor<FocusSession>())
+    #expect(restored.count == 3)
+    for record in restored {
+        let duration = try #require(expected[record.id])
+        #expect(record.startedAt == start)
+        #expect(record.endedAt == start.addingTimeInterval(duration))
+        #expect((record.supersededAt != nil) == (duration < 0))
+        #expect(record.focusedDurationSeconds == max(0, Int(duration)))
+    }
+    let repeated = try await PlanBaseBootstrapService.prepare(container: container)
+    #expect(!repeated.hasChanges)
+}
+
+@Test
+@MainActor
 func focusHistoryRoundTripsThroughCurrentBackupFormats() throws {
     let source = try PlanBaseContainerFactory.makeInMemory()
     let start = Date(timeIntervalSince1970: 1_800_000_000)

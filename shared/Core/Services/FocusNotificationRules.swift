@@ -159,14 +159,15 @@ public enum FocusNotificationRules {
             token.plannedBreakSeconds == FocusTimerRules.normalizedBreakSeconds(
                 token.plannedBreakSeconds
             ) &&
-            token.expiresAt >= token.deadline
+            token.expiresAt.timeIntervalSinceReferenceDate >= token.deadline.timeIntervalSinceReferenceDate
     }
 
     public static func isActionable(
         _ token: FocusNotificationActionToken,
         now: Date
     ) -> Bool {
-        isValid(token) && now >= token.deadline && now <= token.expiresAt
+        isValid(token) && now.timeIntervalSinceReferenceDate >= token.deadline.timeIntervalSinceReferenceDate
+            && now.timeIntervalSinceReferenceDate <= token.expiresAt.timeIntervalSinceReferenceDate
     }
 
     public static func matches(

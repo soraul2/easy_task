@@ -727,7 +727,7 @@ extension CloudKitConvergenceProbe {
             guard let summary = CloudKitSyncService.summary(from: notification),
                   summary.kind == .export,
                   let startedAt = summary.startedAt,
-                  startedAt >= earliestStartDate else { return }
+                  startedAt.timeIntervalSinceReferenceDate >= earliestStartDate.timeIntervalSinceReferenceDate else { return }
 
             log("EXPORT_EVENT")
 

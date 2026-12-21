@@ -103,7 +103,7 @@ public enum TaskProgressEventRules {
                 }
             case .stopped:
                 guard let startedAt = activeStart,
-                      event.occurredAt >= startedAt else {
+                      event.occurredAt.timeIntervalSinceReferenceDate >= startedAt.timeIntervalSinceReferenceDate else {
                     continue
                 }
                 if origin == .compatibilityBoundary {

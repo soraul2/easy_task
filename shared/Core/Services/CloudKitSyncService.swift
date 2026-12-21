@@ -110,7 +110,7 @@ public final class CloudKitSyncMonitor {
 
         func precedes(_ start: EventStart) -> Bool {
             if let completedAt, let startedAt = start.date {
-                return completedAt <= startedAt
+                return completedAt.timeIntervalSinceReferenceDate <= startedAt.timeIntervalSinceReferenceDate
             }
             return observedOrder < start.observedOrder
         }
