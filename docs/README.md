@@ -101,6 +101,9 @@
 
 ### 작업·집중·기록과 데이터
 
+- [계획 Task → 오늘 일정 배치 UI·UX](plans/active/TASK_DAY_SCHEDULING_UX_2026_12_19.md): 버튼 기반 시각·길이 편집과 넓은 화면의 drag 보조, 새 시간 블록·좌표·접근성 검토. 독립 동작 예시 검사 완료, SwiftUI·영속 모델·실기기 구현은 미시작
+- [작업 시간 회고·저장 작업 구현 가능성](plans/active/TASK_TIME_REVIEW_FEASIBILITY_2026_12_19.md): 템플릿·저장한 작업·배치의 실제 중첩, 원본 연결·시간 확인 기록과 신규 스키마 필요성 검토. 기존 관련 검사 53개 통과·2개 생략, 메모리 재현. 새 기능 구현·이관·실기기 검증은 미시작
+- [회고 재설계 초기 계획](plans/active/REVIEW_REDESIGN_2026_12_19.md): 텍스트 진입, 질문 하나·입력 하나, 자동 저장·초안 복구. 시간 회고로 구체화한 후속 기획은 위 타당성 검토를 먼저 따름
 - [이월함·회고 탐색](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_PLAN.md): 구현·격리 화면·플랫폼 확인 완료. [결과·실기기 확인 범위](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_RESULTS.md), [잠금 화면 동작 계약](plans/active/LOCK_SCREEN_TASK_SELECTION_FOLLOWUP.md), [실행 프롬프트](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_GOAL_PROMPT.md)
 - [칸반 입력·진행·완료와 실행 취소](plans/active/KANBAN_FLOW_IMPROVEMENT.md)
 - [저장한 작업 빠른 입력어](plans/active/SAVED_TASK_SHORTCUT_PLAN.md): V11 도입·Development 왕복 기록과 실기기 인수
