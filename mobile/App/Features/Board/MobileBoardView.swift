@@ -35,32 +35,6 @@ private struct PendingMobileTaskCompletion {
     var completionDayKey: String?
 }
 
-private struct PendingMobileLibrarySave {
-    var taskID: UUID
-    var title: String
-}
-
-private struct MobileLibrarySaveFailureAlertModifier: ViewModifier {
-    @Binding var pendingSave: PendingMobileLibrarySave?
-    let onRetry: (PendingMobileLibrarySave) -> Void
-
-    func body(content: Content) -> some View {
-        content.alert(
-            "자주 쓰는 작업으로 저장하지 못했어요",
-            isPresented: Binding(
-                get: { pendingSave != nil },
-                set: { if !$0 { pendingSave = nil } }
-            ),
-            presenting: pendingSave
-        ) { pending in
-            Button("취소", role: .cancel) {}
-            Button("다시 시도") { onRetry(pending) }
-        } message: { pending in
-            Text("‘\(pending.title)’ 작업은 보드에 그대로 남아 있어요. 다시 시도해 주세요.")
-        }
-    }
-}
-
 struct MobileBoardActionRequest: Equatable, Identifiable {
     let id: UUID
     let action: PlanBaseBoardAction
@@ -74,7 +48,6 @@ struct MobileBoardActionRequest: Equatable, Identifiable {
 struct MobileBoardView: View {
     @Binding var selectedDate: Date
     @Binding var actionRequest: MobileBoardActionRequest?
-    let onStartFocus: (UUID) -> Void
     let onShowTheme: () -> Void
     @Environment(\.modelContext) private var modelContext
     @Environment(\.planBaseContentIsActive) private var isActive
@@ -92,10 +65,8 @@ struct MobileBoardView: View {
     @State private var presentedSheet: MobileBoardSheet?
     @State private var pendingTaskCompletion: PendingMobileTaskCompletion?
     @State private var pendingTaskDeletion: PendingMobileTaskDeletion?
-    @State private var pendingLibrarySave: PendingMobileLibrarySave?
-#if DEBUG
-    @State private var didSimulateLibrarySaveFailure = false
-#endif
+    @State private var bookmarkActions = SavedTaskBoardActions()
+    @State private var pendingBookmark: (id: UUID, title: String)?
     @State private var persistenceFailureMessage: String?
     @State private var statusNotice: String?
     @State private var statusNoticeSummary: String?
@@ -116,12 +87,10 @@ struct MobileBoardView: View {
     init(
         selectedDate: Binding<Date>,
         actionRequest: Binding<MobileBoardActionRequest?>,
-        onStartFocus: @escaping (UUID) -> Void = { _ in },
         onShowTheme: @escaping () -> Void = {}
     ) {
         _selectedDate = selectedDate
         _actionRequest = actionRequest
-        self.onStartFocus = onStartFocus
         self.onShowTheme = onShowTheme
     }
 
@@ -190,13 +159,16 @@ struct MobileBoardView: View {
                     .accessibilityIdentifier("review-compose-button")
                 }
             }
+            .savedTaskBookmarks(for: tasks, dayKey: selectedDayKey, actions: bookmarkActions)
             .refreshVisibleData(key: selectedDayKey, domains: [.tasks, .calendar], refresh: refreshBoard)
             .carryoverInboxSession($carryoverSession)
             .sheet(item: $presentedSheet, onDismiss: showPendingSheetNotice) { sheet in
                 Group {
                     switch sheet {
                     case .task(let task):
-                        MobileTaskDetailSheet(task: task, onStartFocus: onStartFocus)
+                        MobileTaskDetailSheet(task: task) { id, title in
+                            pendingBookmark = (id, title)
+                        }
                     case .carryover:
                         if let carryoverSession {
                             MobileCarryoverSheet(
@@ -270,9 +242,6 @@ struct MobileBoardView: View {
             } message: {
                 Text(persistenceFailureMessage ?? "다시 시도해 주세요.")
             }
-            .modifier(MobileLibrarySaveFailureAlertModifier(pendingSave: $pendingLibrarySave) { pending in
-                saveToLibrary(taskID: pending.taskID, title: pending.title)
-            })
             .task(id: isActive) {
                 guard isActive else { progressSession?.cancel(); return }
                 if progressSession == nil {
@@ -442,11 +411,9 @@ struct MobileBoardView: View {
             emptyStateMinimumHeight: emptyStateMinimumHeight,
             onAddTask: { quickAddFocusRequestID = UUID() },
             onEdit: { id in withCurrentTask(id) { presentedSheet = .task($0) } },
-            onStartFocus: onStartFocus,
             onDelete: { id, title in
                 pendingTaskDeletion = PendingMobileTaskDeletion(taskID: id, title: title)
             },
-            onSaveToLibrary: { saveToLibrary(taskID: $0, title: $1) },
             onStatusChange: { id, status in
                 withCurrentTask(id) { requestTaskStatusChange(task: $0, status: status) }
             },
@@ -468,24 +435,6 @@ struct MobileBoardView: View {
             action(task)
         } catch {
             persistenceFailureMessage = "작업을 불러오지 못했습니다. 다시 시도해 주세요."
-        }
-    }
-
-    private func saveToLibrary(taskID: UUID, title: String) {
-        do {
-#if DEBUG
-            if !didSimulateLibrarySaveFailure,
-               PlanBaseLaunchEnvironment.isUITesting,
-               ProcessInfo.processInfo.arguments.contains("--ui-testing-library-save-failure-once") {
-                didSimulateLibrarySaveFailure = true
-                throw CocoaError(.fileWriteUnknown)
-            }
-#endif
-            _ = try SavedTaskLibraryService.save(taskID: taskID, in: modelContext)
-            pendingLibrarySave = nil
-            showBoardNotice("‘\(title)’ 작업을 자주 쓰는 작업으로 저장했어요")
-        } catch {
-            pendingLibrarySave = PendingMobileLibrarySave(taskID: taskID, title: title)
         }
     }
 
@@ -667,6 +616,10 @@ struct MobileBoardView: View {
     }
 
     private func showPendingSheetNotice() {
+        if let pending = pendingBookmark {
+            pendingBookmark = nil
+            bookmarkActions.saveAfterEditing(taskID: pending.id, title: pending.title, in: modelContext)
+        }
         if let status = pendingSheetStatus {
             pendingSheetStatus = nil
             selectedStatus = status

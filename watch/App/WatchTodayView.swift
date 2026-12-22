@@ -25,7 +25,7 @@ struct WatchTodayView: View {
     @State private var pendingCompletion: PendingWatchCompletion?
     @State private var notice: String?
     @State private var noticeIsError = false
-    @State private var activeFocus: FocusActiveSessionSnapshot?
+    @State private var bookmarks: [UUID: SavedTaskBookmark] = [:]
 
     init(dayKey: String, startupIssue: String?) {
         self.dayKey = dayKey
@@ -65,10 +65,6 @@ struct WatchTodayView: View {
         List {
             summarySection
 
-            if let activeFocus {
-                activeFocusSection(activeFocus)
-            }
-
             if let startupIssue {
                 Label(startupIssue, systemImage: "exclamationmark.icloud")
                     .font(.caption2)
@@ -100,19 +96,15 @@ struct WatchTodayView: View {
             } catch {
                 showNotice("일정을 불러오지 못했어요", isError: true)
             }
-            reloadActiveFocus()
+            reloadBookmarks()
             publishWidget(forceWrite: true)
         }
         .refreshVisibleData(key: dayKey, domains: .calendar, refresh: refreshEvents)
         .task(id: contentFingerprint) {
-            reloadActiveFocus()
+            reloadBookmarks()
             publishWidget(forceWrite: false)
         }
-        .onReceive(NotificationCenter.default.publisher(
-            for: FocusActiveSessionStore.didChangeNotification
-        )) { _ in
-            reloadActiveFocus()
-        }
+        .refreshVisibleData(key: dayKey, domains: [.tasks, .templates], refresh: reloadBookmarks)
         .alert(item: $pendingCompletion) { pending in
             Alert(
                 title: Text("알림이 남아 있어요"),
@@ -159,39 +151,6 @@ struct WatchTodayView: View {
         }
     }
 
-    private func activeFocusSection(_ active: FocusActiveSessionSnapshot) -> some View {
-        Section("집중") {
-            NavigationLink(value: WatchFocusDestination(taskID: active.taskID)) {
-                TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    let remaining = FocusTimerRules.remainingSeconds(
-                        for: active,
-                        now: timeline.date
-                    )
-                    HStack(spacing: 8) {
-                        Image(systemName: active.runState == .paused
-                            ? "pause.circle.fill"
-                            : "timer.circle.fill")
-                            .foregroundStyle(active.phase == .focus ? .blue : .green)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(active.taskTitleSnapshot)
-                                .lineLimit(1)
-                                .privacySensitive()
-                            Text(Self.focusClock(remaining))
-                                .font(.caption.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .onChange(of: remaining) { _, value in
-                        if value <= 0 {
-                            reconcileActiveFocus()
-                        }
-                    }
-                }
-            }
-            .accessibilityLabel("진행 중인 집중 모드 열기")
-        }
-    }
-
     private var taskSection: some View {
         Section("할 일") {
             if openTasks.isEmpty {
@@ -200,7 +159,7 @@ struct WatchTodayView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(openTasks, id: \.instanceID) { task in
-                    WatchTaskRow(task: task) {
+                    row(task) {
                         requestPrimaryAction(for: task)
                     }
                 }
@@ -231,7 +190,7 @@ struct WatchTodayView: View {
     private var completedSection: some View {
         Section("완료") {
             ForEach(doneTasks.prefix(5), id: \.instanceID) { task in
-                WatchTaskRow(task: task) {
+                row(task) {
                     changeStatus(of: task, to: .doing)
                 }
             }
@@ -332,35 +291,22 @@ struct WatchTodayView: View {
         }
     }
 
-    @MainActor
-    private func reloadActiveFocus() {
-        do {
-            activeFocus = try FocusSessionService.activeSnapshot()
-        } catch {
-            activeFocus = nil
-            showNotice("집중 상태를 불러오지 못했어요", isError: true)
-        }
+    private func reloadBookmarks() {
+        do { bookmarks = try SavedTaskLibraryService.bookmarks(for: tasks, in: modelContext) }
+        catch { showNotice("저장 상태를 불러오지 못했어요", isError: true) }
     }
 
-    @MainActor
-    private func reconcileActiveFocus() {
-        do {
-            switch try FocusSessionService.reconcile(in: modelContext) {
-            case .focusEnded, .breakEnded:
-                WKInterfaceDevice.current().play(.notification)
-            case .unchanged, .noActiveSession:
-                break
-            }
-            reloadActiveFocus()
-            publishWidget(forceWrite: true)
-        } catch {
-            showNotice("집중 기록을 저장하지 못했어요", isError: true)
-        }
-    }
-
-    private static func focusClock(_ seconds: TimeInterval) -> String {
-        let value = max(0, Int(seconds.rounded(.up)))
-        return String(format: "%02d:%02d", value / 60, value % 60)
+    private func row(_ task: PlanBaseCore.Task, action: @escaping () -> Void) -> some View {
+        let state = bookmarks[task.id] ?? SavedTaskBookmark(.pending)
+        return WatchTaskRow(task: task, bookmark: state, save: {
+            guard state.state != .pending else { reloadBookmarks(); return }
+            do {
+                try SavedTaskLibraryService.setSaved(taskID: task.id, desired: !state.isSaved,
+                    expected: state, replacingDeleted: state.state == .removed, in: modelContext)
+                showNotice(state.isSaved ? "저장 해제했어요" : "작업을 저장했어요")
+            } catch { showNotice(error.localizedDescription, isError: true) }
+            reloadBookmarks()
+        }, action: action)
     }
 
     private func showNotice(_ message: String, isError: Bool = false) {
@@ -393,7 +339,10 @@ private struct WatchTaskRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
     let task: PlanBaseCore.Task
+    let bookmark: SavedTaskBookmark
+    let save: () -> Void
     let action: () -> Void
+    @State private var confirming = false
 
     private var status: TaskStatus {
         TaskStatus(rawValue: task.status) ?? .todo
@@ -437,12 +386,12 @@ private struct WatchTaskRow: View {
             if usesLargeTextLayout {
                 VStack(spacing: 8) {
                     primaryAction
-                    if status != .done { focusLink }
+                    bookmarkButton
                 }
             } else {
                 HStack(spacing: 8) {
                     primaryAction
-                    if status != .done { focusLink }
+                    bookmarkButton
                 }
             }
         }
@@ -494,24 +443,32 @@ private struct WatchTaskRow: View {
         .accessibilityLabel("\(task.title) \(status.primaryActionTitle)")
     }
 
-    private var focusLink: some View {
-        NavigationLink(value: WatchFocusDestination(taskID: task.id)) {
+    private var bookmarkButton: some View {
+        Button {
+            if bookmark.isSaved || bookmark.state == .removed { confirming = true }
+            else { save() }
+        } label: {
+            let symbol = bookmark.isSaved ? "bookmark.fill" : bookmark.state == .pending ? "arrow.clockwise" : "bookmark"
             Group {
                 if usesLargeTextLayout {
-                    Label("집중 시작", systemImage: "timer")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Label(bookmark.isSaved ? "저장됨" : "작업 저장", systemImage: symbol)
+                        .font(.caption).frame(maxWidth: .infinity, minHeight: 44)
                 } else {
-                    Image(systemName: "timer")
-                        .frame(width: 44, height: 44)
+                    Image(systemName: symbol).frame(width: 44, height: 44)
                 }
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.blue)
+            .foregroundStyle(bookmark.isSaved ? Color.blue : Color.primary)
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(task.title) 집중 시작")
+        .accessibilityLabel("\(task.title) 작업 저장")
+        .accessibilityValue(bookmark.accessibilityValue)
+        .confirmationDialog(bookmark.isSaved ? "연결된 모든 카드에서 저장 표시를 해제할까요?" : "원본이 삭제됐어요. 새로 저장할까요?",
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button(bookmark.isSaved ? "저장 해제" : "새로 저장", action: save)
+            Button("취소", role: .cancel) {}
+        }
     }
 }
 #endif

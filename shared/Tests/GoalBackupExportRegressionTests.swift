@@ -151,7 +151,7 @@ func goalBackupExportIncludesPendingValuesWithoutAddingASaveBoundary() throws {
     #expect(task.note == "원래")
 }
 
-@Test(arguments: Array(2...10)) @MainActor
+@Test(arguments: Array(2...11)) @MainActor
 func goalBackupGroupedExportPreservesPackageVersionCompatibility(version: Int) throws {
     let source = try PlanBaseContainerFactory.makeInMemory()
     let context = source.mainContext

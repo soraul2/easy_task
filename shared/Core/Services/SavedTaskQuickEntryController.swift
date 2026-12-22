@@ -89,8 +89,10 @@ public final class SavedTaskQuickEntryController {
             guard SavedTaskShortcutRules.query(in: text) != nil else {
                 throw SavedTaskShortcutRules.Failure.selectionRequired
             }
-            let task = try SavedTaskLibraryService.add(input: text,
-                selectedID: selectedID ?? highlightedID, on: date, in: context)
+            let selected = selectedID ?? highlightedID
+            let expectedItem = selected.flatMap { id in suggestions.first { $0.id == id }?.draft.id }
+            let task = try SavedTaskLibraryService.add(input: text, selectedID: selected,
+                expectedItemID: expectedItem, on: date, in: context)
             update("", in: context)
             return task
         } catch {

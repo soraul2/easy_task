@@ -22,7 +22,8 @@ enum BackupService {
     @MainActor
     static func importBackup(context: ModelContext) async throws -> BackupServiceResult {
         guard let url = chooseImportLocation() else { return .cancelled }
-        guard let focus = try confirmFocusForImport() else { return .cancelled }
+        try FocusSessionService.retireLegacy(in: context)
+        let focus = BackupFocusAuthorization(confirmed: nil)
         var password: BackupPassword?
         let result: BackupTransferResult
         while true {
@@ -89,21 +90,6 @@ enum BackupService {
             alert.informativeText = "내보낼 때 설정한 비밀번호를 8자 이상 입력해 주세요."
         }
         return nil
-    }
-
-    @MainActor
-    private static func confirmFocusForImport() throws -> BackupFocusAuthorization? {
-        let snapshot = try FocusSessionService.activeSnapshot()
-        if snapshot != nil {
-            let alert = NSAlert()
-            alert.messageText = "진행 중인 타이머를 종료할까요?"
-            alert.informativeText = "백업을 확인하고 병합할 때 현재 타이머를 종료합니다. 취소하거나 인증에 실패하면 타이머가 유지됩니다."
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: "종료하고 백업 가져오기")
-            alert.addButton(withTitle: "취소")
-            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        }
-        return BackupFocusAuthorization(confirmed: snapshot)
     }
 
     private static let backupPackageType = UTType(

@@ -129,7 +129,7 @@ public struct SavedTaskQuickEntrySuggestions: View {
                         Text("/\(alias)\(duplicate ? " · 입력어 중복" : "")")
                             .font(.caption.monospaced()).foregroundStyle(AppTheme.accent)
                     }
-                    let details = [entry.draft.estimatedMinutes.map { "예상 \($0)분" },
+                    let details = [entry.categoryPath, entry.draft.estimatedMinutes.map { "예상 \($0)분" },
                                    entry.draft.checklistTitles.isEmpty ? nil : "체크리스트 \(entry.draft.checklistTitles.count)개"]
                         .compactMap { $0 }.joined(separator: " · ")
                     if !details.isEmpty { Text(details).font(.caption).foregroundStyle(AppTheme.secondaryText) }
@@ -143,6 +143,7 @@ public struct SavedTaskQuickEntrySuggestions: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(entry.draft.title)\(alias.map { " /\($0)" } ?? "") 추가")
+        .accessibilityValue(entry.categoryLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("quick-entry-result-\(entry.id)")
     }

@@ -12,7 +12,8 @@ public struct TemplateLibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Query(filter: #Predicate<TaskTemplate> { $0.supersededAt == nil }) private var templates: [TaskTemplate]
+    @Query(filter: #Predicate<TaskTemplate> { $0.supersededAt == nil }) private var templateRows: [TaskTemplate]
+    private var templates: [TaskTemplate] { templateRows.filter { !$0.isLibraryOnly } }
     @Query(filter: #Predicate<TaskTemplateItem> { $0.supersededAt == nil }) private var items: [TaskTemplateItem]
     @State private var searchText = ""
     #if os(iOS)
@@ -112,10 +113,6 @@ public struct TemplateLibraryView: View {
                             routineRow(template, items: groupedItems[template.id] ?? [], sourceTasks: sources)
                         }
                     }
-                    Section {
-                        Text("작업 한 개짜리 템플릿은 ‘저장한 작업’에서도 사용할 수 있어요. 같은 항목이므로 편집·삭제가 함께 반영됩니다.")
-                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -181,11 +178,16 @@ public struct TemplateLibraryView: View {
         .alert("템플릿을 삭제할까요?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), presenting: pendingDelete) { value in
-            Button("삭제", role: .destructive) { delete(value.id) }
+            if value.savedItemID != nil {
+                Button("저장한 작업은 유지") { delete(value, keepingSaved: true) }
+                Button("저장한 원본도 삭제", role: .destructive) { delete(value, keepingSaved: false) }
+            } else {
+                Button("삭제", role: .destructive) { delete(value, keepingSaved: true) }
+            }
             Button("취소", role: .cancel) {}
         } message: { value in
-            Text("‘\(value.name)’ 템플릿과 저장된 작업 \(value.drafts.count)개를 삭제합니다. 이미 보드에 추가된 작업은 유지됩니다." +
-                 (value.drafts.count == 1 ? " ‘저장한 작업’ 목록에서도 삭제됩니다." : ""))
+            Text("‘\(value.name)’ 템플릿을 삭제해도 보드에 추가한 작업은 유지됩니다." +
+                 (value.savedItemID != nil ? " 보관함과 연결된 원본을 남길 수 있어요." : ""))
         }
         .alert("처리하지 못했어요", isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
@@ -254,12 +256,15 @@ public struct TemplateLibraryView: View {
 
     private func detail(_ template: TaskTemplate) -> some View {
         let drafts = TemplateService.drafts(from: template, items: items)
+        let connected = template.libraryItem(
+            in: TemplateListRules.itemsForTemplate(template, in: SavedTaskMetadata.representatives(items)),
+            includeHidden: true)
         return List {
             Section {
                 Text(template.name).font(.title2.bold())
                 Text("작업 \(drafts.count)개" + estimatedSummary(drafts)).foregroundStyle(AppTheme.secondaryText)
-                if drafts.count == 1 {
-                    Text("‘저장한 작업’과 같은 항목입니다. 편집·삭제가 두 목록에 함께 반영되며, 보드에 추가한 작업은 유지돼요.")
+                if let connected {
+                    Text("‘\(connected.title)’ 항목을 수정하면 연결된 보관함 원본에도 반영돼요. 날짜별 작업은 그대로예요.")
                         .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                 }
                 if let selectedDate {
@@ -393,9 +398,10 @@ public struct TemplateLibraryView: View {
         } catch { failure = error.localizedDescription }
     }
 
-    private func delete(_ id: UUID) {
+    private func delete(_ snapshot: TemplateContentSnapshot, keepingSaved: Bool) {
+        let id = snapshot.id
         do {
-            try TemplateEditingService.delete(id: id, in: context)
+            try TemplateEditingService.delete(id: id, keepingSaved: keepingSaved, expected: snapshot, in: context)
             pendingDelete = nil
             path.removeAll { $0 == id }
             notice = "템플릿을 삭제했어요"

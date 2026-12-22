@@ -6,8 +6,8 @@ import SwiftData
 @available(watchOS 11, *)
 public enum BackupPackageCodec {
     public static let formatIdentifier = PlanBaseCompatibility.backupFormatIdentifier
-    public static let currentVersion = 10
-    public static let supportedVersions: ClosedRange<Int> = 2...10
+    public static let currentVersion = 11
+    public static let supportedVersions: ClosedRange<Int> = 2...11
     public static let manifestFileName = "manifest.json"
     public static let recordsFileName = "records.json"
     public static let attachmentsDirectoryName = "attachments"
@@ -383,6 +383,9 @@ public enum BackupPackageCodec {
                 recordType: "Manifest",
                 id: zeroUUID
             )
+        }
+        if contents.records.formatVersion >= 11, contents.records.payload.backupVersion != 3 {
+            throw BackupPackageError.invalidRecordMetadata(recordType: "SavedTaskLibrary", id: zeroUUID)
         }
         try BackupCodec.validate(contents.records.payload)
         if contents.records.formatVersion >= 6,

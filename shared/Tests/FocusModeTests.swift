@@ -63,164 +63,12 @@ func focusActiveStoreRoundTripsAndRejectsStaleRevision() throws {
 
     try FocusActiveSessionStore.write(snapshot, directoryURL: directory)
     #expect(try FocusActiveSessionStore.read(directoryURL: directory) == snapshot)
-    #expect(throws: FocusSessionServiceError.staleCommand) {
-        try FocusSessionService.pause(
-            expectedSessionID: snapshot.sessionID,
-            expectedRevision: snapshot.revision + 1,
-            directoryURL: directory
-        )
+    #expect(throws: FocusTimerRulesError.staleCommand) {
+        try FocusTimerRules.pause(snapshot, expectedSessionID: snapshot.sessionID,
+                                  expectedRevision: snapshot.revision + 1)
     }
     try FocusActiveSessionStore.clear(directoryURL: directory)
     #expect(try FocusActiveSessionStore.read(directoryURL: directory) == nil)
-}
-
-@Test
-@MainActor
-func focusServiceStartsTaskAndPersistsOneTerminalRecord() throws {
-    let directory = focusTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let container = try PlanBaseContainerFactory.makeInMemory()
-    let context = container.mainContext
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    let task = Task(title: "집중할 일", plannedAt: start, order: 100)
-    context.insert(task)
-
-    let active = try FocusSessionService.beginFocus(
-        taskID: task.id,
-        focusSeconds: 25 * 60,
-        now: start,
-        in: context,
-        directoryURL: directory
-    )
-    #expect(task.status == TaskStatus.doing.rawValue)
-
-    let endedRecord = try FocusSessionService.endFocus(
-        outcome: .stopped,
-        expectedSessionID: active.sessionID,
-        expectedRevision: active.revision,
-        now: start.addingTimeInterval(125),
-        in: context,
-        directoryURL: directory
-    )
-    let record = try #require(endedRecord)
-    #expect(record.taskId == task.id)
-    #expect(record.focusedDurationSeconds == 125)
-    #expect(record.outcomeRawValue == FocusSessionOutcome.stopped.rawValue)
-    #expect(try context.fetchCount(FetchDescriptor<FocusSession>()) == 1)
-    #expect(try FocusActiveSessionStore.read(directoryURL: directory) == nil)
-}
-
-@Test(arguments: [false, true])
-func endingBreakRejectsStaleCommandsAndClearsOnlyCurrentSession(paused: Bool) throws {
-    let directory = focusTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
-    var active = try FocusSessionService.beginBreak(
-        taskID: UUID(), taskTitle: "휴식 종료", now: now, directoryURL: directory
-    )
-    if paused {
-        active = try FocusSessionService.pause(
-            expectedSessionID: active.sessionID, expectedRevision: active.revision,
-            now: now.addingTimeInterval(20), directoryURL: directory
-        )
-    }
-    #expect(throws: FocusSessionServiceError.staleCommand) {
-        try FocusSessionService.endBreak(
-            expectedSessionID: active.sessionID, expectedRevision: active.revision + 1,
-            directoryURL: directory
-        )
-    }
-    #expect(throws: FocusSessionServiceError.staleCommand) {
-        try FocusSessionService.endBreak(
-            expectedSessionID: UUID(), expectedRevision: active.revision,
-            directoryURL: directory
-        )
-    }
-    #expect(try FocusActiveSessionStore.read(directoryURL: directory) == active)
-    try FocusSessionService.endBreak(
-        expectedSessionID: active.sessionID, expectedRevision: active.revision,
-        directoryURL: directory
-    )
-    #expect(try FocusActiveSessionStore.read(directoryURL: directory) == nil)
-}
-
-@Test
-func endingBreakCannotDiscardAnActiveFocus() throws {
-    let directory = focusTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let active = FocusTimerRules.startFocus(
-        taskID: UUID(), taskTitle: "보존할 집중",
-        now: Date(timeIntervalSince1970: 1_800_000_000)
-    )
-    try FocusActiveSessionStore.write(active, directoryURL: directory)
-    #expect(throws: FocusTimerRulesError.invalidTransition) {
-        try FocusSessionService.endBreak(
-            expectedSessionID: active.sessionID, expectedRevision: active.revision,
-            directoryURL: directory
-        )
-    }
-    #expect(try FocusActiveSessionStore.read(directoryURL: directory) == active)
-}
-
-@Test
-@MainActor
-func focusReconciliationEndsForTaskCompletionAndDeadline() throws {
-    let directory = focusTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let container = try PlanBaseContainerFactory.makeInMemory()
-    let context = container.mainContext
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    let task = Task(title: "완료 수렴", plannedAt: start, order: 100)
-    context.insert(task)
-
-    _ = try FocusSessionService.beginFocus(
-        taskID: task.id,
-        focusSeconds: 300,
-        now: start,
-        in: context,
-        directoryURL: directory
-    )
-    try PersistenceCommandService.perform(in: context) {
-        _ = try TaskLifecycleService.applyStatus(
-            .done,
-            to: task,
-            in: context,
-            now: start.addingTimeInterval(90)
-        )
-    }
-    let taskCompletion = try FocusSessionService.reconcile(
-        now: start.addingTimeInterval(90),
-        in: context,
-        directoryURL: directory
-    )
-    guard case .focusEnded(let completedTaskRecord) = taskCompletion else {
-        Issue.record("Task completion should end the active Focus")
-        return
-    }
-    #expect(completedTaskRecord.outcomeRawValue == FocusSessionOutcome.taskCompleted.rawValue)
-    #expect(completedTaskRecord.focusedDurationSeconds == 90)
-
-    let secondTask = Task(title: "마감 수렴", plannedAt: start, order: 200)
-    context.insert(secondTask)
-    _ = try FocusSessionService.beginFocus(
-        taskID: secondTask.id,
-        focusSeconds: 300,
-        now: start,
-        in: context,
-        directoryURL: directory
-    )
-    let deadline = try FocusSessionService.reconcile(
-        now: start.addingTimeInterval(330),
-        in: context,
-        directoryURL: directory
-    )
-    guard case .focusEnded(let deadlineRecord) = deadline else {
-        Issue.record("Deadline should end the active Focus")
-        return
-    }
-    #expect(deadlineRecord.outcomeRawValue == FocusSessionOutcome.completed.rawValue)
-    #expect(deadlineRecord.endedAt == start.addingTimeInterval(300))
-    #expect(deadlineRecord.focusedDurationSeconds == 300)
 }
 
 @Test
@@ -345,11 +193,11 @@ func focusHistoryRoundTripsThroughCurrentBackupFormats() throws {
     try source.mainContext.save()
 
     let payload = try BackupCodec.makePayload(context: source.mainContext)
-    #expect(payload.backupVersion == 2)
+    #expect(payload.backupVersion == 3)
     #expect(payload.focusSessions?.count == 1)
 
     let package = try BackupPackageCodec.makeContents(context: source.mainContext)
-    #expect(package.manifest.formatVersion == 10)
+    #expect(package.manifest.formatVersion == 11)
     #expect(package.records.payload.focusSessions?.count == 1)
 
     let destination = try PlanBaseContainerFactory.makeInMemory()
@@ -412,145 +260,36 @@ func focusDaySummaryIsDateBoundedAndConvergesLogicalDuplicates() throws {
     #expect(summary.focusedDurationSeconds == 300)
 }
 
-@Test
-func focusNotificationTokenRoundTripsAndExpiresAfterGracePeriod() throws {
+@Test @MainActor
+func retiringActionTokenNeverBeginsFocusOrBreakAndIsRepeatable() throws {
     let directory = focusTemporaryDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    let snapshot = FocusTimerRules.startFocus(
-        taskID: UUID(),
-        taskTitle: "알림 테스트",
-        focusSeconds: 25 * 60,
-        breakSeconds: 5 * 60,
-        now: start
-    )
-    let requestID = try FocusNotificationRules.requestIdentifier(
-        namespace: "planbase.focus.test",
-        snapshot: snapshot
-    )
-    let token = try FocusNotificationRules.makeToken(
-        snapshot: snapshot,
-        requestIdentifier: requestID
-    )
-
-    try FocusNotificationActionTokenStore.write(token, directoryURL: directory)
-    #expect(try FocusNotificationActionTokenStore.read(directoryURL: directory) == token)
-    #expect(requestID.contains(snapshot.sessionID.uuidString.lowercased()))
-    #expect(FocusNotificationRules.title(for: token) == "25분 집중을 완료했어요")
-    #expect(!FocusNotificationRules.isActionable(token, now: start))
-    #expect(FocusNotificationRules.isActionable(token, now: token.deadline))
-    #expect(!FocusNotificationRules.isActionable(
-        token,
-        now: token.expiresAt.addingTimeInterval(1)
-    ))
-}
-
-@Test
-@MainActor
-func focusNotificationActionEndsFocusBeforeStartingBreakAndRejectsReplay() throws {
-    let directory = focusTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let token = directory.appendingPathComponent("focus-notification-action-v1.json")
+    try Data("구형 알림".utf8).write(to: token)
     let container = try PlanBaseContainerFactory.makeInMemory()
-    let context = container.mainContext
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    let task = Task(title: "알림에서 휴식", plannedAt: start, order: 100)
-    context.insert(task)
-    let focus = try FocusSessionService.beginFocus(
-        taskID: task.id,
-        focusSeconds: 5 * 60,
-        breakSeconds: 2 * 60,
-        now: start,
-        in: context,
-        directoryURL: directory
-    )
-    let token = try FocusNotificationRules.makeToken(
-        snapshot: focus,
-        requestIdentifier: try FocusNotificationRules.requestIdentifier(
-            namespace: "planbase.focus.test",
-            snapshot: focus
-        )
-    )
-    try FocusNotificationActionTokenStore.write(token, directoryURL: directory)
-
-    let result = try FocusNotificationActionService.perform(
-        action: .startBreak,
-        tokenID: token.tokenID,
-        sessionID: token.sessionID,
-        revision: token.revision,
-        phase: .focus,
-        deadline: token.deadline,
-        now: token.deadline,
-        in: context,
-        directoryURL: directory
-    )
-    guard case .started(let rest) = result else {
-        Issue.record("The notification action should start a break")
-        return
-    }
-    #expect(rest.phase == .breakTime)
-    #expect(rest.plannedBreakSeconds == 2 * 60)
-    #expect(try context.fetchCount(FetchDescriptor<FocusSession>()) == 1)
-    #expect(try FocusNotificationActionTokenStore.read(directoryURL: directory) == nil)
-    #expect(throws: FocusNotificationRulesError.staleAction) {
-        try FocusNotificationActionService.perform(
-            action: .startBreak,
-            tokenID: token.tokenID,
-            sessionID: token.sessionID,
-            revision: token.revision,
-            phase: .focus,
-            deadline: token.deadline,
-            now: token.deadline,
-            in: context,
-            directoryURL: directory
-        )
+    for _ in 0..<2 {
+        try FocusSessionService.retireLegacy(in: container.mainContext, directoryURL: directory)
+        #expect(!FileManager.default.fileExists(atPath: token.path))
+        #expect(try FocusActiveSessionStore.read(directoryURL: directory) == nil)
+        #expect(try container.mainContext.fetchCount(FetchDescriptor<FocusSession>()) == 0)
     }
 }
 
-@Test
-@MainActor
-func breakNotificationCanExtendBreakForFiveMinutes() throws {
+@Test @MainActor
+func corruptFocusSnapshotIsPreservedForRecovery() throws {
     let directory = focusTemporaryDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
+    let active = directory.appendingPathComponent(FocusModeConstants.activeSnapshotFileName)
+    let data = Data("{".utf8)
+    try data.write(to: active)
     let container = try PlanBaseContainerFactory.makeInMemory()
-    let context = container.mainContext
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    let rest = try FocusSessionService.beginBreak(
-        taskID: UUID(),
-        taskTitle: "쉬는 중",
-        focusSeconds: 25 * 60,
-        breakSeconds: 60,
-        now: start,
-        directoryURL: directory
-    )
-    let token = try FocusNotificationRules.makeToken(
-        snapshot: rest,
-        requestIdentifier: try FocusNotificationRules.requestIdentifier(
-            namespace: "planbase.focus.test",
-            snapshot: rest
-        )
-    )
-    try FocusNotificationActionTokenStore.write(token, directoryURL: directory)
-
-    let result = try FocusNotificationActionService.perform(
-        action: .extendBreak,
-        tokenID: token.tokenID,
-        sessionID: token.sessionID,
-        revision: token.revision,
-        phase: .breakTime,
-        deadline: token.deadline,
-        now: token.deadline,
-        in: context,
-        directoryURL: directory
-    )
-    guard case .started(let extended) = result else {
-        Issue.record("The notification action should extend the break")
-        return
+    #expect(throws: (any Error).self) {
+        try FocusSessionService.retireLegacy(in: container.mainContext, directoryURL: directory)
     }
-    #expect(extended.phase == .breakTime)
-    #expect(extended.plannedBreakSeconds == FocusNotificationRules.extensionBreakSeconds)
-    #expect(extended.deadline == token.deadline.addingTimeInterval(
-        TimeInterval(FocusNotificationRules.extensionBreakSeconds)
-    ))
+    #expect(try Data(contentsOf: active) == data)
+    #expect(try container.mainContext.fetchCount(FetchDescriptor<FocusSession>()) == 0)
 }
 
 private func focusTemporaryDirectory() -> URL {

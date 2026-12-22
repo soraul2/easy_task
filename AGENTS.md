@@ -12,7 +12,7 @@ macOS 앱, iPhone·iPad universal 앱, 독립 실행형 Apple Watch 앱과 각 �
 - 최소 플랫폼: iOS 18, macOS 26, watchOS 10 (10은 iPhone 연동 모드, 11 이상은 독립 CloudKit)
 - 공통 패키지 제품: `PlanBaseCore`
 - Xcode scheme: `PlanBase-iOS`, `PlanBase-macOS`, `PlanBase-watchOS`
-- 현재 영속 스키마: `EasyTaskSchemaV11`
+- 현재 영속 스키마: `EasyTaskSchemaV12`
 
 의존 방향은 아래와 같다.
 
@@ -50,8 +50,8 @@ desktop/App  mobile/App  mobile/Widget  watch/App·Widget
 - CloudKit container: `iCloud.com.soraul2.easytask`
 - App Group: `group.com.soraul2.easytask`
 - 백업 UTI/확장자: `com.soraul2.easytask.backup-package`, `.easytaskbackup`
-- SwiftData 호환 이름: 동결된 `EasyTaskSchemaV1`~`V10`, 현재
-  `EasyTaskSchemaV11`, `EasyTaskMigrationPlan`
+- SwiftData 호환 이름: 동결된 `EasyTaskSchemaV1`~`V11`, 현재
+  `EasyTaskSchemaV12`, `EasyTaskMigrationPlan`
 - 레거시 저장소, 이미지 폴더, migration marker 이름
 
 호환 상수의 기준 파일은 `shared/Core/Persistence/PlanBaseCompatibility.swift`다. macOS Debug bundle ID `com.soraul2.easytask.macos`는 Release 앱과 개발 데이터를 병행하기 위한 의도된 예외다.
@@ -123,7 +123,7 @@ PlanBase/
 | `PlanBaseCoreTests` | `shared/Tests` | 공통 로직 및 데이터 안전성 테스트 |
 
 `shared/PlanBaseCore/Exports.swift`는 `EasyTaskCore` 전체를 한 줄의
-`@_exported import`로 재노출한다. 현재 V11의 `Task`, `CalendarEvent`, `Memo`,
+`@_exported import`로 재노출한다. 현재 V12의 `Task`, `CalendarEvent`, `Memo`,
 `MemoDrawing`, `MemoChecklistItem`, `TaskCompletionActivity`, `TaskProgressEvent`를 비롯한 공개 모델·서비스는 별도 typealias 없이
 `import PlanBaseCore`만으로 사용한다.
 
@@ -168,17 +168,17 @@ iOS·macOS와 watchOS 11 이상 앱의 기본 시작 흐름은 동일하다. Wat
 
 ## 6. 데이터 모델과 핵심 규칙
 
-현재 `EasyTaskSchemaV11`은 `TaskTemplate.quickEntryAlias`를 추가한다.
-종료된 집중 구간인 `FocusSession`은 V10에서 추가했다.
-이미 배포된 V1~V10 정의는 동결되어 있고 다음 모델 변경은 새 버전
-스키마와 migration stage로만 추가한다.
+현재 `EasyTaskSchemaV12`는 저장한 작업의 연결·분류·삭제 표식을 추가한다.
+V11의 빠른 입력어와 V10의 종료된 집중 기록은 유지한다. 배포한 V1~V11 정의는 동결한다.
+다음 모델 변경은 새 버전 스키마와 migration stage로만 추가한다.
 
 | 모델 | 역할/주요 연결 |
 |---|---|
 | `Task` | 날짜별 칸반 작업, 이벤트·템플릿 배치·알림의 기준 레코드 |
 | `TaskChecklistItem` | `taskId`로 Task에 연결되는 체크리스트 항목 |
 | `CalendarEvent` | 시작/종료 날짜를 가진 캘린더 기간 이벤트 |
-| `TaskTemplate`, `TaskTemplateItem` | 재사용 작업 묶음과 항목 정의. V11 선택 필드 `quickEntryAlias`로 빠른 입력 지원 |
+| `TaskTemplate`, `TaskTemplateItem` | 일반 템플릿과 저장한 작업. `Task.savedTaskId`는 원본의 논리 ID, `sourceTemplateItemId`는 적용한 항목의 출처 |
+| `SavedTaskCategory`, `SavedTaskRemoval` | 2단계 분류와 대체 분류, 본문을 담지 않는 원본 삭제 표식 |
 | `TemplatePlacement` | 특정 날짜에 적용한 템플릿 인스턴스 |
 | `DailyReview` | `dayKey`당 회고 |
 | `DiaryBlock` | 레거시 회고 블록 호환 모델 |
@@ -188,12 +188,13 @@ iOS·macOS와 watchOS 11 이상 앱의 기본 시작 흐름은 동일하다. Wat
 | `MemoChecklistItem` | `memoId`로 연결된 메모 체크리스트 항목 |
 | `TaskCompletionActivity` | Task 완료 사실을 날짜별로 보존해 활동 스트릭·히트맵을 계산하는 V7 기록 |
 | `TaskProgressEvent` | Task의 `started`/`stopped` 전환 시각을 보존해 누적 진행 시간과 Live Activity를 계산하는 V8 기록 |
-| `FocusSession` | 종료된 집중 구간과 실제 집중 시간을 보존하는 V10 기록. 활성 타이머는 기기 로컬 snapshot으로 관리 |
+| `FocusSession` | 종료된 집중 구간과 실제 집중 시간을 보존하는 V10 기록. 구형 기기 로컬 snapshot은 종료 처리 후 정리 |
 
 중요한 규칙은 다음과 같다.
 
 - 날짜 비교와 저장 키 생성은 `DayKey`를 사용한다. 임의 formatter로 `yyyy-MM-dd` 로직을 중복 구현하지 않는다.
 - 완료 작업은 당일 보드에는 남고 이후 lazy archive 대상이 된다. 이월/완료 날짜 규칙은 `TaskRules`에 둔다.
+- 책갈피의 목록 상태와 분류는 원본에서 갱신한다. 연결만 바꾸면 Task.updatedAt과 진행·완료 기록을 건드리지 않는다. 미도착 참조를 제목으로 연결하거나 지우지 않는다.
 - 체크리스트 전체 완료가 상위 Task 상태를 자동 완료시키지는 않는다.
 - `Task.reminderAt`이 알림 원본이며 iOS pending notification은 재생성 가능한 캐시다.
 - Task 상태 전환과 `TaskProgressEvent` 기록은 `TaskLifecycleService`의 같은 저장 명령에서
@@ -212,14 +213,14 @@ iOS·macOS와 watchOS 11 이상 앱의 기본 시작 흐름은 동일하다. Wat
 | 보드·작업 | `TaskRules`, `TaskEditingService`, `TaskEstimateRules`, `BoardQueryRules`, `BoundedQueryService`, `PersistenceCommandService` | `BoardView`, `DesktopKanbanComponents`, `DesktopBoardSheets`, `DesktopTaskDetailSheet` | `MobileBoardView`, `MobileBoardComponents`, `MobileTaskDetailSheet`, `MobileCarryoverSheet` | `WatchTodayView` 빠른 추가·상태 변경 |
 | 체크리스트 | `TaskChecklistService` | `DesktopTaskDetailSheet`, 진행 카드 UI | `MobileTaskDetailSheet`, `MobileBoardComponents` | 현재 표시 없음 |
 | 템플릿 | `TemplateService`, `TemplateListRules`, 공용 `Template*` components | `DesktopTemplatePlacementSheet`, 보드 sheet | `MobileTemplateLibrarySheet`, `MobileTemplatePlacementSheet`, `MobileTemplateComponents` | 현재 표시 없음 |
-| 저장한 작업·빠른 입력어 | `SavedTaskLibraryService`, `SavedTaskShortcutRules`, `SavedTaskQuickEntryController`, 공용 `SavedTask*` components | `BoardView` | `MobileBoardView`, `BoardQuickAdd` | 현재 입력어 UI 없음 |
+| 저장한 작업·빠른 입력어 | `SavedTaskLibraryService`, `SavedTaskBookmarks`, `SavedTaskCategoryService`, `SavedTaskShortcutRules`, `SavedTaskQuickEntryController`, 공용 `SavedTask*` components | `BoardView`, `DesktopTaskDetailSheet` | `MobileBoardView`, `BoardQuickAdd`, `MobileTaskDetailSheet` | 오늘 작업의 저장 토글, 10은 iPhone 지원 확인 후 전송 |
 | 캘린더 | `CalendarEventRules`, `CalendarEventTimeline`, `DayKey` | `CalendarView`, `DesktopCalendarGrid`, `DesktopEventEditorSheets` | `MobileCalendarView`, `MobileCalendarGrid`, `MobileCalendarDaySheet`, `MobileEventEditorSheet` | `WatchTodayView` 당일 일정 요약 |
 | 기록·회고 | `ArchiveQueryRules`, `ArchiveQuerySession`, `ActivityOverviewSession`, `ActivityOverviewReader`, `DailyReview*`, `TaskActivity*`, `TaskHistoryStatistics*`, `DiaryAttachmentService` | `ArchiveView`, `DiaryView`, `DiaryImageStore` | `MobileArchiveView`, `MobileArchiveRecordCard`, `MobileReviewComposer*` | 현재 표시 없음 |
 | 메모 | `MemoRules`, `MemoService`, `MemoContentService`, `MemoQuerySession`, `MemoEditorSession` | `MemoView`의 글·체크리스트 편집과 이전 필기 읽기 전용 미리보기 | `MobileMemoView`의 글·체크리스트 편집과 이전 필기 읽기 전용 미리보기 | 현재 표시 없음 |
 | 백업 | `BackupCodec`, `BackupPackageCodec`, `BackupPackageMerge`, `DataIntegrityService` | `BackupService`와 파일 패널 | `MobileBackupService`와 문서 picker | 현재 파일 UI 없음 |
 | CloudKit | `PlanBaseContainerFactory`, `CloudKitSyncService`, `CloudKitConvergenceProbe*` | 앱 루트 sync UI/diagnostic args | 앱 루트 sync UI/diagnostic args | `WatchRootView` import 후 재수렴 |
 | 작업 알림·진행 | `TaskReminderRules`, `TaskLifecycleService`, `TaskProgressEvent*` | 로컬 알림·Live Activity 스케줄러 없음 | `TaskNotificationScheduler`, `TaskLiveActivityCoordinator`, app delegate/intent route store | `WatchTodayView` 상태 전환·미래 알림 확인 |
-| 집중 모드 | `FocusTimerRules`, `FocusSessionService`, `FocusSessionQueryService`, `FocusActiveSessionStore`, 공용 `FocusModeView`·`FocusTaskChecklistView` | 플로팅 Focus 화면, 로컬 종료 알림 | 보드·상세 진입, 전체 화면 Focus, 알림·Live Activity | `WatchFocusView`, 로컬 알림·햅틱, Focus 우선 컴플리케이션 |
+| 이전 집중 기록 | `LegacyFocusRetirement`, `FocusSessionService`, `FocusSessionQueryService`, `FocusActiveSessionStore` | 기존 기록과 잔여 알림 정리 | 기록·잔여 알림·구형 Live Activity 정리 | 10의 미전송 기록, 11 이상의 잔여 세션 정리 |
 | 위젯 | `CalendarWidgetSnapshot`, `WatchWidgetSnapshot`, `PlannerWidgetRules`, `LockScreenWidgetRules`, `PlanBaseDeepLink` | `AppRootView` 발행·deep link, `PlanBaseCalendarWidget`, `PlanBasePlannerWidget` | `CalendarWidgetSnapshotPublisher`, 앱 루트 발행·deep link, 캘린더·플래너·잠금 화면 위젯과 `PlanBaseTaskLiveActivity` | `WatchWidgetSnapshotPublicationService`, `PlanBaseWatchWidget` |
 | 테마 | `AppTheme`, `CalendarEventPalette` | 앱 루트 theme selector | 앱 루트/mobile theme UI 및 위젯 snapshot | 시스템 tint 중심의 작은 화면 UI |
 
@@ -229,7 +230,7 @@ iOS·macOS와 watchOS 11 이상 앱의 기본 시작 흐름은 동일하다. Wat
 
 ### 모델/필드 변경
 
-1. 동결된 V1~V10과 현재 V11을 수정하지 말고 다음 `EasyTaskSchemaV*`를 추가한다.
+1. 동결된 V1~V11과 현재 V12를 수정하지 말고 다음 `EasyTaskSchemaV*`를 추가한다.
 2. `EasyTaskMigrationPlan`의 schema 목록과 stage를 갱신한다.
 3. `PlanBaseContainerFactory.schema`와 `Exports.swift`의 공개 API 재노출을 확인한다.
 4. `DataIntegrityService`, 백업 DTO/codec/merge, CloudKit probe에 영향이 있는지 확인한다.

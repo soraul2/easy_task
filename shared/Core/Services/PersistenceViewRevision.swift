@@ -89,7 +89,7 @@ public final class PersistenceViewRevision {
             case "Task", "TaskChecklistItem", "TaskProgressEvent", "TaskCompletionActivity", "FocusSession", "TemplatePlacement":
                 result.insert(.tasks)
             case "CalendarEvent": result.insert(.calendar)
-            case "TaskTemplate", "TaskTemplateItem": result.insert(.templates)
+            case "TaskTemplate", "TaskTemplateItem", "SavedTaskCategory", "SavedTaskRemoval": result.insert(.templates)
             case "Memo", "MemoDrawing", "MemoChecklistItem": result.insert(.memos)
             case "DailyReview", "DiaryBlock", "DiaryAttachment": result.insert(.reviews)
             default: return .all

@@ -9,6 +9,7 @@
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
+| 빌드 109 이후 소스 | [책갈피와 저장한 작업 분류](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)를 구현했다. 집중·휴식 타이머는 제거하고 기존 기록은 보존한다. 공통 Debug 970개·Release 931개, 플랫폼 빌드 6개, iPad Pro 12.9형 5세대 시뮬레이터 3개와 플랫폼 간 백업 8개 조합을 확인했다. 실기기·CloudKit V12 검증과 배포는 남아 있다. |
 | 안정성 개선 | [P0~P3 실행 결과](plans/active/PLANBASE_P0_P3_RESULTS.md)에 9개 항목의 변경과 검증을 정리했다. 실기기 확인 사항은 따로 남겼다. |
 | 최신 업로드 | [TestFlight 1.0 (109)](releases/TESTFLIGHT_BUILD_109.md) iPad 시작 중 날짜 비교 충돌 수정. 12월 21일 iOS·내장 Watch 13:06:31, Mac 13:06:42 KST 업로드 완료. 두 플랫폼 모두 기존 내부 그룹 2명에서 테스트 중이며 한국어 안내 저장·재조회를 확인했다. |
 | 빌드 109 검증 | 커밋 `bbd22fe`의 614개 파일 기준. 공통 Debug 910개·Release 902개, 플랫폼 빌드 6개 통과. 아카이브·배포본의 번들 6개씩 및 문제 날짜 함수 참조 부재 검증. 동일 수정 코드의 iPad 시뮬레이터 화면 1개 통과, 초기 베타 실기기 재실행 확인 대기. |
@@ -49,7 +50,7 @@
 | build 92 배포 확인 | 2026-10-14 16:36:50 KST iOS 업로드 성공. 처리 완료·내부 지인 그룹 2명 연결·한국어 업데이트 공지 저장 완료 |
 | build 91 배포 확인 | 2026-10-13 iOS 20:04:51·macOS 20:04:53 KST 업로드 성공·Apple 패키지 처리 시작. 두 플랫폼 처리 완료·내부 지인 그룹 연결·한국어 업데이트 공지 저장 완료 |
 | build 90 배포 확인 | 2026-10-03 iOS 23:48:07·macOS 23:47:08 KST 업로드 성공·Apple 패키지 처리 시작. 설치 가능 상태·외부 테스트 심사·공개 출시는 확인 범위 밖 |
-| 데이터 계약 | `EasyTaskSchemaV11`, CloudKit V11 Production, 캘린더 위젯 snapshot v5, 백업 package V10 |
+| 데이터 계약 | `EasyTaskSchemaV12`, CloudKit Production V11, 캘린더 위젯 snapshot v5, 백업 패키지 V11과 JSON V3 |
 | 최근 변경 | 앱 정보·개인정보처리방침·지원 진입점(build 102), 동시 편집 보호·메모 초안 복구·알림과 위젯 안정성 보완(build 101), SDK 27.2 전환(build 100), iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드 유지. 빌드 107에서 [겨울 테마 3개](THEMES.md)를 추가해 총 15개 테마를 제공한다. |
 | build 96 확인 | Debug 777통과·42skip / Release 772통과·10skip, 전체 게이트 exit 0. 고정 commit `f231ee8`·소스 525파일·양 플랫폼 signed archive 및 Production 6번들 검증. 첫 계약 오류 해결 후 동일 archive 재시도 두 플랫폼 exit 0 |
 | build 95 확인 | 공통 Debug 771통과·42skip / Release 766통과·10skip, 전체 플랫폼 게이트 exit 0. Mac 실제 격리 화면·iPhone/iPad Simulator UI와 분할 창 확인. 두 플랫폼 서명 archive·Production 패키지 6번들 및 커밋 `5391aa7` 일치 검증 |
@@ -57,7 +58,7 @@
 | build 92 확인 | 공통 선택 6개·iOS 상태 13개·Simulator 카드 UI 1개 통과. Release archive·배포 패키지의 Production 4개 번들 검증. 고정 소스 519개, build 91 대비 기능 변경은 화살표 Intent 인증 정책 한 곳 |
 | build 91 확인 | 기존 fullgate003와 shipping 439파일 SHA 일치로 PASS 재사용. Release archive·local export·Production 패키지6번들 확인. 빌드 번호만91로 변경, 고정 소스518개. 추가 성능·실기기 검증은 사용자 요청으로 보류 |
 | build 90 확인 | Debug 703통과·36skip / Release 698통과·10skip, 연동 로직 10개·40mm 시뮬레이터 UI·전체 플랫폼 게이트·Production 패키지 6개 번들 검증 완료. 빌드 입력417개·고정 소스499개. 당시 시작 HEAD `d09d431`의 미커밋 작업 폴더에서 호환 변경을 배포했다 |
-| 남은 확인 | CarPlay·Watch Smart Stack 제목 실제 표시, 잠금 화면 위젯 세 모양·Watch Today/Focus·일부 Mac·VoiceOver/IME 실제 화면 인수, 직접100ms 반응·실기기 배터리·운영 CloudKit 왕복, TestFlight 설치와 기존 실기기 미확인 항목 |
+| 남은 확인 | CarPlay·Watch Smart Stack 제목 실제 표시, 잠금 화면 위젯 세 모양·Watch 오늘 목록·책갈피·일부 Mac·VoiceOver/IME 실제 화면 인수, 직접100ms 반응·실기기 배터리·운영 CloudKit 왕복, TestFlight 설치와 기존 실기기 미확인 항목 |
 
 업로드 성공, 기능 검증 완료, 성능 개선 확인은 서로 다른 상태다. 이전 빌드의 테스트 통과나
 측정값으로 최신 빌드의 체감 성능·실기기 동작을 보증하지 않는다.
@@ -101,13 +102,14 @@
 
 ### 작업·집중·기록과 데이터
 
+- [집중 모드 제거와 저장한 작업 개선 구현 계획](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md) — 카드 책갈피, 원본과 날짜별 작업 연결, 일상·업무 등 2단계 분류와 재사용, 기존 집중 기록·백업·동기화 보호. 소스 구현 후 출시 검증 중
 - [계획 Task → 오늘 일정 배치 UI·UX](plans/active/TASK_DAY_SCHEDULING_UX_2026_12_19.md): 버튼 기반 시각·길이 편집과 넓은 화면의 drag 보조, 새 시간 블록·좌표·접근성 검토. 독립 동작 예시 검사 완료, SwiftUI·영속 모델·실기기 구현은 미시작
 - [작업 시간 회고·저장 작업 구현 가능성](plans/active/TASK_TIME_REVIEW_FEASIBILITY_2026_12_19.md): 템플릿·저장한 작업·배치의 실제 중첩, 원본 연결·시간 확인 기록과 신규 스키마 필요성 검토. 기존 관련 검사 53개 통과·2개 생략, 메모리 재현. 새 기능 구현·이관·실기기 검증은 미시작
 - [회고 재설계 초기 계획](plans/active/REVIEW_REDESIGN_2026_12_19.md): 텍스트 진입, 질문 하나·입력 하나, 자동 저장·초안 복구. 시간 회고로 구체화한 후속 기획은 위 타당성 검토를 먼저 따름
 - [이월함·회고 탐색](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_PLAN.md): 구현·격리 화면·플랫폼 확인 완료. [결과·실기기 확인 범위](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_RESULTS.md), [잠금 화면 동작 계약](plans/active/LOCK_SCREEN_TASK_SELECTION_FOLLOWUP.md), [실행 프롬프트](plans/active/CARRYOVER_AND_REVIEW_DISCOVERY_GOAL_PROMPT.md)
 - [칸반 입력·진행·완료와 실행 취소](plans/active/KANBAN_FLOW_IMPROVEMENT.md)
 - [저장한 작업 빠른 입력어](plans/active/SAVED_TASK_SHORTCUT_PLAN.md): V11 도입·Development 왕복 기록과 실기기 인수
-- [Focus 모드·집중 타이머](plans/active/FOCUS_MODE_PLAN.md): 최초 설계·플랫폼별 동작과 실기기 인수. build 83 후속 변경은 위 결과 문서 참조
+- [과거 Focus 모드·집중 타이머 설계](plans/active/FOCUS_MODE_PLAN.md): 최초 설계·플랫폼별 동작과 실기기 인수. build 83 후속 변경은 위 결과 문서 참조
 - [회고 없이도 보이는 하루 기록](plans/active/ARCHIVE_DAILY_ACTIVITY_PLAN.md), [구현 검증](plans/active/ARCHIVE_DAILY_ACTIVITY_VALIDATION.md)
 - [활동 스트릭·히트맵·통계](plans/active/ACTIVITY_STREAK_HEATMAP_PLAN.md)
 - [일정 재사용과 계획일·완료일 기록](plans/active/EVENT_REUSE_AND_TASK_DATE_HISTORY_PLAN.md)

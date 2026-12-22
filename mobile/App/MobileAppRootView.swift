@@ -55,8 +55,6 @@ struct MobileAppRootView: View {
     @State private var isWidgetSnapshotPublisherReady = false
     @State private var showingSyncStatus = false
     @State private var showingThemePicker = false
-    @State private var showingFocusMode = false
-    @State private var initialFocusTaskID: UUID?
     @State private var syncMonitor = CloudKitSyncMonitor()
     @State private var textInputActivity = MobileTextInputActivity()
     @State private var importReconciliationCoordinator: CloudKitImportReconciliationCoordinator?
@@ -81,15 +79,6 @@ struct MobileAppRootView: View {
 
     private var preferredThemeColorScheme: ColorScheme {
         AppThemePreset.preset(for: selectedThemeID).preferredColorScheme
-    }
-
-    private var focusLauncher: some View {
-        FocusModeLauncher {
-            initialFocusTaskID = nil
-            showingFocusMode = true
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -135,10 +124,8 @@ struct MobileAppRootView: View {
             MobileBoardView(
                 selectedDate: $selectedBoardDate,
                 actionRequest: $boardActionRequest,
-                onStartFocus: presentFocusMode,
                 onShowTheme: { showingThemePicker = true }
             )
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { focusLauncher }
             .tabItem {
                 Label(MobileTab.board.title, systemImage: MobileTab.board.symbol)
             }
@@ -153,7 +140,6 @@ struct MobileAppRootView: View {
                 },
                 onShowTheme: { showingThemePicker = true }
             )
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { focusLauncher }
             .tabItem {
                 Label(MobileTab.calendar.title, systemImage: MobileTab.calendar.symbol)
             }
@@ -168,7 +154,6 @@ struct MobileAppRootView: View {
                 },
                 onShowTheme: { showingThemePicker = true }
             )
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { focusLauncher }
             .tabItem {
                 Label(MobileTab.archive.title, systemImage: MobileTab.archive.symbol)
             }
@@ -176,7 +161,6 @@ struct MobileAppRootView: View {
             .environment(\.planBaseContentIsActive, selectedTab == .archive)
 
             MobileMemoView(onShowTheme: { showingThemePicker = true })
-                .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { focusLauncher }
                 .tabItem {
                     Label(MobileTab.memo.title, systemImage: MobileTab.memo.symbol)
                 }
@@ -242,6 +226,7 @@ struct MobileAppRootView: View {
             }
         }
 #endif
+        .retiringLegacyFocus()
         .task {
             start()
             if let summary = takePendingBootstrapImport() {
@@ -252,10 +237,8 @@ struct MobileAppRootView: View {
                 await syncMonitor.refreshAccountStatus()
             }
             await TaskNotificationScheduler.shared.reconcile(context: modelContext)
-            await FocusNotificationScheduler.shared.reconcile()
             await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext)
             handlePendingNotificationRoute()
-            await handlePendingFocusNotificationRoutes()
         }
         .onChange(of: textInputActivity.isEditing) { _, _ in
 #if DEBUG
@@ -291,10 +274,8 @@ struct MobileAppRootView: View {
                     await syncMonitor.refreshAccountStatus()
                 }
                 await TaskNotificationScheduler.shared.reconcile(context: modelContext)
-                await FocusNotificationScheduler.shared.reconcile()
                 await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext)
                 handlePendingNotificationRoute()
-                await handlePendingFocusNotificationRoutes()
             }
         }
         .onChange(of: colorScheme) {
@@ -334,32 +315,6 @@ struct MobileAppRootView: View {
             reconcileLiveActivity()
         }
         .onReceive(NotificationCenter.default.publisher(
-            for: FocusActiveSessionStore.didChangeNotification
-        )) { _ in
-            Swift.Task {
-#if DEBUG
-                if PlanBaseLaunchEnvironment.isUITesting {
-                    if ReminderSchedulingFixture.focus != nil {
-                        await FocusNotificationScheduler.shared.reconcile()
-                    }
-                    return
-                }
-#endif
-                if await TaskNotificationScheduler.shared.authorizationState() == .notDetermined {
-                    _ = await TaskNotificationScheduler.shared.requestAuthorization()
-                }
-                await FocusNotificationScheduler.shared.reconcile()
-            }
-            reconcileLiveActivity()
-        }
-        .onReceive(NotificationCenter.default.publisher(
-            for: FocusNotificationRouteStore.didReceiveRoute
-        )) { _ in
-            Swift.Task {
-                await handlePendingFocusNotificationRoutes()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(
             for: TaskNotificationRouteStore.didReceiveRoute
         )) { _ in
             handlePendingNotificationRoute()
@@ -377,33 +332,6 @@ struct MobileAppRootView: View {
             MobileThemePickerSheet(selectedThemeID: $selectedThemeID)
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
         }
-        .fullScreenCover(
-            isPresented: $showingFocusMode,
-            onDismiss: { initialFocusTaskID = nil }
-        ) {
-            FocusModeView(initialTaskID: initialFocusTaskID) {
-                Swift.Task {
-                    await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext, explicitStart: true)
-                }
-            }
-                .environment(\.dynamicTypeSize, dynamicTypeSize)
-#if DEBUG
-                .overlay(alignment: .topTrailing) {
-                    if let fixture = ReminderSchedulingFixture.focus {
-                        Text(verbatim: fixture.focusAudit)
-                            .font(.caption2)
-                            .accessibilityIdentifier("focus-notification-audit")
-                            .allowsHitTesting(false)
-                    }
-                }
-#endif
-        }
-    }
-
-    private func presentFocusMode(taskID: UUID) {
-        FocusModeSelectionRequest.post(taskID: taskID)
-        initialFocusTaskID = taskID
-        showingFocusMode = true
     }
 
     private func start() {
@@ -545,15 +473,6 @@ struct MobileAppRootView: View {
             in: modelContext,
             now: now.addingTimeInterval(-elapsed)
         )
-        if PlanBaseLaunchEnvironment.usesLiveTimerAudit {
-            if arguments.contains("--ui-testing-live-timer-mode=focus") {
-                _ = try FocusSessionService.beginFocus(taskID: task.id, focusSeconds: 300,
-                                                       now: now, in: modelContext)
-            } else if arguments.contains("--ui-testing-live-timer-mode=break") {
-                _ = try FocusSessionService.beginBreak(taskID: task.id, taskTitle: task.title,
-                                                       breakSeconds: 180, now: now)
-            }
-        }
         if PlanBaseLaunchEnvironment.usesLiveActivityTwoDoingFixture {
             try TaskLifecycleService.applyStatus(
                 .doing,
@@ -911,58 +830,14 @@ struct MobileAppRootView: View {
         selectedTab = .board
     }
 
-    @MainActor
-    private func handlePendingFocusNotificationRoutes() async {
-        let routes = FocusNotificationRouteStore.shared.consumeAll()
-        guard !routes.isEmpty else { return }
-
-        for route in routes {
-            if route.action == .open {
-                initialFocusTaskID = nil
-                showingFocusMode = true
-                continue
-            }
-
-            do {
-                _ = try FocusNotificationActionService.perform(
-                    action: route.action,
-                    tokenID: route.tokenID,
-                    sessionID: route.sessionID,
-                    revision: route.revision,
-                    phase: route.phase,
-                    deadline: route.deadline,
-                    in: modelContext
-                )
-                FocusNotificationScheduler.shared.removeDeliveredNotification(
-                    identifier: route.requestIdentifier
-                )
-                await FocusNotificationScheduler.shared.reconcile()
-                await TaskLiveActivityCoordinator.shared.reconcile(context: modelContext)
-                if route.action != .dismiss, scenePhase == .active {
-                    initialFocusTaskID = nil
-                    showingFocusMode = true
-                }
-            } catch {
-                if route.action != .dismiss, scenePhase == .active {
-                    initialFocusTaskID = nil
-                    showingFocusMode = true
-                }
-            }
-        }
-    }
-
     private func handlePendingStartupOpenURLs() {
         for url in takePendingStartupOpenURLs?() ?? [] { handleDeepLink(url) }
     }
 
     private func handleDeepLink(_ url: URL) {
-        if let route = PlanBaseDeepLink.focusRoute(from: url) {
-            if let sessionID = route.sessionID {
-                guard let active = try? FocusSessionService.activeSnapshot(),
-                      active.sessionID == sessionID else { return }
-            }
-            initialFocusTaskID = nil
-            showingFocusMode = true
+        if PlanBaseDeepLink.focusRoute(from: url) != nil {
+            selectedBoardDate = Date()
+            selectedTab = .board
             return
         }
         if let route = PlanBaseDeepLink.calendarRoute(from: url),

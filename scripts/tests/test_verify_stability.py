@@ -71,6 +71,19 @@ class RegressionLogTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 runner.schedule_values(log.replace("completion=1", change))
 
+    def test_native_ipad_checks_do_not_inherit_tiled_windows(self):
+        run = runner.Run(Path("."), Path("."), "27.2")
+        devices = [contextlib.nullcontext(name) for name in ("initial", "resized")]
+        with patch.object(run, "simulator", side_effect=devices), patch.object(run, "app_test") as test:
+            run.ipad()
+        methods = {method: call.args[0] for call in test.call_args_list for method in call.args[2]}
+        self.assertEqual(methods["testIPadUsesNativeWindowInPortraitAndLandscape"], "initial")
+        self.assertEqual(methods["testAdaptiveSavedTaskRetainsCategoryAndSearchAcrossRotation"], "initial")
+        for name in ["testAdaptiveBoardAndBookmarkRetainStateBesideAnotherApp",
+                     "testAdaptiveCalendarAndArchiveRetainStateBesideAnotherApp",
+                     "testAdaptiveMemoDraftSurvivesWindowResizeAndTiling"]:
+            self.assertEqual(methods[name], "resized")
+
     def test_xctest_restart_cannot_hide_timeout_or_missing_method(self):
         run = runner.Run(Path("."), Path("."), "26.5")
         passed = "Test Case '-[Tests.Suite testFirst]' passed (1.0 seconds)."

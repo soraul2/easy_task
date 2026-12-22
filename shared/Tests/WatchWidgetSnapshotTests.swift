@@ -78,42 +78,6 @@ struct WatchWidgetSnapshotTests {
         ) == snapshot)
     }
 
-    @MainActor
-    @Test("active Watch focus overrides the generic day focus without ticking writes")
-    func embedsActiveFocusState() throws {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let day = try #require(DayKey.date(from: "2026-09-01"))
-        let active = FocusTimerRules.startFocus(
-            taskID: UUID(),
-            taskTitle: "Watch 집중 작업",
-            focusSeconds: 25 * 60,
-            now: now
-        )
-
-        let snapshot = WatchWidgetSnapshot.make(
-            tasks: [Task(
-                title: "다른 진행 작업",
-                status: .doing,
-                plannedAt: day,
-                order: 100
-            )],
-            events: [],
-            referenceDate: day,
-            activeFocus: active
-        )
-
-        #expect(snapshot.hasActiveFocusTimer)
-        #expect(snapshot.focusTitle == "Watch 집중 작업")
-        #expect(snapshot.focusSessionID == active.sessionID)
-        #expect(snapshot.focusPhase == FocusTimerPhase.focus)
-        #expect(snapshot.focusRunState == FocusTimerRunState.running)
-        let remaining = try #require(
-            snapshot.focusRemainingSeconds(at: now.addingTimeInterval(60))
-        )
-        #expect(abs(remaining - 24 * 60) < 0.001)
-        #expect(snapshot.focusRemainingSeconds(at: now.addingTimeInterval(30 * 60)) == 0)
-    }
-
     @Test("pre-Focus Watch snapshot remains readable")
     func readsLegacySnapshotWithoutFocusTimerFields() throws {
         let directoryURL = FileManager.default.temporaryDirectory
@@ -143,65 +107,39 @@ struct WatchWidgetSnapshotTests {
         let decoded = try WatchWidgetSnapshotStore.read(directoryURL: directoryURL)
         let snapshot = try #require(decoded)
         #expect(snapshot.focusTitle == "기존 진행 작업")
-        #expect(!snapshot.hasActiveFocusTimer)
+        #expect(snapshot.representativeTitle == "기존 진행 작업")
         #expect(snapshot.focusSessionID == nil)
     }
 
-    @Test("complication timeline counts down every minute through completion")
-    func focusTimelineContainsFutureMinuteEntries() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let focus = FocusTimerRules.startFocus(
-            taskID: UUID(), taskTitle: "집중", focusSeconds: 25 * 60, now: now
-        )
-        let snapshot = WatchWidgetSnapshot(
-            generatedAt: now, dayKey: DayKey.key(for: now),
+    @Test("a stale timer never overrides the next task or event", arguments: ["running", "paused", "break", "invalid"])
+    func legacyTimerIsIgnoredAndReplaced(_ state: String) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(WatchWidgetConstants.snapshotFileName)
+        let id = UUID()
+        let legacy = """
+        {
+          "schemaVersion": 1, "generatedAt": "2026-09-01T00:00:00Z", "dayKey": "2026-09-01",
+          "todoCount": 0, "doingCount": 0, "doneCount": 0, "eventCount": 0,
+          "focusTitle": "이전 타이머", "focusKind": "doingTask", "focusSessionID": "\(id)",
+          "focusPhaseRawValue": "\(state == "break" ? "break" : "focus")",
+          "focusRunStateRawValue": "\(state)", "focusPlannedSeconds": 1500,
+          "focusRemainingSecondsAtPause": 240, "focusDeadline": "2026-09-01T00:25:00Z"
+        }
+        """
+        try Data(legacy.utf8).write(to: file)
+        let old = try #require(try WatchWidgetSnapshotStore.read(directoryURL: directory))
+        #expect(old.focusSessionID == id)
+        #expect(!old.hasContent && old.representativeTitle == nil)
+        let next = WatchWidgetSnapshot(generatedAt: old.generatedAt, dayKey: old.dayKey,
             todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
-            activeFocus: focus
-        )
-        let dates = WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now)
-        #expect(dates.count == 26)
-        #expect(dates.first == now)
-        #expect(dates.last == focus.deadline)
-        #expect(dates.map { snapshot.focusRemainingSeconds(at: $0) } ==
-            stride(from: 25, through: 0, by: -1).map { TimeInterval($0 * 60) })
-    }
-
-    @Test("minute changes align to the deadline when the provider runs mid-minute")
-    func focusTimelineAlignsDisplayedMinutes() throws {
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let now = start.addingTimeInterval(45)
-        let focus = FocusTimerRules.startFocus(
-            taskID: UUID(), taskTitle: "집중", focusSeconds: 25 * 60, now: start
-        )
-        let snapshot = WatchWidgetSnapshot(
-            generatedAt: start, dayKey: DayKey.key(for: start),
-            todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
-            activeFocus: focus
-        )
-        let dates = WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now)
-        #expect(dates[1] == start.addingTimeInterval(60))
-        let remaining = try #require(snapshot.focusRemainingSeconds(at: dates[1]))
-        #expect(remaining == TimeInterval(24 * 60))
-        #expect(dates.last == focus.deadline)
-        #expect(WatchWidgetTimelineRules.entryDates(
-            snapshot: snapshot, referenceDate: start.addingTimeInterval(1_600)
-        ) == [start.addingTimeInterval(1_600)])
-    }
-
-    @Test("paused and empty snapshots do not schedule ticking entries")
-    func pausedTimelineHasOneEntry() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let focus = FocusTimerRules.startFocus(taskID: UUID(), taskTitle: "집중", now: now)
-        let paused = try FocusTimerRules.pause(
-            focus, expectedSessionID: focus.sessionID,
-            expectedRevision: focus.revision, now: now.addingTimeInterval(60)
-        )
-        let snapshot = WatchWidgetSnapshot(
-            generatedAt: now, dayKey: DayKey.key(for: now),
-            todoCount: 0, doingCount: 1, doneCount: 0, eventCount: 0,
-            activeFocus: paused
-        )
-        #expect(WatchWidgetTimelineRules.entryDates(snapshot: snapshot, referenceDate: now) == [now])
-        #expect(WatchWidgetTimelineRules.entryDates(snapshot: nil, referenceDate: now) == [now])
+            focusTitle: "업무 준비", focusKind: .doingTask)
+        #expect(try WatchWidgetSnapshotStore.writeIfChanged(next, directoryURL: directory))
+        let restored = try #require(try WatchWidgetSnapshotStore.read(directoryURL: directory))
+        #expect(restored.representativeTitle == "업무 준비" && restored.focusSessionID == nil)
+        let updated = try String(contentsOf: file, encoding: .utf8)
+        #expect(!updated.contains("focusDeadline") && !updated.contains("focusSessionID"))
+        #expect(try !WatchWidgetSnapshotStore.writeIfChanged(next, directoryURL: directory))
     }
 }

@@ -317,7 +317,7 @@ struct ArchiveView: View {
             Text(
                 state.filter.hasActiveCriteria
                     ? "기간, 키워드, 검색 대상을 조정해보세요."
-                    : "작업을 진행하거나 완료하면 날짜별로 모여요. 종료한 집중 기록과 회고도 함께 볼 수 있어요."
+                    : "작업을 진행하거나 완료하면 날짜별로 모여요. 작성한 회고도 함께 볼 수 있어요."
             )
             .font(.callout)
             .foregroundStyle(AppTheme.secondaryText)

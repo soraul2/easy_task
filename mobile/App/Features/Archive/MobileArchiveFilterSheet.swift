@@ -19,7 +19,7 @@ struct MobileArchiveFilterSheet: View {
                     .accessibilityIdentifier("archive-content-mode-picker")
                     Text(
                         filter.contentMode == .dailyActivity
-                            ? "진행·완료·집중 기록이 있는 날을 보여줍니다. 회고는 선택이에요."
+                            ? "작업 활동이 있는 날을 보여줍니다. 회고는 선택이에요."
                             : "완료한 작업을 선택한 날짜 기준으로 모아봅니다."
                     )
                     .font(.caption)

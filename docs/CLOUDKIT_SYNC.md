@@ -5,7 +5,7 @@
 - CloudKit 컨테이너: `iCloud.com.soraul2.easytask`
 - 데이터베이스: private database
 - 앱 ID: iOS/macOS Release `com.soraul2.easytask`, macOS Debug `com.soraul2.easytask.macos`, Watch `com.soraul2.easytask.watchkitapp`
-- 앱 스키마: `EasyTaskSchemaV11`
+- 현재 소스의 스키마는 `EasyTaskSchemaV12`다. 운영 스키마 변경과 실기기 검증은 대기 중이다.
 - 운영 스키마: V11 Production 배포 완료. 빠른 입력어의 Development 독립 저장소 왕복 검증 완료. 빠른 입력어·FocusSession 실기기 쌍 인수는 대기
 
 iOS·macOS·watchOS 앱은 각각의 로컬 SwiftData 복제본을 유지하고 같은 private CloudKit
@@ -58,11 +58,28 @@ CloudKit 모드는 별도의 네트워크 전용 저장소가 아니라 로컬 S
 ```
 
 초기화 코드는 명시적인 인자가 있는 Debug 빌드에서만 실행된다. 완료 후 CloudKit
-Console의 Development 환경에서 모든 V11 record type, `Task.reminderAt`,
+Console의 Development 환경에서 기존 V11 record type, `Task.reminderAt`,
 `TaskChecklistItem`, `TaskTemplateItem.checklistTitles`, `Memo`,
 `MemoDrawing`, `MemoChecklistItem`, `TaskCompletionActivity`, `TaskProgressEvent`,
 `FocusSession`과 `CD_TaskTemplate.CD_quickEntryAlias`(String)가 생성됐는지 확인한다.
-V11 변경을 Production에 배포하기 전에는 V11 앱을 TestFlight에 올리지 않는다.
+
+### V12 저장한 작업 변경
+
+다음은 운영 반영 전 확인 항목이다. 로컬 테스트는 아래 서버 검증을 수행하지 않는다.
+
+1. 기존 타입과 함께 `CD_SavedTaskCategory`와 `CD_SavedTaskRemoval`을 확인한다.
+   `Task`의 `savedTaskId`, `savedLinkUpdatedAt`, `sourceTemplateItemId`와
+   `TaskTemplate`의 `libraryRoleRaw`, `savedItemId`, `createdFromTaskId`, `listingStateRaw`,
+   `listingUpdatedAt`, `categoryId`, `categoryUpdatedAt` 및 대응 필드·인덱스를 대조한다.
+2. 서로 다른 Development 저장소에서 같은 카드의 오프라인 저장, 원본과 항목의 역순 도착,
+   분류 생성·이동·삭제, 해제·복원과 입력어 충돌, 일반 템플릿의 항목 편집을 검증한다.
+   같은 논리 ID의 물리 복제본이 수렴한 뒤 원본 수와 날짜별 카드 ID·내용을 비교한다.
+3. V11 앱은 새 목록 상태를 인식하지 못한다. 혼합 버전에서 해제한 작업이 구버전에 보일 수 있다.
+   V11의 수정·삭제가 V12의 원본, 날짜별 연결과 기존 집중 기록을 손상시키지 않는지 확인한다.
+4. 서버 변경 목록에서 의도한 추가 필드와 인덱스만 확인한다. 기존 필드·보안 역할이나 `FocusSession`을 제거하지 않는다.
+   Production 반영과 왕복을 확인한 뒤 V12를 쓰는 TestFlight 빌드를 준비한다.
+
+### V11 빠른 입력어 배포 이력
 
 빠른 입력어는 Development에서 입력어 지정·변경·해제와 삭제 전파를 확인하고,
 Production schema 차이에 입력어 필드와 Core Data의 대응 asset 필드 및 인덱스만

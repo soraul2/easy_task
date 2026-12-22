@@ -79,8 +79,7 @@ private struct GoalWatchProjectionFixture {
 // coverage preparation remains intact; only summary generation is a one-day hypothesis.
 @MainActor
 private func goalWatchOneDayReference(
-    tasks: [EasyTaskCore.Task], events: [CalendarEvent], referenceDate: Date,
-    activeFocus: FocusActiveSessionSnapshot? = nil
+    tasks: [EasyTaskCore.Task], events: [CalendarEvent], referenceDate: Date
 ) -> WatchWidgetSnapshot {
     let startDate = DayKey.startOfDay(for: referenceDate)
     let startKey = DayKey.key(for: startDate)
@@ -110,12 +109,10 @@ private func goalWatchOneDayReference(
     let summary = LockScreenWidgetDaySummary(
         dayKey: startKey, todoCount: todo.count, doingCount: doing.count, doneCount: done.count,
         eventCount: dayEvents.count, focusTitle: focus?.0, focusKind: focus?.1)
-    // Reuse the actual constructor for all Focus validation/metadata/fallback.
     return WatchWidgetSnapshot(
         generatedAt: referenceDate, dayKey: DayKey.key(for: referenceDate),
         todoCount: summary.todoCount, doingCount: summary.doingCount, doneCount: summary.doneCount,
-        eventCount: summary.eventCount, focusTitle: summary.focusTitle, focusKind: summary.focusKind,
-        activeFocus: activeFocus)
+        eventCount: summary.eventCount, focusTitle: summary.focusTitle, focusKind: summary.focusKind)
 }
 
 @MainActor
@@ -241,30 +238,21 @@ func goalWatchOneDayProjectionHypothesisPerformance() throws {
 }
 
 @Test @MainActor
-func goalWatchOneDayReferencePreservesFocusMetadataAndMidnightControls() throws {
+func goalWatchOneDayReferencePreservesRepresentativeAndMidnightControls() throws {
     let fixture = try GoalWatchProjectionFixture(todayTaskCount: 20, storedTaskCount: 20)
     let midnight = DayKey.startOfDay(for: fixture.referenceDate)
     let nextMidnight = DayKey.addingDays(1, to: midnight)
     let references = [midnight.addingTimeInterval(-1), midnight, nextMidnight.addingTimeInterval(-1), nextMidnight]
-    let active = FocusTimerRules.startFocus(
-        taskID: goalWatchProjectionID(1), taskTitle: "  집중 작업  ", focusSeconds: 25 * 60, now: midnight)
-    let paused = try FocusTimerRules.pause(active, now: midnight.addingTimeInterval(30))
-    var blankActive = active
-    blankActive.taskTitleSnapshot = " \n "
-    var invalidActive = active
-    invalidActive.revision = 0
-    let focuses: [FocusActiveSessionSnapshot?] = [nil, active, paused, blankActive, invalidActive]
     for reference in references {
-        for focus in focuses {
-            let original = WatchWidgetSnapshot.make(
-                tasks: fixture.tasks, events: fixture.todayEvents, referenceDate: reference, activeFocus: focus)
-            let candidate = goalWatchOneDayReference(
-                tasks: fixture.tasks, events: fixture.todayEvents, referenceDate: reference, activeFocus: focus)
-            #expect(candidate == original)
-            #expect(try goalWatchSnapshotDigest(candidate) == goalWatchSnapshotDigest(original))
-            #expect(candidate.generatedAt == reference)
-            #expect(candidate.dayKey == DayKey.key(for: reference))
-        }
+        let original = WatchWidgetSnapshot.make(
+            tasks: fixture.tasks, events: fixture.todayEvents, referenceDate: reference)
+        let candidate = goalWatchOneDayReference(
+            tasks: fixture.tasks, events: fixture.todayEvents, referenceDate: reference)
+        #expect(candidate == original)
+        #expect(try goalWatchSnapshotDigest(candidate) == goalWatchSnapshotDigest(original))
+        #expect(candidate.generatedAt == reference)
+        #expect(candidate.dayKey == DayKey.key(for: reference))
+        #expect(candidate.focusSessionID == nil)
     }
     // Legacy tasks without progress events and the same task rows after adding
     // progress records give the same snapshot; this API consumes task status.

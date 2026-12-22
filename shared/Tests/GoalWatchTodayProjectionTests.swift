@@ -55,8 +55,7 @@ private func goalWatchTodayEvent(
 private func checkGoalWatchTodayProjection(
     tasks: [EasyTaskCore.Task],
     events: [CalendarEvent],
-    at referenceDate: Date,
-    activeFocus: FocusActiveSessionSnapshot? = nil
+    at referenceDate: Date
 ) throws -> LockScreenWidgetDaySummary {
     let summaries = LockScreenWidgetRules.makeDaySummaries(
         tasks: tasks, events: events, referenceDate: referenceDate
@@ -71,8 +70,7 @@ private func checkGoalWatchTodayProjection(
     )
     #expect(actual == first)
 
-    // Full constructor comparison includes Focus validity/title fallback and all
-    // timer metadata, not just the visible task/event counts.
+    // Check both the task/event representative and the complete wire payload.
     let expectedWatch = WatchWidgetSnapshot(
         generatedAt: referenceDate,
         dayKey: DayKey.key(for: referenceDate),
@@ -81,11 +79,10 @@ private func checkGoalWatchTodayProjection(
         doneCount: first.doneCount,
         eventCount: first.eventCount,
         focusTitle: first.focusTitle,
-        focusKind: first.focusKind,
-        activeFocus: activeFocus
+        focusKind: first.focusKind
     )
     let actualWatch = WatchWidgetSnapshot.make(
-        tasks: tasks, events: events, referenceDate: referenceDate, activeFocus: activeFocus
+        tasks: tasks, events: events, referenceDate: referenceDate
     )
     #expect(actualWatch == expectedWatch)
     let encoder = JSONEncoder()
@@ -258,39 +255,18 @@ func goalWatchTodayProjectionUsesCurrentDayKeyForAbsoluteInstants(instant: Strin
 }
 
 @Test @MainActor
-func goalWatchTodayProjectionPreservesFullFocusConstructorAndTimerValidation() throws {
+func goalWatchTodayProjectionPublishesOnlyTheTaskOrEventSummary() throws {
     let date = try #require(DayKey.date(from: "2026-10-02"))
     let task = goalWatchTodayTask(1, title: "일반 요약", status: .doing, day: date)
-    let running = FocusTimerRules.startFocus(
-        taskID: task.id, taskTitle: "  활성 집중  ", now: date,
-        sessionID: goalWatchTodayID(40_001), instanceID: goalWatchTodayID(40_002)
-    )
-    let paused = try FocusTimerRules.pause(running, now: date.addingTimeInterval(30))
-    let breakTime = FocusTimerRules.startBreak(
-        taskID: task.id, taskTitle: "휴식", now: date,
-        sessionID: goalWatchTodayID(40_003), instanceID: goalWatchTodayID(40_004)
-    )
-    var blank = running
-    blank.taskTitleSnapshot = " \n "
-    var invalidRevision = running
-    invalidRevision.revision = 0
-    var invalidPhase = running
-    invalidPhase.phaseRawValue = "invalid-phase"
-    var invalidDeadline = running
-    invalidDeadline.deadline = nil
-    let focuses: [FocusActiveSessionSnapshot?] = [nil, running, paused, breakTime, blank,
-                                                invalidRevision, invalidPhase, invalidDeadline]
     for reference in [date.addingTimeInterval(-1), date, date.addingTimeInterval(60), DayKey.addingDays(1, to: date)] {
-        for focus in focuses {
-            try checkGoalWatchTodayProjection(tasks: [task], events: [], at: reference, activeFocus: focus)
-        }
+        try checkGoalWatchTodayProjection(tasks: [task], events: [], at: reference)
+        let snapshot = WatchWidgetSnapshot.make(tasks: [task], events: [], referenceDate: reference)
+        let data = try JSONEncoder().encode(snapshot)
+        let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let metadata = Set(payload.keys.filter { $0.hasPrefix("focus") })
+        #expect(metadata.isSubset(of: ["focusTitle", "focusKind"]))
+        #expect(snapshot.representativeTitle == snapshot.focusTitle)
+        #expect(snapshot.focusSessionID == nil)
     }
-    let invalid = WatchWidgetSnapshot.make(tasks: [task], events: [], referenceDate: date, activeFocus: invalidRevision)
-    #expect(!invalid.hasActiveFocusTimer)
-    #expect(invalid.focusTitle == "일반 요약")
-    let blankTitle = WatchWidgetSnapshot.make(tasks: [task], events: [], referenceDate: date, activeFocus: blank)
-    #expect(blankTitle.hasActiveFocusTimer)
-    #expect(blankTitle.focusTitle == "일반 요약")
-    #expect(blankTitle.focusSessionID == running.sessionID)
     #expect(WatchWidgetSnapshot.currentSchemaVersion == 1)
 }

@@ -266,7 +266,9 @@ private extension LegacyStoreMigrationService {
                     createdAt: block.createdAt,
                     updatedAt: block.updatedAt
                 )
-            }
+            },
+            savedTaskCategories: [],
+            savedTaskRemovals: []
         )
         return LegacySnapshot(
             payload: payload,

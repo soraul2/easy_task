@@ -67,7 +67,7 @@ public struct DailyActivityTaskList: View {
                 .accessibilityIdentifier("archive-task-disclosure-\(dayKey)")
             }
             if entries.contains(where: { $0.evidence.focusSessionCount > 0 }) {
-                Text("집중 시간은 이날 종료한 세션 기준이에요.")
+                Text("이전 집중 기록은 이 날짜에 종료한 구간만 포함해요.")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
                     .padding(.top, 8)

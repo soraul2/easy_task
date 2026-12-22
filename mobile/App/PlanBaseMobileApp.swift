@@ -297,6 +297,18 @@ struct PlanBaseMobileApp: App {
         in modelContainer: ModelContainer
     ) throws {
         let arguments = ProcessInfo.processInfo.arguments
+        if PlanBaseLaunchEnvironment.isUITesting, arguments.contains("--ui-testing-legacy-focus") {
+            let context = modelContainer.mainContext
+            let now = Date()
+            let task = TodoTask(title: "업데이트 이전 작업", plannedAt: now, order: 100)
+            context.insert(task)
+            try context.save()
+            try FocusActiveSessionStore.writeUITestFixture(FocusTimerRules.startFocus(
+                taskID: task.id, taskTitle: task.title, focusSeconds: 300,
+                now: now.addingTimeInterval(-360)
+            ))
+            return
+        }
         if PlanBaseLaunchEnvironment.isUITesting, arguments.contains("--ui-testing-related-recovery") {
             let context = modelContainer.mainContext
             let stamp = Date()

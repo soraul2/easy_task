@@ -15,40 +15,19 @@ func focusEstimateSuggestionHandlesBoundsWithoutOverflow() {
 }
 
 @Test @MainActor
-func focusUsesEstimateByDefaultAndKeepsExplicitSessionDuration() throws {
+func legacyFocusRetainsItsPlannedDurationWhenTaskEstimateChanges() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let container = try PlanBaseContainerFactory.makeInMemory()
     let context = container.mainContext
-    let now = Date()
-    let task = Task(title: "예상 시간 반영", plannedAt: now, order: 100, estimatedMinutes: 45)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let task = Task(title: "예상 시간 반영", plannedAt: now, order: 100, estimatedMinutes: 90)
     context.insert(task)
-    let first = try FocusSessionService.beginFocus(taskID: task.id, now: now, in: context, directoryURL: directory)
-    #expect(first.plannedFocusSeconds == 45 * 60)
-    task.estimatedMinutes = 90
-    #expect(try FocusSessionService.activeSnapshot(directoryURL: directory)?.plannedFocusSeconds == 45 * 60)
-    _ = try FocusSessionService.endFocus(outcome: .stopped, expectedSessionID: first.sessionID,
-        expectedRevision: first.revision, now: now.addingTimeInterval(60), in: context, directoryURL: directory)
-    let custom = try FocusSessionService.beginFocus(taskID: task.id, focusSeconds: 15 * 60, now: now.addingTimeInterval(61), in: context, directoryURL: directory)
-    #expect(custom.plannedFocusSeconds == 15 * 60)
-    #expect(task.estimatedMinutes == 90)
-}
-
-@Test @MainActor
-func focusPickerKeepsExplicitOlderTaskOutsideRecentWindow() throws {
-    let container = try PlanBaseContainerFactory.makeInMemory()
-    let context = container.mainContext
-    let old = Task(title: "먼저 만든 작업", plannedAt: Date(), order: 1, estimatedMinutes: 70)
-    old.updatedAt = .distantPast
-    context.insert(old)
-    for i in 0..<105 {
-        context.insert(Task(title: "최근 작업 \(i)", plannedAt: Date(), order: Double(i + 2)))
-    }
     try context.save()
-    let candidates = try FocusTaskQueryService.candidates(selectedTaskID: old.id, in: context)
-    #expect(candidates.count == 101)
-    #expect(candidates.first(where: { $0.id == old.id })?.estimatedMinutes == 70)
-    old.status = TaskStatus.done.rawValue
-    try context.save()
-    #expect(try !FocusTaskQueryService.candidates(selectedTaskID: old.id, in: context).contains(where: { $0.id == old.id }))
+    let first = FocusTimerRules.startFocus(taskID: task.id, taskTitle: task.title, focusSeconds: 45 * 60, now: now)
+    try FocusActiveSessionStore.write(first, directoryURL: directory)
+    try FocusSessionService.retireLegacy(in: context, now: now.addingTimeInterval(60), directoryURL: directory)
+    let session = try #require(context.fetch(FetchDescriptor<FocusSession>()).first)
+    #expect(session.plannedDurationSeconds == 45 * 60 && session.focusedDurationSeconds == 60)
+    #expect(task.estimatedMinutes == 90 && task.status == "todo")
 }

@@ -2,9 +2,7 @@
 import Foundation
 import Observation
 import PlanBaseCore
-import UserNotifications
 import WatchConnectivity
-import WatchKit
 import WidgetKit
 
 @MainActor
@@ -14,13 +12,10 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
     private(set) var state = WatchCompanionState()
     private(set) var issue: String?
     private(set) var isReachable = false
-    private(set) var focusPresentationID: UUID?
     private var fileURL: URL?
     private var canWrite = false
     private var activated = false
     private var sending = false
-    private var notificationTask: Swift.Task<Void, Never>?
-    private let notificationID = WatchCompanionProtocol.focusNotificationID
 
     override init() {
         super.init()
@@ -42,20 +37,26 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
             if ProcessInfo.processInfo.arguments.contains("--watch-companion-fixture") {
                 state.snapshot = WatchCompanionSnapshot(phoneID: UUID(), revision: 1, generatedAt: Date(), dayKey: DayKey.today,
                     tasks: [WatchCompanionTask(id: UUID(), title: "오늘 할 일 확인하기", status: "todo", updatedAt: Date(), plannedDayKey: DayKey.today),
-                            WatchCompanionTask(id: UUID(), title: "책 읽고 집중 기록 남기기", status: "doing", updatedAt: Date(), plannedDayKey: DayKey.today)])
+                            WatchCompanionTask(id: UUID(), title: "책 읽기", status: "doing", updatedAt: Date(), plannedDayKey: DayKey.today)])
             }
 #endif
         } catch { issue = error.localizedDescription }
     }
 
     func start() {
-        reconcileTimer()
-        scheduleNotification()
+        retireLegacyTimer()
         publishWidget()
 #if DEBUG
         if WatchCompanionProtocol.exercisesSimulatorPair {
             if ProcessInfo.processInfo.arguments.contains("--ui-testing-watch-offline") {
-                if state.pending.isEmpty { _ = addTask("연동 확인 작업") }
+                if state.pending.isEmpty {
+                    if ProcessInfo.processInfo.arguments.contains("--ui-testing-watch-bookmark"),
+                       let task = state.snapshot?.tasks.first {
+                        setSaved(task)
+                    } else {
+                        _ = addTask("연동 확인 작업")
+                    }
+                }
                 return
             }
         } else if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
@@ -67,12 +68,9 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
     }
 
     func refresh() {
-        reconcileTimer()
-        scheduleNotification()
+        retireLegacyTimer()
         flush(requestSnapshot: true)
     }
-
-    func openFocusFromNotification() { focusPresentationID = UUID() }
 
     @discardableResult
     private func update(_ mutation: (inout WatchCompanionState) throws -> Void) -> Bool {
@@ -84,7 +82,6 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
             state = next
             issue = nil
             publishWidget()
-            scheduleNotification()
             flush()
             return true
         } catch { issue = error.localizedDescription; return false }
@@ -109,72 +106,45 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
             try next.enqueue(.setStatus(taskID: current.id, expectedStatus: current.status,
                 expectedUpdatedAt: current.updatedAt, status: status, completionDayKey: DayKey.key(for: now),
                 confirmedReminderAt: confirmedReminderAt), now: now)
-            if status == "done", next.activeFocus?.taskID == task.id {
-                try next.finishFocus(outcome: .taskCompleted, now: now)
-            }
         }
     }
 
-    func startFocus(_ task: WatchCompanionTask, minutes: Int) {
-        guard state.activeFocus == nil, state.snapshot?.dayKey == DayKey.today,
-              let current = state.projectedTasks.first(where: { $0.id == task.id && $0.status != "done" }) else { return }
-        _ = update { next in
-            if current.status == "todo" {
-                try next.enqueue(.setStatus(taskID: current.id, expectedStatus: current.status,
-                    expectedUpdatedAt: current.updatedAt, status: "doing", completionDayKey: DayKey.today,
-                    confirmedReminderAt: nil))
-            }
-            next.activeFocus = FocusTimerRules.startFocus(taskID: task.id, taskTitle: task.title, focusSeconds: minutes * 60)
-            next.completedFocus = nil
+    func setSaved(_ task: WatchCompanionTask) {
+        guard let bookmark = task.bookmark, state.snapshot?.dayKey == DayKey.today else { return }
+        _ = update { try $0.enqueue(.setSaved(taskID: task.id, desired: !bookmark.isSaved, expected: bookmark)) }
+    }
+
+    /// Persist a frozen terminal draft even when the outbox is full. Try
+    /// again as soon as a receipt frees a slot, without extending the session.
+    private func retireLegacyTimer() {
+        guard state.activeFocus != nil || state.completedFocus != nil else { return }
+        var blocked: String?
+        let committed = update { next in
+            let done = next.projectedTasks.contains { $0.id == next.activeFocus?.taskID && $0.status == "done" }
+            do { try next.finishFocus(outcome: done ? .taskCompleted : .interrupted) }
+            catch { blocked = error.localizedDescription }
         }
-    }
-
-    func pauseOrResume() {
-        reconcileTimer()
-        _ = update { next in
-            guard let active = next.activeFocus else { return }
-            next.activeFocus = try active.runState == .paused ? FocusTimerRules.resume(active) : FocusTimerRules.pause(active)
-        }
-    }
-
-    func stopFocus() {
-        _ = update { try $0.finishFocus(outcome: .stopped) }
-    }
-
-    func startBreak() {
-        _ = update { next in
-            guard next.activeFocus == nil, let previous = next.completedFocus else { return }
-            next.activeFocus = FocusTimerRules.startBreak(taskID: previous.taskID, taskTitle: previous.taskTitleSnapshot,
-                focusSeconds: previous.plannedFocusSeconds)
-            next.completedFocus = nil
-        }
-    }
-
-    func reconcileTimer() {
-        guard let active = state.activeFocus, FocusTimerRules.hasReachedDeadline(active) else { return }
-        if update({ try $0.finishFocus(outcome: .completed) }) { WKInterfaceDevice.current().play(.notification) }
+        if committed, let blocked { issue = blocked }
     }
 
     func dismissFailure() { _ = update { $0.lastFailure = nil; $0.failed = [] } }
 
-    private func receive(_ data: Data) {
+    private func receive(_ data: Data, sentIDs: [UUID]? = nil) {
         do {
             let response = try WatchCompanionProtocol.decode(WatchCompanionResponse.self, from: data)
-            let previousCount = state.pending.count
+            let previousIDs = sentIDs ?? state.transferableCommands.map(\.id)
             // Save acknowledgements before sending the next ordered batch.
             guard canWrite, let fileURL else { return }
             var next = state
             try next.receive(response)
-            if let active = next.activeFocus,
-               next.projectedTasks.contains(where: { $0.id == active.taskID && $0.status == "done" }) {
-                try next.finishFocus(outcome: .taskCompleted)
-            }
             try WatchCompanionStateStore.write(next, to: fileURL)
             state = next
             issue = nil
             publishWidget()
-            scheduleNotification()
-            if state.pending.count != previousCount { flush() }
+            retireLegacyTimer()
+            // A capability change or a tap during a snapshot request can
+            // unblock a batch even if the number of pending rows is unchanged.
+            if state.transferableCommands.map(\.id) != previousIDs { flush() }
         } catch { issue = error.localizedDescription }
     }
 
@@ -186,10 +156,10 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
 #endif
         let session = WCSession.default
         guard session.activationState == .activated, !sending,
-              requestSnapshot || !state.pending.isEmpty else { return }
+              requestSnapshot || !state.transferableCommands.isEmpty else { return }
         isReachable = session.isReachable
         do {
-            let request = WatchCompanionRequest(commands: Array(state.pending.prefix(WatchCompanionProtocol.maximumBatchCount)))
+            let request = WatchCompanionRequest(commands: state.transferableCommands)
             let data = try WatchCompanionProtocol.encode(request)
             if session.isReachable {
                 sending = true
@@ -200,7 +170,7 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
                     Swift.Task { @MainActor in
                         guard let self else { return }
                         self.sending = false
-                        if let responseData { self.receive(responseData) }
+                        if let responseData { self.receive(responseData, sentIDs: request.commands.map(\.id)) }
                         else { self.issue = "iPhone 저장을 기다리고 있어요."; self.enqueueBackground(data) }
                     }
                 }, errorHandler: { @Sendable [weak self] _ in
@@ -237,7 +207,7 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
             todoCount: count("todo", total: snapshot.todoCount),
             doingCount: count("doing", total: snapshot.doingCount),
             doneCount: count("done", total: snapshot.doneCount),
-            eventCount: snapshot.eventCount, activeFocus: state.activeFocus)
+            eventCount: snapshot.eventCount)
         do {
             let directory: URL?
 #if DEBUG
@@ -250,30 +220,6 @@ final class WatchCompanionController: NSObject, WCSessionDelegate {
                 WidgetCenter.shared.reloadTimelines(ofKind: WatchWidgetConstants.kind)
             }
         } catch { issue = "위젯에 표시할 목록을 저장하지 못했어요." }
-    }
-
-    private func scheduleNotification() {
-        notificationTask?.cancel()
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [notificationID])
-        guard let active = state.activeFocus, active.runState == .running,
-              let deadline = active.deadline, deadline > Date() else { return }
-        let content = UNMutableNotificationContent()
-        content.title = active.phase == .focus ? "집중 시간이 끝났어요" : "휴식이 끝났어요"
-        content.body = active.taskTitleSnapshot
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: notificationID, content: content,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, deadline.timeIntervalSinceNow), repeats: false))
-        notificationTask = Swift.Task { @MainActor in
-            do {
-                if await center.notificationSettings().authorizationStatus == .notDetermined {
-                    _ = try await center.requestAuthorization(options: [.alert, .sound])
-                }
-                guard !Swift.Task.isCancelled, state.activeFocus == active else { return }
-                try await center.add(request)
-                if state.activeFocus != active { scheduleNotification() }
-            } catch { issue = "타이머 알림을 설정하지 못했습니다. Watch 알림 설정을 확인해 주세요." }
-        }
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,

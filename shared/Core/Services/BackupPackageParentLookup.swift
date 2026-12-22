@@ -8,6 +8,7 @@ import SwiftData
 final class BackupPackageParentLookup {
     private let context: ModelContext
     private var templateIDs: [UUID: UUID]?
+    private var templateItemIDs: [UUID: UUID]?
     private var taskIDs: Set<UUID>?
     private var reviews: [UUID: DailyReview]?
     private var eventIDs: Set<UUID>?
@@ -15,6 +16,29 @@ final class BackupPackageParentLookup {
 
     init(context: ModelContext) {
         self.context = context
+    }
+
+    func templateItemID(for sourceID: UUID?) throws -> UUID? {
+        guard let sourceID else { return nil }
+        if templateItemIDs == nil {
+            let items = try context.fetch(FetchDescriptor<TaskTemplateItem>())
+            var mapping = [UUID: UUID]()
+            var seeds = [DataIntegrityService.SeededItemKey: UUID]()
+            for item in items where item.supersededAt == nil {
+                mapping[item.id] = item.id
+                if let key = DataIntegrityService.normalizedNaturalKey(item.seedKey) {
+                    seeds[.init(templateID: item.templateId, seedKey: key)] = item.id
+                }
+            }
+            for item in items where mapping[item.id] == nil {
+                if let key = DataIntegrityService.normalizedNaturalKey(item.seedKey),
+                   let parent = try templateID(for: item.templateId) {
+                    mapping[item.id] = seeds[.init(templateID: parent, seedKey: key)]
+                }
+            }
+            templateItemIDs = mapping
+        }
+        return templateItemIDs?[sourceID] ?? sourceID
     }
 
     func templateID(for sourceID: UUID?) throws -> UUID? {

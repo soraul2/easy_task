@@ -4,10 +4,17 @@ PlanBase는 iPhone, iPad, Apple Watch와 macOS에서 계획을 관리하는 개�
 iOS universal 앱, watchOS 11 이상 독립 실행형 앱과 macOS 앱은 같은 SwiftData 모델과 private
 CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같은 데이터를 사용한다.
 
-현재 소스 기준은 앱 버전 `1.0`, 영속 스키마 `EasyTaskSchemaV11`, 위젯 스냅샷 v5,
-백업 package V10이다. V11은 저장한 작업에 선택적인 빠른 입력어를 추가한다.
-보드에서 `/`로 후보를 찾거나 `/운동`처럼 지정한 입력어로 작업을 바로 추가할 수 있다.
-V10의 종료된 `FocusSession` 기록과 기기별 활성 타이머 snapshot은 유지한다.
+현재 소스는 앱 1.0, 영속 스키마 `EasyTaskSchemaV12`, 캘린더 위젯 스냅샷 v5,
+백업 패키지 V11과 내부 JSON V3을 사용한다.
+[저장한 작업과 분류](docs/plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)는 빌드 109 이후의 변경이다.
+
+- 카드의 책갈피를 누르면 한 번 저장된다. ‘분류하기’에서 일상 › 장보기, 업무 › 회의 같은 분야를 고르거나 직접 만들 수 있다.
+- 원하는 날짜에 ‘저장한 작업’을 열고 분야와 검색으로 찾거나 보드에 `/운동` 같은 지정 입력어를 입력한다. 각 카드는 별도로 수정·완료할 수 있다.
+- 저장을 해제하면 같은 원본을 쓰는 카드의 표시가 함께 바뀐다. 날짜별 작업은 남고 ‘관리 → 저장 해제한 작업’에서 복원할 수 있다.
+- 집중·휴식 타이머를 제거했다. 과거 구간은 기록에서 ‘이전 집중 기록’으로 볼 수 있다. 일반 작업 진행 시간과 알림은 그대로 유지한다.
+
+[빌드 109](docs/releases/TESTFLIGHT_BUILD_109.md)는 iPad에서 시작 중 종료될 수 있는 날짜 비교 문제를 수정했다.
+V12는 [CloudKit 검증 및 운영 반영](docs/CLOUDKIT_SYNC.md)을 거쳐야 하는 미배포 변경이다.
 
 CloudKit Production은 V11까지 배포됐다. 2026-12-18 iOS·iPadOS·내장 watchOS와 macOS용
 [TestFlight 1.0 (108)](docs/releases/TESTFLIGHT_BUILD_108.md)을 업로드했다.
@@ -67,7 +74,7 @@ Xcode에서 `PlanBase.xcodeproj`를 열고 목적에 맞는 scheme을 선택한�
 
 - `PlanBase-iOS`: iPhone·iPad universal 앱과 캘린더·플래너·잠금 화면 위젯, Live Activity
 - `PlanBase-macOS`: macOS 데스크톱 앱과 네이티브 캘린더·플래너 위젯
-- `PlanBase-watchOS`: 오늘 작업·일정, 빠른 추가·상태 변경, 독립 Focus와 Watch 컴플리케이션
+- `PlanBase-watchOS`: 오늘 작업·일정, 빠른 추가·상태 변경, 책갈피와 Watch 컴플리케이션
 
 공통 모델과 서비스는 로컬 Swift Package의 `PlanBaseCore` 제품으로 공유한다.
 

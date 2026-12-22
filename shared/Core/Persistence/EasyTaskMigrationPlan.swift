@@ -16,7 +16,8 @@ public enum EasyTaskMigrationPlan: SchemaMigrationPlan {
             EasyTaskSchemaV8.self,
             EasyTaskSchemaV9.self,
             EasyTaskSchemaV10.self,
-            EasyTaskSchemaV11.self
+            EasyTaskSchemaV11.self,
+            EasyTaskSchemaV12.self
         ]
     }
 
@@ -31,7 +32,8 @@ public enum EasyTaskMigrationPlan: SchemaMigrationPlan {
             migrateV7ToV8,
             migrateV8ToV9,
             migrateV9ToV10,
-            migrateV10ToV11
+            migrateV10ToV11,
+            migrateV11ToV12
         ]
     }
 
@@ -122,6 +124,11 @@ public enum EasyTaskMigrationPlan: SchemaMigrationPlan {
     public static let migrateV10ToV11 = MigrationStage.lightweight(
         fromVersion: EasyTaskSchemaV10.self,
         toVersion: EasyTaskSchemaV11.self
+    )
+
+    public static let migrateV11ToV12 = MigrationStage.lightweight(
+        fromVersion: EasyTaskSchemaV11.self,
+        toVersion: EasyTaskSchemaV12.self
     )
 }
 

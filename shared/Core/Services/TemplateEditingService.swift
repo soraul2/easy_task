@@ -9,6 +9,7 @@ public struct TemplateContentSnapshot: Equatable, Identifiable {
     public var isFavorite: Bool
     public var updatedAt: Date
     public var itemUpdates: [UUID: Date]
+    public var savedItemID: UUID? = nil
 }
 
 /// Editing a saved routine never changes tasks or placement history already on a board.
@@ -37,7 +38,7 @@ public enum TemplateEditingService {
     @discardableResult
     public static func save(
         original: TemplateContentSnapshot?, name: String, drafts: [TemplateTaskDraft],
-        isFavorite: Bool, in context: ModelContext
+        isFavorite: Bool, allowRemovingSavedItem: Bool = false, in context: ModelContext
     ) throws -> TaskTemplate {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw Failure.emptyName }
@@ -63,6 +64,20 @@ public enum TemplateEditingService {
             let now = Date()
             let retainedIDs = Set(drafts.map(\.id))
             let templateID = template.id
+            if let pinned = template.libraryItem(in: items, includeHidden: true) {
+                template.pinIfLegacy(pinned, at: now)
+                if !retainedIDs.contains(pinned.id) {
+                    guard allowRemovingSavedItem else { throw Failure.changed }
+                    try SavedTaskMetadata.markRemoved(id: templateID, in: context, now: now)
+                    template.setListing(.removed, at: now)
+                    template.assignCategory(nil, at: now)
+                    template.quickEntryAlias = nil
+                }
+            } else if template.libraryRoleRaw == nil {
+                template.libraryRoleRaw = SavedTaskRole.routine.rawValue
+            } else if template.libraryRoleRaw == SavedTaskRole.shared.rawValue, template.listing != .removed {
+                throw Failure.changed
+            }
             // An explicit removal deletes all physical copies of the selected logical item.
             for item in try context.fetch(FetchDescriptor<TaskTemplateItem>(
                 predicate: #Predicate { $0.templateId == templateID }
@@ -97,23 +112,37 @@ public enum TemplateEditingService {
         }
     }
 
-    public static func delete(id: UUID, in context: ModelContext) throws {
+    public static func delete(id: UUID, keepingSaved: Bool = true,
+                              expected: TemplateContentSnapshot? = nil, in context: ModelContext) throws {
         try PersistenceCommandService.perform(in: context) {
-            _ = try resolve(id: id, in: context)
-            for item in try context.fetch(FetchDescriptor<TaskTemplateItem>(
-                predicate: #Predicate { $0.templateId == id }
-            )) { context.delete(item) }
-            for template in try context.fetch(FetchDescriptor<TaskTemplate>(
-                predicate: #Predicate { $0.id == id }
-            )) { context.delete(template) }
+            let (template, children) = try resolve(id: id, in: context)
+            if let expected, expected != snapshot(template: template, items: children) { throw Failure.changed }
+            let allItems = try context.fetch(FetchDescriptor<TaskTemplateItem>(
+                predicate: #Predicate { $0.templateId == id }))
+            let allTemplates = try context.fetch(FetchDescriptor<TaskTemplate>(
+                predicate: #Predicate { $0.id == id }))
+            if template.libraryItem(in: children, includeHidden: true) != nil {
+                if keepingSaved {
+                    TemplateService.deleteTemplate(template, items: allItems, in: context)
+                    for other in allTemplates where other !== template { context.delete(other) }
+                    return
+                }
+                try SavedTaskMetadata.markRemoved(id: id, in: context, now: Date())
+            } else if template.libraryRoleRaw == SavedTaskRole.shared.rawValue, template.listing != .removed {
+                throw Failure.changed
+            }
+            for item in allItems { context.delete(item) }
+            for row in allTemplates { context.delete(row) }
         }
     }
 
     private static func resolve(id: UUID, in context: ModelContext) throws -> (TaskTemplate, [TaskTemplateItem]) {
         let templates = try context.fetch(FetchDescriptor<TaskTemplate>(predicate: #Predicate { $0.id == id }))
         let items = try context.fetch(FetchDescriptor<TaskTemplateItem>(predicate: #Predicate { $0.templateId == id }))
-        guard let template = representatives(templates).first else { throw Failure.unavailable }
-        return (template, representatives(items).sorted {
+        guard let template = representatives(templates).first, !template.isLibraryOnly else { throw Failure.unavailable }
+        let current = try SavedTaskMetadata.currentItems(from: representatives(items), in: context)
+        guard current.allSatisfy({ $0.templateId == id }) else { throw Failure.changed }
+        return (template, current.sorted {
             $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order
         })
     }
@@ -121,7 +150,8 @@ public enum TemplateEditingService {
     private static func snapshot(template: TaskTemplate, items: [TaskTemplateItem]) -> TemplateContentSnapshot {
         TemplateContentSnapshot(id: template.id, name: template.name,
             drafts: items.map(TemplateTaskDraft.init(item:)), isFavorite: template.isFavorite,
-            updatedAt: template.updatedAt, itemUpdates: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.updatedAt) }))
+            updatedAt: template.updatedAt, itemUpdates: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.updatedAt) }),
+            savedItemID: template.libraryItem(in: items, includeHidden: true)?.id)
     }
 
     private static func representatives<Record: IntegrityRecord>(_ records: [Record]) -> [Record] {

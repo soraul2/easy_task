@@ -241,6 +241,8 @@ private func submissionResult(_ operation: () throws -> UUID) -> String {
         case .unavailable: return "unavailable"
         case .emptyTitle: return "emptyTitle"
         case .invalidEstimate: return "invalidEstimate"
+        case .pending: return "pending"
+        case .changed: return "changed"
         }
     } catch { return "unexpected-\(error)" }
 }

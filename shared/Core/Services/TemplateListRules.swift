@@ -34,7 +34,7 @@ public enum TemplateListRules {
         }
         return templates
             .filter { template in
-                guard template.supersededAt == nil else { return false }
+                guard template.supersededAt == nil, !template.isLibraryOnly else { return false }
                 if trimmedQuery.isEmpty { return scope == .all || template.isFavorite }
                 return template.name.localizedCaseInsensitiveContains(trimmedQuery)
                     || matchingTemplateIDs.contains(template.id)

@@ -33,7 +33,7 @@ public extension PlanBaseContainerFactory {
             storeDescription.shouldAddStoreAsynchronously = false
 
             guard let managedObjectModel = NSManagedObjectModel.makeManagedObjectModel(
-                for: EasyTaskSchemaV11.models
+                for: EasyTaskSchemaV12.models
             ) else {
                 throw CloudKitDevelopmentSchemaError.unavailableManagedObjectModel
             }
@@ -58,7 +58,7 @@ public extension PlanBaseContainerFactory {
             }
         }
 
-        print("PlanBase CloudKit Development schema initialization completed for V11.")
+        print("PlanBase CloudKit Development schema initialization completed for V12.")
         return true
     }
 }

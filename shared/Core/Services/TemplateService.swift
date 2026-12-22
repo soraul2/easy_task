@@ -132,6 +132,7 @@ public enum TemplateService {
         guard !trimmedName.isEmpty, !sourceDrafts.isEmpty else { return nil }
 
         let template = TaskTemplate(name: trimmedName)
+        template.libraryRoleRaw = SavedTaskRole.routine.rawValue
         context.insert(template)
 
         for (index, draft) in sourceDrafts.enumerated() {
@@ -254,7 +255,7 @@ public enum TemplateService {
         skipDuplicateTitles: Bool = true,
         now: Date = Date()
     ) -> TemplateApplyResult {
-        guard template.supersededAt == nil else {
+        guard template.supersededAt == nil, !template.isLibraryOnly else {
             return TemplateApplyResult(createdTaskCount: 0, placements: [])
         }
         let orderedDrafts = drafts
@@ -263,6 +264,19 @@ public enum TemplateService {
             return TemplateApplyResult(createdTaskCount: 0, placements: [])
         }
 
+        let sourceID = template.id
+        guard let existingItems = try? context.fetch(FetchDescriptor<TaskTemplateItem>(
+            predicate: #Predicate { $0.templateId == sourceID && $0.supersededAt == nil }
+        )) else { return TemplateApplyResult(createdTaskCount: 0, placements: []) }
+        guard let currentItems = try? SavedTaskMetadata.currentItems(from: existingItems, in: context) else {
+            return TemplateApplyResult(createdTaskCount: 0, placements: [])
+        }
+        let originalItems = currentItems.filter { $0.templateId == sourceID }
+        let storedIDs = Set(originalItems.map(\.id))
+        guard let removed = try? SavedTaskMetadata.removed(sourceID, in: context) else {
+            return TemplateApplyResult(createdTaskCount: 0, placements: [])
+        }
+        let savedItem = removed ? nil : template.libraryItem(in: originalItems, includeHidden: true)
         let datesByKey = Dictionary(grouping: selectedDates.map(DayKey.startOfDay(for:)), by: DayKey.key(for:))
         let orderedDates = datesByKey
             .compactMap { _, dates in dates.first }
@@ -323,6 +337,14 @@ public enum TemplateService {
                     createdAt: now,
                     updatedAt: now
                 )
+                if storedIDs.contains(draft.id) {
+                    task.sourceTemplateItemId = draft.id
+                    if let savedItem, draft.id == savedItem.id {
+                        template.pinIfLegacy(savedItem, at: now)
+                        task.savedTaskId = template.id
+                        task.savedLinkUpdatedAt = now
+                    }
+                }
                 context.insert(task)
 
                 for (checklistIndex, checklistTitle) in normalizedChecklistTitles(
@@ -353,6 +375,17 @@ public enum TemplateService {
         in context: ModelContext
     ) -> Int {
         let templateItems = items.filter { $0.templateId == template.id }
+        if let pinned = template.libraryItem(
+            in: SavedTaskMetadata.representatives(templateItems), includeHidden: true
+        ) {
+            template.pinIfLegacy(pinned, at: Date())
+            template.libraryRoleRaw = SavedTaskRole.library.rawValue
+            template.setListing(template.listing ?? .listed, at: Date())
+            template.name = pinned.title
+            template.updatedAt = Date()
+            for item in templateItems where item.id != pinned.id { context.delete(item) }
+            return templateItems.filter { $0.id != pinned.id }.count
+        }
         for item in templateItems {
             context.delete(item)
         }

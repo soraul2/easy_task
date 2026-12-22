@@ -22,6 +22,9 @@ extension TaskDTO {
         completedDayKey = task.completedDayKey
         archivedAt = task.archivedAt
         archivedDayKey = task.archivedDayKey
+        sourceTemplateItemId = task.sourceTemplateItemId
+        savedTaskId = task.savedTaskId
+        savedLinkUpdatedAt = task.savedLinkUpdatedAt?.timeIntervalSinceReferenceDate
         instanceID = task.instanceID
     }
 }
@@ -69,6 +72,13 @@ extension TaskTemplateDTO {
         instanceID = template.instanceID
         seedKey = template.seedKey
         quickEntryAlias = template.quickEntryAlias ?? ""
+        libraryRoleRaw = template.libraryRoleRaw
+        savedItemId = template.savedItemId
+        createdFromTaskId = template.createdFromTaskId
+        listingStateRaw = template.listingStateRaw
+        listingUpdatedAt = template.listingUpdatedAt?.timeIntervalSinceReferenceDate
+        categoryId = template.categoryId
+        categoryUpdatedAt = template.categoryUpdatedAt?.timeIntervalSinceReferenceDate
     }
 }
 
@@ -253,6 +263,13 @@ extension TaskTemplate {
             createdAt: dto.createdAt,
             updatedAt: dto.updatedAt
         )
+        libraryRoleRaw = dto.libraryRoleRaw
+        savedItemId = dto.savedItemId
+        createdFromTaskId = dto.createdFromTaskId
+        listingStateRaw = dto.listingStateRaw
+        listingUpdatedAt = dto.listingUpdatedAt.map(Date.init(timeIntervalSinceReferenceDate:))
+        categoryId = dto.categoryId
+        categoryUpdatedAt = dto.categoryUpdatedAt.map(Date.init(timeIntervalSinceReferenceDate:))
     }
 }
 
@@ -320,6 +337,9 @@ extension Task {
         completedDayKey = dto.completedDayKey
         archivedAt = dto.archivedAt
         archivedDayKey = dto.archivedDayKey
+        sourceTemplateItemId = dto.sourceTemplateItemId
+        savedTaskId = dto.savedTaskId
+        savedLinkUpdatedAt = dto.savedLinkUpdatedAt.map(Date.init(timeIntervalSinceReferenceDate:))
     }
 }
 

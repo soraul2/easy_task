@@ -43,7 +43,7 @@ public enum PlanBaseContainerFactory {
     }
 
     public static var schema: Schema {
-        Schema(versionedSchema: EasyTaskSchemaV11.self)
+        Schema(versionedSchema: EasyTaskSchemaV12.self)
     }
 
     @MainActor
@@ -283,7 +283,7 @@ public enum PlanBaseContainerFactory {
 
     static func isStoreCompatibleWithCurrentSchema(at storeURL: URL) -> Bool {
         guard let model = NSManagedObjectModel.makeManagedObjectModel(
-            for: EasyTaskSchemaV11.models
+            for: EasyTaskSchemaV12.models
         ),
         let metadata = try? NSPersistentStoreCoordinator.metadataForPersistentStore(
             ofType: NSSQLiteStoreType,
@@ -320,7 +320,8 @@ public enum PlanBaseContainerFactory {
             EasyTaskSchemaV8.models,
             EasyTaskSchemaV9.models,
             EasyTaskSchemaV10.models,
-            EasyTaskSchemaV11.models
+            EasyTaskSchemaV11.models,
+            EasyTaskSchemaV12.models
         ]
         return modelCollections.contains { models in
             guard let model = NSManagedObjectModel.makeManagedObjectModel(for: models) else {

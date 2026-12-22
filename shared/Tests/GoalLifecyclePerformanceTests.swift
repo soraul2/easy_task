@@ -35,9 +35,9 @@ func goalLifecyclePerformance() async throws {
         let count = try ArchiveMaintenanceService.archiveCompletedTasks(in: context, todayKey: today)
         #expect(count == 0)
     }
-    try goalLifecycleSamples("focus-candidates-3000", count: 30) {
-        let candidates = try FocusTaskQueryService.candidates(selectedTaskID: nil, in: context)
-        #expect(candidates.count == 100)
+    try goalLifecycleSamples("bookmark-states-240", count: 30) {
+        let states = try SavedTaskLibraryService.bookmarks(for: tasks, in: context)
+        #expect(states.count == Set(tasks.map(\.id)).count)
     }
     try goalLifecycleSamples("focus-today-summary-3000", count: 30) {
         let summary = try FocusSessionQueryService.summary(in: context)

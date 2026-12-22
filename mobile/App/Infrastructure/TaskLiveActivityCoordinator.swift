@@ -63,19 +63,10 @@ final class TaskLiveActivityCoordinator {
         let context = request.context
         let now = request.now
         observeExisting(now: now)
-        if try FocusSessionService.activeSnapshot() != nil,
-           case .unchanged(let active) = try FocusSessionService.reconcile(now: now, in: context) {
-            let state = PlanBaseTaskActivityAttributes.ContentState(
-                taskSessionID: "focus:\(active.sessionID.uuidString.lowercased())",
-                taskID: active.taskID, title: active.taskTitleSnapshot,
-                completedCount: 0, totalCount: 0, hasNextTask: false,
-                requiresCompletionConfirmation: false, elapsedTimerStartedAt: active.phaseStartedAt,
-                themeID: themeID, focusSessionID: active.sessionID, focusRevision: active.revision,
-                focusPhaseRawValue: active.phaseRawValue, focusRunStateRawValue: active.runStateRawValue,
-                focusDeadline: active.deadline, focusRemainingSecondsAtPause: active.remainingSecondsAtPause)
-            await synchronize(state: state, dayKey: DayKey.key(for: now), staleDate: active.deadline,
-                              isFocus: true, request: request)
-            return
+        // Never adopt a legacy Focus card as an ordinary task activity, even
+        // when its day matches or a fetch of current tasks subsequently fails.
+        for activity in Activity<PlanBaseTaskActivityAttributes>.activities where activity.content.state.isFocusSession {
+            await end(activity)
         }
 
         let dayKey = DayKey.key(for: now)
@@ -104,17 +95,18 @@ final class TaskLiveActivityCoordinator {
             elapsedTimerStartedAt: timerStart, themeID: themeID, taskStatusRawValue: task.status)
         await synchronize(state: state, dayKey: dayKey,
                           staleDate: DayKey.addingDays(1, to: DayKey.startOfDay(for: now)),
-                          isFocus: false, request: request)
+                          request: request)
     }
 
     private func synchronize(
         state: PlanBaseTaskActivityAttributes.ContentState, dayKey: String, staleDate: Date?,
-        isFocus: Bool, request: Request
+        request: Request
     ) async {
         let canRequest = request.allowStarting && (request.fromIntent || UIApplication.shared.applicationState == .active)
-        let content = ActivityContent(state: state, staleDate: staleDate, relevanceScore: isFocus ? 100 : 80)
-        let activities = Activity<PlanBaseTaskActivityAttributes>.activities.sorted { $0.id < $1.id }
-        var matching = activities.first { isUpdatable($0) && (isFocus || $0.attributes.dayKey == dayKey) }
+        let content = ActivityContent(state: state, staleDate: staleDate, relevanceScore: 80)
+        let activities = Activity<PlanBaseTaskActivityAttributes>.activities
+            .filter { !$0.content.state.isFocusSession }.sorted { $0.id < $1.id }
+        var matching = activities.first { isUpdatable($0) && $0.attributes.dayKey == dayKey }
         // Lifetime belongs to the Activity, regardless of how long a task has been running.
         if let current = matching, canRequest,
            let startedAt = current.attributes.createdAt ?? lifetimeStore.receipt?.startedAt,
@@ -166,7 +158,8 @@ final class TaskLiveActivityCoordinator {
     }
 
     private func observeExisting(now: Date) {
-        let activities = Activity<PlanBaseTaskActivityAttributes>.activities.sorted { $0.id < $1.id }
+        let activities = Activity<PlanBaseTaskActivityAttributes>.activities
+            .filter { !$0.content.state.isFocusSession }.sorted { $0.id < $1.id }
         if lifetimeStore.receipt?.activityID == nil, let activity = activities.first(where: isUpdatable) {
             lifetimeStore.recordStarted(id: activity.id, dayKey: activity.attributes.dayKey,
                                         at: activity.attributes.createdAt ?? now)
@@ -236,15 +229,6 @@ private enum TaskLiveActivityTimerAudit {
         ]
         let start = state.elapsedTimerStartedAt.timeIntervalSince1970
         entry["start"] = start.isFinite ? start : nil
-        entry["revision"] = state.focusRevision
-        entry["runState"] = state.focusRunStateRawValue
-        entry["phase"] = state.focusPhaseRawValue
-        if let deadline = state.focusDeadline?.timeIntervalSince1970, deadline.isFinite {
-            entry["deadline"] = deadline
-        }
-        if let remaining = state.focusRemainingSecondsAtPause, remaining.isFinite {
-            entry["pausedSeconds"] = remaining
-        }
         if case .invalid(let reason) = state.timerPresentation {
             entry["invalidReason"] = reason.rawValue
         }
@@ -281,7 +265,7 @@ struct TaskLiveActivityAuditView: View {
         let cards = Activity<PlanBaseTaskActivityAttributes>.activities.filter {
             $0.activityState == .active || $0.activityState == .stale
         }
-        summary = "cards=\(cards.count)|activity=\(cards.first?.id ?? "none")|status=\(cards.first?.content.state.taskStatusRawValue ?? "focus")"
+        summary = "cards=\(cards.count)|activity=\(cards.first?.id ?? "none")|status=\(cards.first?.content.state.taskStatusRawValue ?? "none")"
     }
 }
 #endif

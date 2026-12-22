@@ -153,7 +153,7 @@ struct BackupTransferTests {
         #expect(try ModelContext(target).fetchCount(FetchDescriptor<DiaryAttachment>()) == 5)
     }
 
-    @Test(arguments: Array(2...10))
+    @Test(arguments: Array(2...11))
     func previouslySupportedPackagesRemainImportable(_ version: Int) async throws {
         let folder = try directory()
         defer { try? files.removeItem(at: folder) }

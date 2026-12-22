@@ -158,11 +158,9 @@ final class MobileBackupCoordinator: ObservableObject {
     func cancelOperation() { operation?.cancel() }
     @Published var pickerRequest: MobileBackupPickerRequest?
     @Published var notice: MobileBackupNotice?
-    @Published var isConfirmingFocusTerminationForImport = false
 
     private let fileAdapter: any MobileBackupFileAdapter
     private var outstandingRequest: MobileBackupPickerRequest?
-    private var focusSnapshotPendingImport: FocusActiveSessionSnapshot?
     private var pendingUnlock: MobileBackupPreparedImport?
     @Published var showsUnlock = false
     @Published private(set) var unlockError: String?
@@ -179,32 +177,15 @@ final class MobileBackupCoordinator: ObservableObject {
         pickerRequest = .importBackup
     }
 
-    func requestImport(context _: ModelContext) {
+    func requestImport(context: ModelContext) {
         guard !isBusy else { return }
         notice = nil
-        focusSnapshotPendingImport = nil
-        if PlanBaseLaunchEnvironment.isUITesting { requestImport(); return }
         do {
-            guard let snapshot = try FocusSessionService.activeSnapshot() else {
-                requestImport()
-                return
-            }
-            focusSnapshotPendingImport = snapshot
-            isConfirmingFocusTerminationForImport = true
+            try FocusSessionService.retireLegacy(in: context)
+            requestImport()
         } catch {
             finishWithFailure(error)
         }
-    }
-
-    func confirmFocusForImport() {
-        guard focusSnapshotPendingImport != nil else { return }
-        isConfirmingFocusTerminationForImport = false
-        requestImport()
-    }
-
-    func cancelFocusTerminationForImport() {
-        isConfirmingFocusTerminationForImport = false
-        focusSnapshotPendingImport = nil
     }
 
     func requestExport(context: ModelContext, options: BackupExportOptions) {
@@ -254,7 +235,6 @@ final class MobileBackupCoordinator: ObservableObject {
                     await importSelectedURL(url, context: context)
                 }
             case .cancelled:
-                focusSnapshotPendingImport = nil
                 isBusy = false
             case .failed(let message):
                 finishWithFailure(MobileBackupServiceError.fileOperation(message))
@@ -290,7 +270,6 @@ final class MobileBackupCoordinator: ObservableObject {
             let prepared = try await fileAdapter.prepareImport(from: url)
             await restore(prepared, password: nil, context: context)
         } catch is CancellationError {
-            focusSnapshotPendingImport = nil
             isBusy = false
         } catch {
             finishWithFailure(error)
@@ -321,8 +300,7 @@ final class MobileBackupCoordinator: ObservableObject {
         _ prepared: MobileBackupPreparedImport, password: BackupPassword?, context: ModelContext
     ) async {
         do {
-            let focus = PlanBaseLaunchEnvironment.isUITesting ? nil :
-                BackupFocusAuthorization(confirmed: focusSnapshotPendingImport)
+            let focus = BackupFocusAuthorization(confirmed: nil)
             let result = try await BackupTransferService.restore(
                 from: prepared.url, into: context, password: password, focus: focus
             )
@@ -345,13 +323,11 @@ final class MobileBackupCoordinator: ObservableObject {
         pendingUnlock = nil
         showsUnlock = false
         unlockError = nil
-        focusSnapshotPendingImport = nil
         await fileAdapter.cleanup(directoryURL: prepared.cleanupDirectoryURL)
         isBusy = false
     }
 
     private func finishWithFailure(_ error: Error) {
-        focusSnapshotPendingImport = nil
         outstandingRequest = nil
         pickerRequest = nil
         isBusy = false

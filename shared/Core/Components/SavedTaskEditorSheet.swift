@@ -5,6 +5,10 @@ import SwiftUI
 @available(watchOS 11, *)
 struct SavedTaskEditorSheet: View {
     let entry: SavedTaskEntry?
+    private let initialCategoryID: UUID?
+    @State private var categoryID: UUID?
+    @State private var categories: [SavedTaskCategoryInfo] = []
+    @State private var choosingCategory = false
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -19,7 +23,9 @@ struct SavedTaskEditorSheet: View {
     @State private var failure: String?
     @State private var showsDiscardConfirmation = false
 
-    init(entry: SavedTaskEntry?) {
+    init(entry: SavedTaskEntry?, categoryID: UUID? = nil) {
+        self.initialCategoryID = entry?.categoryID ?? categoryID
+        _categoryID = State(initialValue: entry?.categoryID ?? categoryID)
         self.entry = entry
         let draft = entry?.draft ?? TemplateTaskDraft(title: "", order: 100)
         _draft = State(initialValue: draft)
@@ -34,8 +40,22 @@ struct SavedTaskEditorSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("작업 제목", text: $draft.title).accessibilityIdentifier("saved-task-title")
+                    TextField("작업 제목", text: $draft.title, axis: dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...4 : 1...1)
+                        .accessibilityIdentifier("saved-task-title")
                         .focused($focusedField, equals: .title)
+                    Button { focusedField = nil; choosingCategory = true } label: {
+                        HStack {
+                            Label(categories.first { $0.id == categoryID }?.path ??
+                                  (categoryID == nil ? "미분류" : "분류 확인 중"), systemImage: "folder")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("saved-task-category-picker")
+                    .accessibilityHint("이 작업의 분류를 선택합니다")
                     TextField("메모", text: $draft.note, axis: .vertical)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...6 : 3...6)
                         .focused($focusedField, equals: .note)
@@ -57,7 +77,11 @@ struct SavedTaskEditorSheet: View {
                     }
                     Toggle("즐겨찾기", isOn: $favorite)
                 } footer: {
-                    Text("작업 한 개짜리 템플릿과 같은 항목입니다. 편집·삭제가 두 목록에 함께 반영되며, 보드에 추가한 작업은 유지돼요.")
+                    if entry?.isShared == true {
+                        Text("수정한 내용은 연결된 템플릿 항목에도 반영돼요. 이미 추가한 날짜별 작업은 그대로예요.")
+                    } else if entry != nil {
+                        Text("바꾼 내용은 다음에 추가하는 작업부터 적용돼요.")
+                    }
                 }
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -98,6 +122,10 @@ struct SavedTaskEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .refreshVisibleData(key: "saved-task-editor", domains: .templates) {
+                categories = try SavedTaskCategoryService.load(in: context)
+            }
+            .sheet(isPresented: $choosingCategory) { SavedTaskCategoryChooser(selection: $categoryID) }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .top) {
                 if let failure {
@@ -154,7 +182,7 @@ struct SavedTaskEditorSheet: View {
             checklistText != (entry?.draft.checklistTitles.joined(separator: "\n") ?? "") ||
             tagsText != (entry?.draft.tags.joined(separator: ", ") ?? "") ||
             favorite != (entry?.isFavorite ?? false) ||
-            quickEntryAlias != (entry?.quickEntryAlias ?? "")
+            categoryID != initialCategoryID || quickEntryAlias != (entry?.quickEntryAlias ?? "")
     }
 
     private func requestDismiss() {
@@ -172,10 +200,13 @@ struct SavedTaskEditorSheet: View {
             }.filter { !$0.isEmpty }
             if let entry {
                 try SavedTaskLibraryService.update(
-                    id: entry.id, draft: draft, isFavorite: favorite, quickEntryAlias: quickEntryAlias, in: context)
+                    id: entry.id, draft: draft, isFavorite: favorite, quickEntryAlias: quickEntryAlias,
+                    category: categoryID == initialCategoryID ? .all :
+                        categoryID.map(SavedTaskCategoryFilter.category) ?? .unclassified,
+                    expected: entry, in: context)
             } else {
                 try SavedTaskLibraryService.create(draft: draft, isFavorite: favorite,
-                                                  quickEntryAlias: quickEntryAlias, in: context)
+                                                  quickEntryAlias: quickEntryAlias, categoryID: categoryID, in: context)
             }
             dismiss()
         } catch {

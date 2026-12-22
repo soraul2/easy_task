@@ -19,6 +19,31 @@ public struct BackupPayload: Codable {
     public var memoDrawings: [MemoDrawingDTO]? = nil
     public var memoChecklistItems: [MemoChecklistItemDTO]? = nil
     public var focusSessions: [FocusSessionDTO]? = nil
+    public var savedTaskCategories: [SavedTaskCategoryDTO]? = nil
+    public var savedTaskRemovals: [SavedTaskRemovalDTO]? = nil
+}
+
+/// V3 uses seconds since the reference date for independent version clocks.
+/// The existing ISO 8601 encoder for older fields drops fractional seconds.
+@available(watchOS 11, *)
+public struct SavedTaskCategoryDTO: Codable, Equatable {
+    public var id: UUID
+    public var instanceID: UUID
+    public var name: String
+    public var parentId: UUID?
+    public var order: Double
+    public var createdAt: Double
+    public var updatedAt: Double
+    public var removedAt: Double?
+    public var replacementId: UUID?
+}
+
+@available(watchOS 11, *)
+public struct SavedTaskRemovalDTO: Codable {
+    public var id: UUID
+    public var instanceID: UUID
+    public var createdAt: Double
+    public var updatedAt: Double
 }
 
 @available(watchOS 11, *)
@@ -42,6 +67,9 @@ public struct TaskDTO: Codable {
     public var completedDayKey: String?
     public var archivedAt: Date?
     public var archivedDayKey: String?
+    public var sourceTemplateItemId: UUID? = nil
+    public var savedTaskId: UUID? = nil
+    public var savedLinkUpdatedAt: Double? = nil
     public var instanceID: UUID? = nil
 }
 
@@ -84,6 +112,13 @@ public struct TaskTemplateDTO: Codable {
     public var seedKey: String? = nil
     /// nil means an older export without aliases; an empty string explicitly clears an alias.
     public var quickEntryAlias: String? = nil
+    public var libraryRoleRaw: String? = nil
+    public var savedItemId: UUID? = nil
+    public var createdFromTaskId: UUID? = nil
+    public var listingStateRaw: String? = nil
+    public var listingUpdatedAt: Double? = nil
+    public var categoryId: UUID? = nil
+    public var categoryUpdatedAt: Double? = nil
 }
 
 @available(watchOS 11, *)

@@ -35,7 +35,7 @@ public struct ThemePalettePreview: View {
                     Label("진행 중", systemImage: "play.circle")
                         .foregroundStyle(colors.accentForeground.color)
                     Spacer(minLength: 0)
-                    Text("집중")
+                    Text("저장됨")
                         .foregroundStyle(colors.onAccent.color)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)

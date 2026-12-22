@@ -360,3 +360,69 @@ extension BackupPackageCodec {
         return lhsInstanceID.uuidString < rhsInstanceID.uuidString
     }
 }
+
+@available(watchOS 11, *)
+extension BackupPackageCodec {
+    static func mergeSavedLink(_ dto: TaskDTO, into row: Task,
+                               parents: BackupPackageParentLookup) throws -> Bool {
+        var changed = false
+        if let item = dto.sourceTemplateItemId {
+            let canonical = try parents.templateItemID(for: item)
+            if let local = row.sourceTemplateItemId, try parents.templateItemID(for: local) != canonical {
+                throw BackupPackageError.identityCorruption(recordType: "Task.sourceTemplateItemId", instanceID: row.instanceID)
+            }
+            if row.sourceTemplateItemId == nil {
+                row.sourceTemplateItemId = canonical
+                changed = true
+            }
+        }
+        guard let stamp = dto.savedLinkUpdatedAt else { return changed }
+        let id = try parents.templateID(for: dto.savedTaskId) ?? dto.savedTaskId
+        if let local = row.savedLinkUpdatedAt?.timeIntervalSinceReferenceDate {
+            if local == stamp, (try parents.templateID(for: row.savedTaskId) ?? row.savedTaskId) != id {
+                throw BackupPackageError.identityCorruption(recordType: "Task.savedTaskId", instanceID: row.instanceID)
+            }
+            guard stamp > local else { return changed }
+        }
+        row.savedTaskId = id
+        row.savedLinkUpdatedAt = Date(timeIntervalSinceReferenceDate: stamp)
+        return true
+    }
+
+    static func mergeListing(_ dto: TaskTemplateDTO, into row: TaskTemplate,
+                             parents: BackupPackageParentLookup) throws -> Bool {
+        var changed = false
+        if dto.libraryRoleRaw == SavedTaskRole.routine.rawValue, row.libraryRoleRaw == nil {
+            row.libraryRoleRaw = dto.libraryRoleRaw
+            changed = true
+        }
+        if let stamp = dto.listingUpdatedAt {
+            let local = row.listingUpdatedAt?.timeIntervalSinceReferenceDate ?? -.infinity
+            if stamp > local {
+                row.libraryRoleRaw = dto.libraryRoleRaw
+                row.listingStateRaw = dto.listingStateRaw
+                row.listingUpdatedAt = Date(timeIntervalSinceReferenceDate: stamp)
+                row.savedItemId = try parents.templateItemID(for: dto.savedItemId)
+                row.createdFromTaskId = dto.createdFromTaskId
+                changed = true
+            } else if stamp == local {
+                guard row.libraryRoleRaw == dto.libraryRoleRaw, row.listingStateRaw == dto.listingStateRaw,
+                      row.createdFromTaskId == dto.createdFromTaskId,
+                      try parents.templateItemID(for: row.savedItemId) == parents.templateItemID(for: dto.savedItemId) else {
+                    throw BackupPackageError.identityCorruption(recordType: "TaskTemplate.listing", instanceID: row.instanceID)
+                }
+            }
+        }
+        if let stamp = dto.categoryUpdatedAt {
+            let local = row.categoryUpdatedAt?.timeIntervalSinceReferenceDate ?? -.infinity
+            if stamp > local {
+                row.categoryId = dto.categoryId
+                row.categoryUpdatedAt = Date(timeIntervalSinceReferenceDate: stamp)
+                changed = true
+            } else if stamp == local, row.categoryId != dto.categoryId {
+                throw BackupPackageError.identityCorruption(recordType: "TaskTemplate.categoryId", instanceID: row.instanceID)
+            }
+        }
+        return changed
+    }
+}

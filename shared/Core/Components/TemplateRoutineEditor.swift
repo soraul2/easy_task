@@ -31,6 +31,7 @@ struct TemplateRoutineEditor: View {
     @State private var favorite: Bool
     @State private var failure: String?
     @State private var showsDiscard = false
+    @State private var confirmRemoval = false
     @State private var saveAsCopy = false
     @FocusState private var focusedField: TemplateRoutineField?
 
@@ -84,8 +85,8 @@ struct TemplateRoutineEditor: View {
                         Toggle("즐겨찾기", isOn: $favorite)
                     }
                 } footer: {
-                    if request.original?.drafts.count == 1 && !request.adjustment {
-                        Text("‘저장한 작업’과 같은 항목입니다. 수정하면 두 목록에 함께 반영돼요.")
+                    if request.original?.savedItemID != nil && !request.adjustment {
+                        Text("보관함과 연결된 항목을 수정하면 저장한 작업에도 반영돼요.")
                     }
                 }
                 Section {
@@ -135,6 +136,12 @@ struct TemplateRoutineEditor: View {
                 }
             }
         }
+        .alert("저장한 원본도 삭제할까요?", isPresented: $confirmRemoval) {
+            Button("원본도 삭제", role: .destructive) { commit(allowRemoval: true) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("보관함과 연결된 항목을 지우면 저장한 원본도 삭제돼요. 날짜별 작업은 남아요.")
+        }
         .tint(AppTheme.accent)
         .planBaseDiscardConfirmation(isPresented: $showsDiscard, hasUnsavedChanges: hasChanges,
                                     onDiscard: { dismiss() })
@@ -152,6 +159,15 @@ struct TemplateRoutineEditor: View {
     }
 
     private func save() {
+        if !request.adjustment, !saveAsCopy, let id = request.original?.savedItemID,
+           !drafts.contains(where: { $0.id == id }) {
+            confirmRemoval = true
+            return
+        }
+        commit(allowRemoval: false)
+    }
+
+    private func commit(allowRemoval: Bool) {
         guard isValid else { return }
         let ordered = drafts.enumerated().map { index, draft in
             var draft = draft
@@ -172,7 +188,7 @@ struct TemplateRoutineEditor: View {
             }
             #endif
             _ = try TemplateEditingService.save(original: saveAsCopy ? nil : request.original,
-                name: name, drafts: ordered, isFavorite: favorite, in: context)
+                name: name, drafts: ordered, isFavorite: favorite, allowRemovingSavedItem: allowRemoval, in: context)
             onSaved("‘\(name.trimmingCharacters(in: .whitespacesAndNewlines))’ 템플릿을 저장했어요")
             dismiss()
         } catch {

@@ -14,9 +14,7 @@ struct BoardTaskList: View {
     var emptyStateMinimumHeight: CGFloat
     var onAddTask: () -> Void
     var onEdit: (UUID) -> Void
-    var onStartFocus: (UUID) -> Void
     var onDelete: (UUID, String) -> Void
-    var onSaveToLibrary: (UUID, String) -> Void
     var onStatusChange: (UUID, TaskStatus) -> Void
     var onRecordCompletion: (UUID, String) -> Void
     var progressText: ((TodoTask, Date) -> String?)? = nil
@@ -67,22 +65,11 @@ struct BoardTaskList: View {
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("board-empty-\(selectedStatus.rawValue)")
         } else {
-            if selectedStatus == .doing {
-                MobileDoingFocusLauncher(
-                    rows: rows,
-                    onStartFocus: onStartFocus
-                )
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-
             ForEach(rows) { row in
                 MobileTaskRow(
                     task: row.card,
                     onEdit: { onEdit(row.id) },
-                    onStartFocus: { onStartFocus(row.id) },
                     onDelete: { onDelete(row.id, row.card.title) },
-                    onSaveToLibrary: { onSaveToLibrary(row.id, row.card.title) },
                     onStatusChange: { onStatusChange(row.id, $0) },
                     onRecordCompletion: { onRecordCompletion(row.id, $0) },
                     selectedDayKey: selectedDayKey,
@@ -112,82 +99,6 @@ private struct MobileTaskHighlight: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-    }
-}
-
-private struct MobileDoingFocusLauncher: View {
-    var rows: [MobileBoardTaskRowContent]
-    var onStartFocus: (UUID) -> Void
-
-    var body: some View {
-        Group {
-            if rows.count == 1, let row = rows.first {
-                Button {
-                    onStartFocus(row.id)
-                } label: {
-                    launcherLabel(
-                        detail: displayTitle(for: row.card),
-                        trailingSystemImage: "chevron.right"
-                    )
-                }
-                .buttonStyle(.plain)
-            } else {
-                Menu {
-                    ForEach(rows) { row in
-                        Button(displayTitle(for: row.card)) {
-                            onStartFocus(row.id)
-                        }
-                    }
-                } label: {
-                    launcherLabel(
-                        detail: "진행 중인 작업 \(rows.count)개 중 선택",
-                        trailingSystemImage: "chevron.down"
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .accessibilityIdentifier("board-doing-focus-launcher")
-        .accessibilityLabel(rows.count == 1
-            ? "진행 중인 작업으로 집중 시작"
-            : "집중할 진행 중 작업 선택")
-    }
-
-    private func launcherLabel(
-        detail: String,
-        trailingSystemImage: String
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "timer")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(AppTheme.accent)
-                .frame(width: 28, height: 32)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("집중 시작")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(AppTheme.primaryText)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Image(systemName: trailingSystemImage)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(AppTheme.secondaryText)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(AppTheme.input.opacity(0.45), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func displayTitle(for task: MobileTaskCardContent) -> String {
-        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? "제목 없는 작업" : title
     }
 }
 
@@ -233,9 +144,7 @@ private struct MobileTaskRow: View {
     private var task: MobileTaskCardContent
     @State private var isChecklistExpanded = true
     var onEdit: () -> Void
-    var onStartFocus: () -> Void
     var onDelete: () -> Void
-    var onSaveToLibrary: () -> Void
     var onStatusChange: (TaskStatus) -> Void
     var onRecordCompletion: (String) -> Void
     var selectedDayKey: String
@@ -246,9 +155,7 @@ private struct MobileTaskRow: View {
     init(
         task: MobileTaskCardContent,
         onEdit: @escaping () -> Void,
-        onStartFocus: @escaping () -> Void,
         onDelete: @escaping () -> Void,
-        onSaveToLibrary: @escaping () -> Void,
         onStatusChange: @escaping (TaskStatus) -> Void,
         onRecordCompletion: @escaping (String) -> Void,
         selectedDayKey: String,
@@ -256,9 +163,7 @@ private struct MobileTaskRow: View {
     ) {
         self.task = task
         self.onEdit = onEdit
-        self.onStartFocus = onStartFocus
         self.onDelete = onDelete
-        self.onSaveToLibrary = onSaveToLibrary
         self.onStatusChange = onStatusChange
         self.onRecordCompletion = onRecordCompletion
         self.selectedDayKey = selectedDayKey
@@ -368,12 +273,12 @@ private struct MobileTaskRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     statusControl
-                    if status != .done { focusButton }
+                    SavedTaskBookmarkButton(taskID: task.id, title: task.title)
                 }
             } else {
                 HStack(spacing: 8) {
                     statusControl
-                    if status != .done { focusButton }
+                    SavedTaskBookmarkButton(taskID: task.id, title: task.title)
                 }
             }
         }
@@ -404,7 +309,6 @@ private struct MobileTaskRow: View {
         if let progressText {
             MobileTaskMetadataLabel(title: progressText, systemImage: "clock.arrow.circlepath")
                 .accessibilityLabel("진행 상태로 둔 시간, \(progressText)")
-                .accessibilityHint("집중 타이머의 집중 시간과 별도로 기록해요")
         }
     }
 
@@ -416,27 +320,6 @@ private struct MobileTaskRow: View {
             completionTitle: TaskCompletionRules.defaultActionTitle(selectedDayKey: selectedDayKey),
             onChange: onStatusChange
         )
-    }
-
-    private var focusButton: some View {
-        Button(action: onStartFocus) {
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Label("집중 시작", systemImage: "timer")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                } else {
-                    Image(systemName: "timer")
-                        .frame(width: 44, height: 44)
-                }
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(AppTheme.accent)
-            .background(AppTheme.input.opacity(0.60), in: RoundedRectangle(cornerRadius: 11))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MobilePressFeedbackButtonStyle())
-        .accessibilityIdentifier("\(task.title) 집중 시작")
-        .accessibilityLabel("\(task.title) 집중 시작")
     }
 
     private var taskTitleButton: some View {
@@ -473,7 +356,7 @@ private struct MobileTaskRow: View {
     private var taskMenu: some View {
         Menu {
             Button("작업 편집", systemImage: "pencil", action: onEdit)
-            Button("자주 쓰는 작업으로 저장", systemImage: "bookmark", action: onSaveToLibrary)
+            SavedTaskManagementActions(taskID: task.id, title: task.title)
             if let dayKey = TaskCompletionRules.backdatedDayKey(
                 selectedDayKey: selectedDayKey, plannedDayKey: task.plannedDayKey, status: status
             ) {

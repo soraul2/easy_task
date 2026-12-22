@@ -3,8 +3,8 @@ import SwiftData
 
 @available(watchOS 11, *)
 public enum BackupCodec {
-    public static let currentVersion = 2
-    public static let supportedVersions: ClosedRange<Int> = 1...2
+    public static let currentVersion = 3
+    public static let supportedVersions: ClosedRange<Int> = 1...3
 
     @MainActor
     public static func makePayload(context: ModelContext) throws -> BackupPayload {
@@ -34,6 +34,14 @@ public enum BackupCodec {
             return dto
         }
 
+        // A removal marker can arrive before the CloudKit deletes, or be
+        // merged into a device which still has an older copy of the source.
+        // Never re-export that private body. Shared routines keep their items.
+        let removals = try context.fetch(FetchDescriptor<SavedTaskRemoval>()).filter { $0.supersededAt == nil }
+        let removedIDs = Set(removals.map(\.id))
+        let templates = try context.fetch(FetchDescriptor<TaskTemplate>()).filter { $0.supersededAt == nil }
+        let excludedIDs = Set(templates.lazy.filter { $0.isLibraryOnly && removedIDs.contains($0.id) }.map(\.id))
+
         let payload = BackupPayload(
             backupVersion: currentVersion,
             exportedAt: Date(),
@@ -44,11 +52,9 @@ public enum BackupCodec {
             calendarEvents: try context.fetch(FetchDescriptor<CalendarEvent>())
                 .filter { $0.supersededAt == nil }
                 .map(CalendarEventDTO.init),
-            taskTemplates: try context.fetch(FetchDescriptor<TaskTemplate>())
-                .filter { $0.supersededAt == nil }
-                .map(TaskTemplateDTO.init),
+            taskTemplates: templates.filter { !excludedIDs.contains($0.id) }.map(TaskTemplateDTO.init),
             taskTemplateItems: try context.fetch(FetchDescriptor<TaskTemplateItem>())
-                .filter { $0.supersededAt == nil }
+                .filter { $0.supersededAt == nil && !excludedIDs.contains($0.templateId) }
                 .map(TaskTemplateItemDTO.init),
             templatePlacements: placements,
             dailyReviews: try context.fetch(FetchDescriptor<DailyReview>())
@@ -76,7 +82,10 @@ public enum BackupCodec {
                 .map(MemoChecklistItemDTO.init),
             focusSessions: try context.fetch(FetchDescriptor<FocusSession>())
                 .filter { $0.supersededAt == nil }
-                .map(FocusSessionDTO.init)
+                .map(FocusSessionDTO.init),
+            savedTaskCategories: try context.fetch(FetchDescriptor<SavedTaskCategory>())
+                .filter { $0.supersededAt == nil }.map(SavedTaskCategoryDTO.init),
+            savedTaskRemovals: removals.map(SavedTaskRemovalDTO.init)
         )
         return try validatedPayload(payload)
     }
@@ -112,6 +121,8 @@ public enum BackupCodec {
         try context.save()
 
         do {
+            for row in try context.fetch(FetchDescriptor<SavedTaskCategory>()) { context.delete(row) }
+            for row in try context.fetch(FetchDescriptor<SavedTaskRemoval>()) { context.delete(row) }
             for item in try context.fetch(FetchDescriptor<TaskChecklistItem>()) {
                 context.delete(item)
             }
@@ -161,6 +172,8 @@ public enum BackupCodec {
             for dto in payload.calendarEvents {
                 context.insert(CalendarEvent(dto: dto))
             }
+            for dto in payload.savedTaskCategories ?? [] { context.insert(SavedTaskCategory(dto: dto)) }
+            for dto in payload.savedTaskRemovals ?? [] { context.insert(SavedTaskRemoval(dto: dto)) }
             for dto in payload.taskTemplates {
                 context.insert(TaskTemplate(dto: dto))
             }
@@ -278,6 +291,7 @@ private extension BackupCodec {
 
         try validateEvents(payload.calendarEvents)
         try validateTemplates(payload.taskTemplateItems, templateIDs: templateIDs)
+        try validateSavedLibrary(payload)
         try validateTasks(payload.tasks, eventIDs: eventIDs, placementIDs: placementIDs)
         try validateChecklistItems(
             payload.taskChecklistItems ?? [],

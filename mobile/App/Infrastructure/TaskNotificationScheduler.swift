@@ -419,26 +419,6 @@ final class ReminderSchedulingFixture: TaskNotificationCenterClient {
         return ReminderSchedulingFixture(scenario)
     }()
 
-    static let focus: ReminderSchedulingFixture? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard args.contains("--ui-testing"), args.contains("--ui-testing-focus-notifications") else { return nil }
-        let center = ReminderSchedulingFixture(.new)
-        center.recoverForRetry()
-        return center
-    }()
-
-    var focusAudit: String {
-        guard !pending.isEmpty else { return "none" }
-        guard pending.count == 1, let request = pending.first,
-              let trigger = request.trigger as? UNCalendarNotificationTrigger,
-              trigger.nextTriggerDate() != nil else { return "invalid" }
-        switch request.content.categoryIdentifier {
-        case FocusNotificationRules.focusEndedCategoryIdentifier: return "focus"
-        case FocusNotificationRules.breakEndedCategoryIdentifier: return "break"
-        default: return "unknown"
-        }
-    }
-
     let scenario: Scenario
     private var recovered = false
     private var pending: [UNNotificationRequest] = []
@@ -492,272 +472,6 @@ final class ReminderSchedulingFixture: TaskNotificationCenterClient {
 }
 #endif
 
-@MainActor
-final class FocusNotificationScheduler {
-    static let shared: FocusNotificationScheduler = {
-#if DEBUG
-        if let center = ReminderSchedulingFixture.focus {
-            return FocusNotificationScheduler(center: center)
-        }
-#endif
-        return FocusNotificationScheduler()
-    }()
-    nonisolated static let identifierPrefix = "planbase.focus."
-
-    private let center: any TaskNotificationCenterClient
-    private let usesSystemNotificationCenter: Bool
-    private let directoryURL: URL?
-    private var isReconciling = false
-    private var needsAnotherPass = false
-
-    init(center: (any TaskNotificationCenterClient)? = nil, directoryURL: URL? = nil) {
-        self.center = center ?? SystemTaskNotificationCenterClient()
-        usesSystemNotificationCenter = center == nil
-        self.directoryURL = directoryURL
-    }
-
-    nonisolated static func registerCategories(
-        center: UNUserNotificationCenter = .current()
-    ) {
-        let focusEnded = UNNotificationCategory(
-            identifier: FocusNotificationRules.focusEndedCategoryIdentifier,
-            actions: [
-                UNNotificationAction(
-                    identifier: FocusNotificationRules.startBreakActionIdentifier,
-                    title: "휴식 시작"
-                ),
-                UNNotificationAction(
-                    identifier: FocusNotificationRules.continueFocusActionIdentifier,
-                    title: "계속 집중"
-                )
-            ],
-            intentIdentifiers: [],
-            options: [.customDismissAction]
-        )
-        let breakEnded = UNNotificationCategory(
-            identifier: FocusNotificationRules.breakEndedCategoryIdentifier,
-            actions: [
-                UNNotificationAction(
-                    identifier: FocusNotificationRules.startFocusActionIdentifier,
-                    title: "집중 시작"
-                ),
-                UNNotificationAction(
-                    identifier: FocusNotificationRules.extendBreakActionIdentifier,
-                    title: "5분 더 쉬기"
-                )
-            ],
-            intentIdentifiers: [],
-            options: [.customDismissAction]
-        )
-        center.setNotificationCategories([focusEnded, breakEnded])
-    }
-
-    func reconcile(now: Date = Date()) async {
-#if DEBUG
-        guard !usesSystemNotificationCenter || !PlanBaseLaunchEnvironment.isUITesting else { return }
-#endif
-        if isReconciling {
-            needsAnotherPass = true
-            return
-        }
-        isReconciling = true
-        defer { isReconciling = false }
-        repeat {
-            needsAnotherPass = false
-            await reconcileOnce(now: now)
-        } while needsAnotherPass
-    }
-
-    func removeDeliveredNotification(identifier: String) {
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
-    }
-
-    private func reconcileOnce(now: Date) async {
-        // The same system service answers all three queries. Check its
-        // availability before waiting for the unbounded request lists.
-        let authorization = await center.authorizationState()
-        guard authorization != .unavailable else { return }
-        let pending = await center.pendingNotificationRequests()
-        let ownedPendingIDs = pending.map(\.identifier).filter(Self.isManaged)
-        let delivered = await center.deliveredNotificationRequests()
-        let ownedDeliveredIDs = delivered.map(\.identifier).filter(Self.isManaged)
-
-        let snapshot = try? FocusSessionService.activeSnapshot(directoryURL: directoryURL)
-        let storedToken = try? FocusNotificationActionTokenStore.read(directoryURL: directoryURL)
-        if let storedToken,
-           !FocusNotificationRules.isActionable(storedToken, now: now),
-           now > storedToken.expiresAt {
-            try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
-        }
-
-        if let storedToken,
-           FocusNotificationRules.isActionable(storedToken, now: now),
-           snapshot.map({ FocusNotificationRules.matches(storedToken, snapshot: $0) }) != false {
-            if !ownedPendingIDs.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: ownedPendingIDs)
-            }
-            let staleDelivered = ownedDeliveredIDs.filter {
-                $0 != storedToken.requestIdentifier
-            }
-            if !staleDelivered.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: staleDelivered)
-            }
-            return
-        }
-
-        guard authorization == .authorized,
-              let snapshot,
-              snapshot.runState == .running,
-              let deadline = snapshot.deadline,
-              deadline > now else {
-            if !ownedPendingIDs.isEmpty {
-                center.removePendingNotificationRequests(withIdentifiers: ownedPendingIDs)
-            }
-            if !ownedDeliveredIDs.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: ownedDeliveredIDs)
-            }
-            try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
-            return
-        }
-
-        let desiredID: String
-        let token: FocusNotificationActionToken
-        do {
-            desiredID = try FocusNotificationRules.requestIdentifier(
-                namespace: Self.identifierPrefix,
-                snapshot: snapshot
-            )
-            if let storedToken,
-               storedToken.requestIdentifier == desiredID,
-               FocusNotificationRules.matches(storedToken, snapshot: snapshot) {
-                token = storedToken
-            } else {
-                token = try FocusNotificationRules.makeToken(
-                    snapshot: snapshot,
-                    requestIdentifier: desiredID
-                )
-            }
-        } catch {
-            print("PlanBase focus notification token failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
-            return
-        }
-
-        let staleIDs = ownedPendingIDs.filter { $0 != desiredID }
-        if !staleIDs.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: staleIDs)
-        }
-        let staleDeliveredIDs = ownedDeliveredIDs.filter { $0 != desiredID }
-        if !staleDeliveredIDs.isEmpty {
-            center.removeDeliveredNotifications(withIdentifiers: staleDeliveredIDs)
-        }
-        guard !pending.contains(where: { request in
-            request.identifier == desiredID &&
-                (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() == deadline
-        }) else {
-            try? FocusNotificationActionTokenStore.write(token, directoryURL: directoryURL)
-            return
-        }
-
-        let content = UNMutableNotificationContent()
-        content.title = FocusNotificationRules.title(for: token)
-        content.body = FocusNotificationRules.body(for: token)
-        content.sound = .default
-        content.categoryIdentifier = FocusNotificationRules.categoryIdentifier(
-            for: snapshot.phase ?? .focus
-        )
-        content.userInfo = Self.userInfo(for: token)
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        var components = calendar.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: deadline
-        )
-        components.calendar = calendar
-        components.timeZone = calendar.timeZone
-        do {
-            try FocusNotificationActionTokenStore.write(token, directoryURL: directoryURL)
-            try await center.add(UNNotificationRequest(
-                identifier: desiredID,
-                content: content,
-                trigger: UNCalendarNotificationTrigger(
-                    dateMatching: components,
-                    repeats: false
-                )
-            ))
-        } catch {
-            if (try? FocusNotificationActionTokenStore.read(directoryURL: directoryURL)?.tokenID) == token.tokenID {
-                try? FocusNotificationActionTokenStore.clear(directoryURL: directoryURL)
-            }
-            print("PlanBase focus notification scheduling failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
-        }
-    }
-
-    private nonisolated static func userInfo(
-        for token: FocusNotificationActionToken
-    ) -> [AnyHashable: Any] {
-        [
-            FocusNotificationRules.routeKindKey: FocusNotificationRules.routeKindValue,
-            FocusNotificationRules.tokenIDKey: token.tokenID.uuidString,
-            FocusNotificationRules.sessionIDKey: token.sessionID.uuidString,
-            FocusNotificationRules.revisionKey: token.revision,
-            FocusNotificationRules.phaseKey: token.phaseRawValue,
-            FocusNotificationRules.deadlineKey: token.deadline.timeIntervalSince1970
-        ]
-    }
-
-    private static func isManaged(_ identifier: String) -> Bool {
-        identifier.hasPrefix(identifierPrefix)
-    }
-}
-
-struct FocusNotificationRoute: Equatable, Sendable {
-    var action: FocusNotificationAction
-    var tokenID: UUID
-    var sessionID: UUID
-    var revision: Int
-    var phase: FocusTimerPhase
-    var deadline: Date
-    var requestIdentifier: String
-
-    init?(
-        userInfo: [AnyHashable: Any],
-        actionIdentifier: String,
-        requestIdentifier: String
-    ) {
-        guard userInfo[FocusNotificationRules.routeKindKey] as? String
-                == FocusNotificationRules.routeKindValue,
-              let tokenValue = userInfo[FocusNotificationRules.tokenIDKey] as? String,
-              let tokenID = UUID(uuidString: tokenValue),
-              let sessionValue = userInfo[FocusNotificationRules.sessionIDKey] as? String,
-              let sessionID = UUID(uuidString: sessionValue),
-              let revision = userInfo[FocusNotificationRules.revisionKey] as? Int,
-              let phaseValue = userInfo[FocusNotificationRules.phaseKey] as? String,
-              let phase = FocusTimerPhase(rawValue: phaseValue),
-              let deadlineValue = userInfo[FocusNotificationRules.deadlineKey] as? TimeInterval else {
-            return nil
-        }
-
-        let action: FocusNotificationAction
-        if actionIdentifier == UNNotificationDefaultActionIdentifier {
-            action = .open
-        } else if actionIdentifier == UNNotificationDismissActionIdentifier {
-            action = .dismiss
-        } else if let mapped = FocusNotificationRules.action(for: actionIdentifier) {
-            action = mapped
-        } else {
-            return nil
-        }
-        self.action = action
-        self.tokenID = tokenID
-        self.sessionID = sessionID
-        self.revision = revision
-        self.phase = phase
-        deadline = Date(timeIntervalSince1970: deadlineValue)
-        self.requestIdentifier = requestIdentifier
-    }
-}
-
 struct TaskNotificationRoute: Equatable, Sendable {
     static let taskIDKey = "taskID"
     static let plannedDayKey = "plannedDayKey"
@@ -796,23 +510,6 @@ final class TaskNotificationRouteStore {
     }
 }
 
-@MainActor
-final class FocusNotificationRouteStore {
-    static let shared = FocusNotificationRouteStore()
-    static let didReceiveRoute = Notification.Name("PlanBaseFocusNotificationRoute")
-    private var pendingRoutes: [FocusNotificationRoute] = []
-
-    func enqueue(_ route: FocusNotificationRoute) {
-        pendingRoutes.append(route)
-        NotificationCenter.default.post(name: Self.didReceiveRoute, object: nil)
-    }
-
-    func consumeAll() -> [FocusNotificationRoute] {
-        defer { pendingRoutes.removeAll() }
-        return pendingRoutes
-    }
-}
-
 final class PlanBaseAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(
         _ application: UIApplication,
@@ -820,7 +517,6 @@ final class PlanBaseAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
     ) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        FocusNotificationScheduler.registerCategories(center: center)
         return true
     }
 
@@ -829,14 +525,7 @@ final class PlanBaseAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let userInfo = notification.request.content.userInfo
-        if let sessionValue = userInfo[FocusNotificationRules.sessionIDKey] as? String,
-           let sessionID = UUID(uuidString: sessionValue),
-           FocusPresentationVisibilityStore.shared.isVisible(sessionID: sessionID) {
-            completionHandler([.sound])
-        } else {
-            completionHandler([.banner, .sound])
-        }
+        completionHandler(LegacyFocusNotifications.owns(notification.request.identifier) ? [] : [.banner, .sound])
     }
 
     nonisolated func userNotificationCenter(
@@ -844,14 +533,8 @@ final class PlanBaseAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
-        if let route = FocusNotificationRoute(
-            userInfo: userInfo,
-            actionIdentifier: response.actionIdentifier,
-            requestIdentifier: response.notification.request.identifier
-        ) {
-            await FocusNotificationRouteStore.shared.enqueue(route)
-            return
-        }
+        guard !LegacyFocusNotifications.owns(response.notification.request.identifier),
+              userInfo[LegacyFocusNotifications.routeKindKey] as? String != LegacyFocusNotifications.routeKindValue else { return }
         let route = TaskNotificationRoute(
             userInfo: userInfo
         )

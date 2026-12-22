@@ -116,7 +116,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: url) }
     try BackupPackageCodec.write(package, to: url)
     let decoded = try BackupPackageCodec.read(from: url)
-    #expect(decoded.manifest.formatVersion == 10)
+    #expect(decoded.manifest.formatVersion == 11)
     let destination = try PlanBaseContainerFactory.makeInMemory()
     _ = try BackupPackageCodec.restoreMerging(decoded, into: destination.mainContext)
     let restored = try #require(destination.mainContext.fetch(FetchDescriptor<TaskTemplate>()).first)

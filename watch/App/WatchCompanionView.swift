@@ -7,14 +7,14 @@ struct WatchCompanionView: View {
     @State private var controller = WatchCompanionController.shared
     @State private var title = ""
     @State private var pendingCompletion: WatchCompanionTask?
-    @State private var path: [String] = []
+    @State private var pendingBookmark: WatchCompanionTask?
 
     private var tasks: [WatchCompanionTask] {
         controller.state.snapshot?.dayKey == DayKey.today ? controller.state.projectedTasks : []
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 5) {
@@ -53,28 +53,12 @@ struct WatchCompanionView: View {
                             switch command.action {
                             case let .addTask(_, title, _): Text("추가 대기였던 작업: \(title)").font(.caption)
                             case .setStatus: Text("작업 상태 변경을 다시 확인해 주세요.").font(.caption2)
+                            case .setSaved: Text("작업 저장 상태를 다시 확인해 주세요.").font(.caption2)
                             case let .recordFocus(record):
-                                Text("미반영 집중: \(record.focusedSeconds / 60)분 · \(record.endedAt.formatted(date: .abbreviated, time: .shortened))").font(.caption2)
+                                Text("미전송 이전 집중 기록 · \(record.focusedSeconds / 60)분 · \(record.endedAt.formatted(date: .abbreviated, time: .shortened))").font(.caption2)
                             }
                         }
                         Button("확인했어요") { controller.dismissFailure() }
-                    }
-                }
-
-                if controller.state.activeFocus != nil || controller.state.completedFocus != nil {
-                    Section("집중") {
-                        NavigationLink(value: "focus") {
-                            VStack(alignment: .leading) {
-                                Text(controller.state.activeFocus?.taskTitleSnapshot ?? "집중 구간 종료")
-                                    .lineLimit(2)
-                                if let active = controller.state.activeFocus {
-                                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                                        Text(clock(FocusTimerRules.remainingSeconds(for: active, now: timeline.date)))
-                                            .monospacedDigit().foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -104,7 +88,6 @@ struct WatchCompanionView: View {
                 }
             }
             .navigationTitle("오늘")
-            .navigationDestination(for: String.self) { _ in WatchCompanionFocusView(controller: controller) }
             .refreshable { controller.refresh() }
             .alert(item: $pendingCompletion) { task in
                 Alert(title: Text("알림이 남아 있어요"),
@@ -116,12 +99,16 @@ struct WatchCompanionView: View {
         }
         .task {
             controller.start()
-            if controller.focusPresentationID != nil { path = ["focus"] }
+            await LegacyFocusNotifications.clear()
         }
-        .onOpenURL { url in
-            if PlanBaseDeepLink.focusRoute(from: url) != nil { path = ["focus"] }
+        .alert(item: $pendingBookmark) { task in
+            let removed = task.bookmark?.state == .removed
+            return Alert(title: Text(removed ? "새 원본으로 저장할까요?" : "저장 해제할까요?"),
+                  message: Text(removed ? "삭제된 원본 대신 이 카드로 새 원본을 만들어요. 다른 카드는 바뀌지 않아요."
+                                : "연결된 모든 카드에서 저장 표시가 사라져요. 날짜별 작업은 그대로 남아요."),
+                  primaryButton: .default(Text(removed ? "새로 저장" : "저장 해제")) { controller.setSaved(task) },
+                  secondaryButton: .cancel(Text("취소")))
         }
-        .onChange(of: controller.focusPresentationID) { _, _ in path = ["focus"] }
         .onChange(of: scenePhase) { _, phase in if phase == .active { controller.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in controller.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in controller.refresh() }
@@ -137,80 +124,23 @@ struct WatchCompanionView: View {
                 } else { controller.setStatus(task, status: status) }
             }
             .buttonStyle(.bordered)
-            if task.status != "done" {
-                NavigationLink("집중 타이머") { WatchCompanionFocusView(controller: controller, task: task) }
+            if controller.state.snapshot?.supportsBookmarks == true, let bookmark = task.bookmark {
+                let waiting = controller.state.awaitingBookmark(for: task.id)
+                Button {
+                    if bookmark.isSaved || bookmark.state == .removed { pendingBookmark = task } else { controller.setSaved(task) }
+                } label: {
+                    Label(waiting ? "전송 대기" : bookmark.isSaved ? "저장됨" :
+                          bookmark.state == .removed || bookmark.state == .pending ? bookmark.accessibilityValue : "작업 저장",
+                          systemImage: waiting ? "clock" : bookmark.isSaved ? "bookmark.fill" : "bookmark")
+                        .font(.caption)
+                }
+                .disabled(waiting || bookmark.state == .pending)
+                .accessibilityValue(waiting ? "전송 대기" : bookmark.accessibilityValue)
             }
         }
         .padding(.vertical, 4)
     }
 
     private func addTask() { if controller.addTask(title) { title = "" } }
-    private func clock(_ seconds: TimeInterval) -> String {
-        let value = max(0, Int(seconds.rounded(.up)))
-        return String(format: "%02d:%02d", value / 60, value % 60)
-    }
-}
-
-private struct WatchCompanionFocusView: View {
-    var controller: WatchCompanionController
-    var task: WatchCompanionTask?
-    @State private var minutes = 25
-    @State private var confirmingStop = false
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if let active = controller.state.activeFocus {
-                    Text(active.phase == .focus ? "집중" : "휴식").font(.headline)
-                    Text(active.taskTitleSnapshot).font(.caption).lineLimit(2)
-                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                        let remaining = FocusTimerRules.remainingSeconds(for: active, now: timeline.date)
-                        let seconds = max(0, Int(remaining.rounded(.up)))
-                        Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
-                            .font(.system(size: 44, weight: .semibold, design: .rounded))
-                            .monospacedDigit().minimumScaleFactor(0.65).lineLimit(1)
-                            .onChange(of: seconds) { _, value in if value == 0 { controller.reconcileTimer() } }
-                    }
-                    Button(active.runState == .paused ? "계속 집중" : "일시정지") { controller.pauseOrResume() }
-                    Button("종료", role: .destructive) { confirmingStop = true }
-                } else {
-                    if let completed = controller.state.completedFocus {
-                        Text(completed.phase == .focus ? "집중 구간을 마쳤어요" : "휴식을 마쳤어요").font(.headline)
-                        if completed.phase == .focus {
-                            Button("5분 휴식") { controller.startBreak() }
-                        }
-                    }
-                    if let task = availableTask {
-                        Text(task.title).font(.caption).lineLimit(2)
-                        Picker("집중 시간", selection: $minutes) {
-                            ForEach([5, 10, 15, 25, 30, 45, 60, 90, 120], id: \.self) { Text("\($0)분").tag($0) }
-                        }
-                        .pickerStyle(.navigationLink)
-                        Button("집중 시작") { controller.startFocus(task, minutes: minutes) }
-                    } else {
-                        Text("오늘 목록에서 집중할 작업을 골라 주세요.").font(.caption)
-                    }
-                }
-                if let issue = controller.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
-                Text("집중 기록은 iPhone에 연결되면 반영돼요.")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-        }
-        .navigationTitle("집중")
-        .onAppear {
-            if let task { minutes = FocusTimerRules.suggestedFocusMinutes(estimatedMinutes: task.estimatedMinutes) }
-            controller.reconcileTimer()
-        }
-        .confirmationDialog("집중을 종료할까요?", isPresented: $confirmingStop) {
-            Button("종료", role: .destructive) { controller.stopFocus() }
-        }
-    }
-
-    private var availableTask: WatchCompanionTask? {
-        guard controller.state.snapshot?.dayKey == DayKey.today else { return nil }
-        let id = task?.id ?? controller.state.completedFocus?.taskID
-        return controller.state.projectedTasks.first { $0.id == id && $0.status != "done" }
-    }
 }
 #endif

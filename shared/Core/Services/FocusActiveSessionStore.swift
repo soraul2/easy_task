@@ -73,7 +73,14 @@ public enum FocusActiveSessionStore {
         return snapshot
     }
 
-    public static func write(
+    #if DEBUG
+    public static func writeUITestFixture(_ snapshot: FocusActiveSessionSnapshot) throws {
+        guard let directory = FocusModeConstants.uiTestingDirectory else { return }
+        try write(snapshot, directoryURL: directory)
+    }
+    #endif
+
+    static func write(
         _ snapshot: FocusActiveSessionSnapshot,
         directoryURL: URL? = nil,
         fileManager: FileManager = .default
@@ -113,7 +120,7 @@ public enum FocusActiveSessionStore {
     }
 }
 
-private extension FocusActiveSessionStore {
+extension FocusActiveSessionStore {
     struct FormatEnvelope: Decodable {
         let formatVersion: Int
     }

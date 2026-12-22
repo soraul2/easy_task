@@ -72,6 +72,8 @@ public enum DataIntegrityService {
         if isCancelled() { throw CancellationError() }
         let events = try context.fetch(FetchDescriptor<CalendarEvent>())
         let templates = try context.fetch(FetchDescriptor<TaskTemplate>())
+        let categories = try context.fetch(FetchDescriptor<SavedTaskCategory>())
+        let removals = try context.fetch(FetchDescriptor<SavedTaskRemoval>())
         let templateItems = try context.fetch(FetchDescriptor<TaskTemplateItem>())
         let placements = try context.fetch(FetchDescriptor<TemplatePlacement>())
         let tasks = try context.fetch(FetchDescriptor<Task>())
@@ -101,6 +103,8 @@ public enum DataIntegrityService {
             let templateIDs = Set(templates.lazy.filter {
                 isActive($0) || normalizedNaturalKey($0.seedKey).map(seeds.contains) == true
             }.map(\.id))
+            try validateLibraryReferencesBeforeExport(tasks: tasks, templates: templates,
+                templateIDs: templateIDs, items: templateItems, categories: categories, removals: removals)
             if tasks.contains(where: { task in
                 isActive(task) && (task.eventId.map(eventIDs.contains) == false ||
                     task.templatePlacementId.map(placementIDs.contains) == false)
@@ -123,10 +127,12 @@ public enum DataIntegrityService {
             groupedBy: { $0.id },
             report: &report
         )
+        _ = mergeActive(categories, groupedBy: { $0.id }, report: &report, mergeFields: keepCategoryRemoval)
+        _ = mergeActive(removals, groupedBy: { $0.id }, report: &report)
         _ = mergeActive(
             templates,
             groupedBy: { $0.id },
-            report: &report
+            report: &report, mergeFields: mergeLibraryFields
         )
         _ = mergeActive(
             templateItems,
@@ -141,7 +147,7 @@ public enum DataIntegrityService {
         _ = mergeActive(
             tasks,
             groupedBy: { $0.id },
-            report: &report
+            report: &report, mergeFields: mergeSavedLinks
         )
         _ = mergeActive(
             checklistItems,
@@ -203,9 +209,9 @@ public enum DataIntegrityService {
         let templateRewrites = mergeActive(
             templates,
             groupedBy: { normalizedNaturalKey($0.seedKey) },
-            report: &report
+            report: &report, mergeFields: mergeLibraryFields
         )
-        reconcileTemplateReferences(
+        let sourceRewrites = reconcileTemplateReferences(
             scope: scope,
             templates: templates,
             items: templateItems,
@@ -224,13 +230,19 @@ public enum DataIntegrityService {
             }
         }
 
-        _ = mergeActive(
+        let itemRewrites = mergeActive(
             templateItems,
             groupedBy: { item -> SeededItemKey? in
                 guard let seedKey = normalizedNaturalKey(item.seedKey) else { return nil }
                 return SeededItemKey(templateID: item.templateId, seedKey: seedKey)
             },
             report: &report
+        )
+
+        try reconcileLibrary(
+            scope: scope, tasks: tasks, templates: templates, items: templateItems,
+            categories: categories, removals: removals, sourceRewrites: sourceRewrites,
+            itemRewrites: itemRewrites, report: &report
         )
 
         let reviewRewrites = mergeActive(

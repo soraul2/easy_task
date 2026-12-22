@@ -117,19 +117,14 @@ public struct PlanBaseAppInformationView: View {
             text: "선택한 테마와 활동 그래프 설정은 기기에 저장되며, iCloud 키-값 저장소를 통해 같은 Apple 계정의 기기 사이에서 공유될 수 있습니다.")
         summaryRow("위젯과 Live Activity", symbol: "rectangle.3.group",
             text: "앱은 위젯과 기능을 공유하기 위해 이 기기의 App Group 저장소에 표시용 정보를 기록합니다. 기기에 따라 작업 제목, 날짜와 진행 상태 등이 위젯이나 Live Activity에 표시될 수 있습니다.")
-        #if os(macOS)
-        summaryRow("집중 알림", symbol: "bell",
-            text: "알림을 허용하면 집중 종료 알림을 Mac에 예약합니다. 작업 알림은 iPhone·iPad 앱에서 제공합니다. 알림 허용 여부와 표시 방식은 시스템 설정에서 관리할 수 있습니다.")
-        #else
-        summaryRow("작업과 집중 알림", symbol: "bell",
-            text: "알림을 허용하면 작업 알림과 집중 종료 알림을 이 기기에서 예약합니다. 알림 허용 여부와 표시 방식은 시스템 설정에서 관리할 수 있습니다.")
-        #endif
+        summaryRow("작업 알림", symbol: "bell",
+            text: "작업 알림은 iPhone·iPad 앱에서 예약합니다. 알림 허용 여부와 표시 방식은 시스템 설정에서 관리할 수 있습니다.")
         summaryRow("선택한 사진", symbol: "photo",
             text: "회고에 추가할 사진은 시스템 사진 또는 파일 선택창에서 직접 고릅니다. 선택한 사진은 회고의 첨부 파일로 복사되어 보관되며, iCloud 동기화가 사용 중이면 다른 지원 기기에도 동기화될 수 있습니다.")
         summaryRow("내보낸 백업 파일", symbol: "externaldrive",
             text: "백업에는 글, 기록과 첨부 사진 등 원본 데이터가 포함될 수 있습니다. 저장 위치와 공유 대상은 사용자가 선택합니다. 내보낸 파일은 앱 안의 기록 삭제와 별도로 보관되므로 사용자가 직접 관리해야 합니다.")
-        summaryRow("기기별 집중 타이머", symbol: "timer",
-            text: "진행 중인 집중 타이머는 기기별로 관리됩니다. 종료된 집중 기록은 다른 개인 기록과 함께 저장되며 iCloud로 동기화될 수 있습니다.")
+        summaryRow("저장한 작업", symbol: "bookmark",
+            text: "카드에서 작업을 저장하고 분야별로 분류할 수 있습니다. 저장 해제는 같은 원본에 연결된 모든 카드에 적용되며, 날짜별 작업과 기록은 유지됩니다.")
         summaryRow("기록 관리와 삭제", symbol: "trash",
             text: "각 화면의 삭제 기능으로 해당 기록을 관리할 수 있습니다. 작업을 삭제한 뒤에도 완료 활동 등 별도의 기록이 남을 수 있습니다. 내보낸 백업 파일은 해당 파일을 보관한 위치에서 별도로 관리해 주세요.")
     }

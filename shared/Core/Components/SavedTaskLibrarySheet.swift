@@ -6,6 +6,17 @@ import SwiftUI
 private struct SavedTaskEditRequest: Identifiable {
     let id = UUID()
     var entry: SavedTaskEntry?
+    var suggestedCategory: UUID?
+}
+
+private struct CategoryAssignment: Identifiable {
+    let id = UUID()
+    let sourceIDs: Set<UUID>
+}
+
+private struct AddedTaskKey: Hashable {
+    let day: String
+    let sourceID: UUID
 }
 
 @available(watchOS 11, *)
@@ -15,14 +26,22 @@ public struct SavedTaskLibrarySheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.scenePhase) private var scenePhase
     @State private var allEntries: [SavedTaskEntry] = []
     @FocusState private var isSearchFocused: Bool
     @State private var query = ""
     @State private var favoritesOnly = false
     @State private var editor: SavedTaskEditRequest?
     @State private var pendingDelete: SavedTaskEntry?
-    @State private var addedIDs: Set<UUID> = []
+    @State private var added: Set<AddedTaskKey> = []
+    @State private var categories: [SavedTaskCategoryInfo] = []
+    @State private var filter: SavedTaskCategoryFilter = .all
+    @State private var managing = false
+    @State private var hidden = false
+    @State private var selecting = false
+    @State private var selectedIDs = Set<UUID>()
+    @State private var assignment: CategoryAssignment?
+    @State private var conflict: SavedTaskEntry?
+    @State private var scrollID: UUID?
     @State private var notice: String?
     @State private var failure: String?
     @State private var loadFailure: String?
@@ -35,13 +54,196 @@ public struct SavedTaskLibrarySheet: View {
         self.onAdded = onAdded
     }
 
+    private var dayKey: String { DayKey.key(for: selectedDate) }
+
+    private var selectedCategoryID: UUID? {
+        if case let .category(id) = filter { return id }
+        return nil
+    }
+
     private var entries: [SavedTaskEntry] {
-        SavedTaskLibraryService.filter(allEntries, query: query, favoritesOnly: favoritesOnly)
+        SavedTaskLibraryService.matching(allEntries, query: query, favoritesOnly: favoritesOnly,
+                                         category: filter, hidden: hidden)
     }
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
+            GeometryReader { geometry in
+                let wide = geometry.size.width >= 650 && !dynamicTypeSize.isAccessibilitySize
+                HStack(spacing: 0) {
+                    if wide {
+                        filters(sidebar: true)
+                        Divider()
+                    }
+                    VStack(spacing: 0) {
+                        dateHeader
+                        Divider()
+                        results(wide: wide)
+                    }
+                }
+            }
+            .background(AppTheme.background)
+            .navigationTitle(hidden ? "저장 해제한 작업" : "저장한 작업")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
+            .refreshVisibleData(key: "saved-library", domains: .templates, refresh: reload)
+            .onChange(of: dayKey) { _, _ in notice = nil }
+            .onChange(of: hidden) { _, _ in
+                selecting = false
+                selectedIDs.removeAll()
+                filter = .all
+                favoritesOnly = false
+                query = ""
+                notice = nil
+            }
+            .toolbar { libraryToolbar }
+            .sheet(item: $editor, onDismiss: reload) { request in
+                SavedTaskEditorSheet(entry: request.entry, categoryID: request.suggestedCategory)
+                    .environment(\.dynamicTypeSize, dynamicTypeSize)
+            }
+            .sheet(isPresented: $managing, onDismiss: reload) {
+                SavedTaskCategoryManager()
+            }
+            .sheet(item: $assignment, onDismiss: {
+                selecting = false
+                selectedIDs.removeAll()
+                reload()
+            }) { assignment in
+                SavedTaskCategoryChooser(sourceIDs: assignment.sourceIDs)
+            }
+            .alert("이 입력어는 다른 작업이 사용 중이에요", isPresented: Binding(
+                get: { conflict != nil }, set: { if !$0 { conflict = nil } }), presenting: conflict) { entry in
+                Button("입력어 없이 등록") { restore(entry, clearingAlias: true) }
+                Button("취소", role: .cancel) {}
+            } message: { _ in
+                Text("기존 작업의 입력어는 유지돼요. 다시 등록한 작업은 편집에서 다른 입력어를 지정할 수 있어요.")
+            }
+            .alert(
+                "저장한 작업을 삭제할까요?",
+                isPresented: Binding(
+                    get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+                ), presenting: pendingDelete
+            ) { entry in
+                Button("취소", role: .cancel) {}
+                Button("삭제", role: .destructive) {
+                    perform { try SavedTaskLibraryService.delete(id: entry.id, expected: entry, in: context) }
+                    pendingDelete = nil
+                }
+            } message: { entry in
+                Text(entry.isShared
+                     ? "‘\(entry.draft.title)’의 저장 연결을 영구 삭제해요. 템플릿과 날짜별 작업은 남아요."
+                     : "‘\(entry.draft.title)’ 원본과 입력어를 삭제해요. 날짜별 작업과 기록은 그대로 남아요.")
+            }
+            .alert(
+                "처리하지 못했어요",
+                isPresented: Binding(
+                    get: { failure != nil }, set: { if !$0 { failure = nil } }
+                )
+            ) {
+                Button("확인", role: .cancel) {}
+            } message: {
+                Text(failure ?? "다시 시도해 주세요.")
+            }
+        }
+        .tint(AppTheme.accent)
+        #if os(macOS)
+        .frame(minWidth: 520, idealWidth: 820, minHeight: 480, idealHeight: 680)
+        #else
+        .presentationSizing(.page)
+        .presentationDetents([.large])
+        #endif
+    }
+
+    @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(hidden ? "돌아가기" : "닫기") {
+                if hidden { hidden = false } else { dismiss() }
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if selecting {
+                Button("취소") { selecting = false; selectedIDs.removeAll() }
+            } else {
+                Menu {
+                    Button("여러 작업 분류", systemImage: "checkmark.circle") { selecting = true }
+                        .disabled(entries.isEmpty)
+                    Button("분류 관리", systemImage: "folder") { managing = true }
+                    Button(hidden ? "저장한 작업" : "저장 해제한 작업", systemImage: hidden ? "bookmark" : "bookmark.slash") {
+                        hidden.toggle()
+                    }
+                } label: {
+                    Label("관리", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("saved-task-manage")
+                if !hidden {
+                    Button {
+                        editor = SavedTaskEditRequest(suggestedCategory: selectedCategoryID)
+                    } label: {
+                        Label("새로 저장", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("saved-task-create")
+                }
+            }
+        }
+    }
+
+    private var dateHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if selecting {
+                Button("선택한 작업 \(selectedIDs.count)개 분류 변경", systemImage: "folder") {
+                    assignment = CategoryAssignment(sourceIDs: selectedIDs)
+                }
+                .buttonStyle(PlanBaseButtonStyle(.primary))
+                .disabled(selectedIDs.isEmpty)
+                .accessibilityIdentifier("saved-task-bulk-classify")
+            } else if hidden {
+                Label("다시 등록하면 연결된 카드에도 저장 표시가 돌아와요.", systemImage: "bookmark.slash")
+                    .font(.subheadline)
+            } else {
+                targetDateLabel
+            }
+            if let notice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(AppTheme.accent)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("saved-task-notice")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(AppTheme.panel)
+    }
+
+    private var targetDateLabel: some View {
+        let date = DayKey.display(selectedDate)
+        let title = "\(date)요일에 추가"
+        return ViewThatFits(in: .horizontal) {
+            Label(title, systemImage: "calendar").fixedSize()
+            // Keep the numeric day together, including on an SE at AX5.
+            let parts = date.split(separator: " ", maxSplits: 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(parts.first ?? "")).lineLimit(1).minimumScaleFactor(0.65)
+                Label("\(parts.dropFirst().first ?? "")요일에 추가", systemImage: "calendar")
+                    .font(.subheadline)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+            }
+        }
+        .font(.headline)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("saved-task-target-date")
+    }
+
+    private func filters(sidebar: Bool) -> some View {
+        SavedTaskLibraryFilters(categories: categories, sidebar: sidebar, selection: $filter,
+                                favoritesOnly: $favoritesOnly, onManage: { managing = true })
+    }
+
+    private func results(wide: Bool) -> some View {
+        ScrollView {
                 if let loadFailure {
                     VStack(spacing: 16) {
                         Label {
@@ -73,168 +275,77 @@ public struct SavedTaskLibrarySheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(24)
                 } else {
-                    VStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Label("\(DayKey.display(selectedDate))에 추가", systemImage: "calendar")
-                                .font(.headline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("saved-task-target-date")
-                            Text("자주 하는 일을 꺼내 새 할 일로 추가하세요.")
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .foregroundStyle(AppTheme.secondaryText)
-                            TextField(
-                                "제목·입력어·메모 검색", text: $query,
-                                prompt: Text("제목·입력어·메모 검색").foregroundStyle(AppTheme.secondaryText)
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            .focused($isSearchFocused)
-                            .accessibilityIdentifier("saved-task-search")
-                            Picker("저장한 작업 보기", selection: $favoritesOnly) {
-                                Text("전체").tag(false)
-                                Text("즐겨찾기").tag(true)
-                            }
-                            .planBaseAdaptiveSegmentedPicker()
-                            if let notice {
-                                Label(notice, systemImage: "checkmark.circle.fill")
-                                    .font(.subheadline)
-                                    .foregroundStyle(AppTheme.accent)
-                                    .accessibilityIdentifier("saved-task-notice")
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                            TextField("제목·입력어·메모·분류 검색", text: $query)
+                                .textFieldStyle(.plain)
+                                .focused($isSearchFocused)
+                                .accessibilityIdentifier("saved-task-search")
+                            if !query.isEmpty {
+                                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
                             }
                         }
-                        .padding(16)
-                        Divider()
-                        VStack(spacing: 0) {
-                            LazyVStack(spacing: 12) {
-                                if entries.isEmpty {
-                                    ContentUnavailableView(
-                                        allEntries.isEmpty ? "자주 쓰는 일을 저장해 보세요" : "해당하는 작업이 없어요",
-                                        systemImage: "bookmark",
-                                        description: Text(
-                                            allEntries.isEmpty
-                                                ? "작업 카드 메뉴에서 저장하거나, ‘새로 저장’으로 직접 만들 수 있어요."
-                                                : "검색어를 바꾸거나 전체 목록을 확인해 주세요."))
-                                }
-                                ForEach(entries) { entry in
-                                    row(entry)
-                                }
-                                Text("작업 한 개로 만든 템플릿도 여기에서 꺼내 쓸 수 있어요.")
-                                    .font(.caption)
-                                    .foregroundStyle(AppTheme.secondaryText)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.top, 4)
-                            }
-                            .padding(16)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(AppTheme.input, in: RoundedRectangle(cornerRadius: 12))
+                        if !wide { filters(sidebar: false) }
+                        let results = entries
+                        if results.isEmpty { emptyResults }
+                        LazyVStack(spacing: 12) {
+                            ForEach(results) { entry in row(entry).id(entry.id) }
                         }
+                        .scrollTargetLayout()
                     }
+                    .padding(16)
                 }
-            }
-            .accessibilityIdentifier("saved-task-list")
-            .background(AppTheme.background)
-            .navigationTitle("저장한 작업")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
-            #endif
-            .task { reload() }
-            .onReceive(
-                NotificationCenter.default.publisher(for: PersistenceCommandService.dataChangedNotification)
-            ) { notification in
-                guard PersistenceCommandService.affects(.templates, in: notification) else { return }
-                reload()
-            }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { reload() } }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("닫기") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editor = SavedTaskEditRequest()
-                    } label: {
-                        Label("새로 저장", systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("saved-task-create")
-                }
-            }
-            .sheet(item: $editor) { request in
-                SavedTaskEditorSheet(entry: request.entry)
-                    .environment(\.dynamicTypeSize, dynamicTypeSize)
-            }
-            .alert(
-                "저장한 작업을 삭제할까요?",
-                isPresented: Binding(
-                    get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-                ), presenting: pendingDelete
-            ) { entry in
-                Button("취소", role: .cancel) {}
-                Button("삭제", role: .destructive) {
-                    perform { try SavedTaskLibraryService.delete(id: entry.id, in: context) }
-                    pendingDelete = nil
-                }
-            } message: { entry in
-                Text("‘\(entry.draft.title)’을 저장 목록과 템플릿에서 삭제합니다. 보드에 이미 추가한 작업은 유지돼요.")
-            }
-            .alert(
-                "처리하지 못했어요",
-                isPresented: Binding(
-                    get: { failure != nil }, set: { if !$0 { failure = nil } }
-                )
-            ) {
-                Button("확인", role: .cancel) {}
-            } message: {
-                Text(failure ?? "다시 시도해 주세요.")
+        }
+        .scrollPosition(id: $scrollID)
+        .accessibilityIdentifier("saved-task-list")
+    }
+
+    private var emptyResults: some View {
+        VStack(spacing: 14) {
+            let empty = !allEntries.contains { $0.isHidden == hidden }
+            Image(systemName: hidden ? "bookmark.slash" : "bookmark").font(.largeTitle)
+            Text(empty ? (hidden ? "저장 해제한 작업이 없어요" : "자주 쓰는 일을 저장해 보세요") : "해당하는 작업이 없어요")
+                .font(.headline)
+            if !hidden && empty {
+                Text("카드의 책갈피를 누르거나 ‘새로 저장’으로 직접 만들 수 있어요.").font(.subheadline)
+            } else if filter != .all || favoritesOnly {
+                Button("전체에서 검색") { filter = .all; favoritesOnly = false }
+                    .buttonStyle(PlanBaseButtonStyle(.secondary))
             }
         }
-        .tint(AppTheme.accent)
-        #if os(macOS)
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 540, idealHeight: 680)
-        #else
-        .presentationDetents([.large])
-        #endif
+        .multilineTextAlignment(.center)
+        .foregroundStyle(AppTheme.secondaryText)
+        .frame(maxWidth: .infinity).padding(.vertical, 28)
     }
 
     private func row(_ entry: SavedTaskEntry) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Button {
-                    perform { try SavedTaskLibraryService.toggleFavorite(id: entry.id, in: context) }
-                } label: {
-                    Image(systemName: entry.isFavorite ? "star.fill" : "star")
-                        .foregroundStyle(entry.isFavorite ? AppTheme.accent : AppTheme.secondaryText)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+        let addedHere = added.contains(AddedTaskKey(day: dayKey, sourceID: entry.id))
+        return VStack(alignment: .leading, spacing: 10) {
+            if dynamicTypeSize.isAccessibilitySize {
+                HStack {
+                    leadingControl(entry)
+                    Spacer()
+                    if !selecting { menu(entry, addedHere: addedHere) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(entry.draft.title) 즐겨찾기 \(entry.isFavorite ? "해제" : "추가")")
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(entry.draft.title).font(.headline).foregroundStyle(AppTheme.primaryText)
-                    if let alias = entry.quickEntryAlias, !alias.isEmpty {
-                        Text("/\(alias)").font(.subheadline.monospaced()).foregroundStyle(AppTheme.accent)
-                    }
-                    if !entry.draft.note.isEmpty {
-                        Text(entry.draft.note).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(2)
-                    }
+                summary(entry)
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    leadingControl(entry)
+                    summary(entry)
+                    if !selecting { menu(entry, addedHere: addedHere) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Menu {
-                    Button("저장 내용 편집", systemImage: "pencil") { editor = SavedTaskEditRequest(entry: entry) }
-                    if addedIDs.contains(entry.id) {
-                        Button("한 번 더 추가", systemImage: "plus") { add(entry) }
-                    }
-                    Button("저장 목록에서 삭제", systemImage: "trash", role: .destructive) { pendingDelete = entry }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("\(entry.draft.title) 저장 메뉴")
             }
             if let minutes = entry.draft.estimatedMinutes {
                 Label("예상 \(EstimatedTimeFormatter.short(minutes))", systemImage: "clock")
                     .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+            }
+            if !entry.draft.tags.isEmpty {
+                Text(entry.draft.tags.map { "#" + $0 }.joined(separator: "  "))
+                    .font(.caption).lineLimit(2).foregroundStyle(AppTheme.secondaryText)
             }
             if !entry.draft.checklistTitles.isEmpty {
                 Label("체크리스트 \(entry.draft.checklistTitles.count)개", systemImage: "checklist")
@@ -242,23 +353,98 @@ public struct SavedTaskLibrarySheet: View {
                 Text(entry.draft.checklistTitles.prefix(3).joined(separator: " · "))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
             }
-            Button {
-                add(entry)
-            } label: {
-                Label(
-                    addedIDs.contains(entry.id) ? "추가됨" : "이 날짜에 추가",
-                    systemImage: addedIDs.contains(entry.id) ? "checkmark" : "plus"
-                )
-                .frame(maxWidth: .infinity, minHeight: 36)
+            if !selecting {
+                if hidden {
+                    Button("다시 등록", systemImage: "bookmark") { restore(entry) }
+                        .buttonStyle(PlanBaseButtonStyle(.secondary))
+                        .accessibilityLabel("\(entry.draft.title) 다시 등록")
+                } else {
+                    Button { add(entry) } label: {
+                        Label(addedHere ? "추가됨" : "이 날짜에 추가", systemImage: addedHere ? "checkmark" : "plus")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(PlanBaseButtonStyle())
+                    .disabled(addedHere)
+                    .accessibilityLabel("\(entry.draft.title) \(addedHere ? "추가됨" : "추가")")
+                }
             }
-            .buttonStyle(PlanBaseButtonStyle())
-            .disabled(addedIDs.contains(entry.id))
-            .accessibilityLabel("\(entry.draft.title) \(addedIDs.contains(entry.id) ? "추가됨" : "추가")")
         }
         .padding(14)
         .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border, lineWidth: 1) }
         .accessibilityIdentifier("saved-task-row-\(entry.id)")
+    }
+
+    @ViewBuilder private func leadingControl(_ entry: SavedTaskEntry) -> some View {
+        if selecting {
+            Button {
+                if !selectedIDs.insert(entry.id).inserted { selectedIDs.remove(entry.id) }
+            } label: {
+                Image(systemName: selectedIDs.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(entry.draft.title) 선택")
+            .accessibilityAddTraits(selectedIDs.contains(entry.id) ? .isSelected : [])
+        } else if !hidden {
+            favorite(entry)
+        }
+    }
+
+    private func summary(_ entry: SavedTaskEntry) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(entry.draft.title).font(.headline).foregroundStyle(AppTheme.primaryText)
+            Label(entry.categoryLabel, systemImage: "folder")
+                .font(.caption.weight(.medium)).foregroundStyle(AppTheme.secondaryText)
+            if let alias = entry.quickEntryAlias, !alias.isEmpty {
+                Text("/\(alias)").font(.subheadline.monospaced()).foregroundStyle(AppTheme.accent)
+            }
+            if !entry.draft.note.isEmpty {
+                Text(entry.draft.note).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func favorite(_ entry: SavedTaskEntry) -> some View {
+        Button {
+            perform { try SavedTaskLibraryService.toggleFavorite(id: entry.id, in: context) }
+        } label: {
+            Image(systemName: entry.isFavorite ? "star.fill" : "star")
+                .foregroundStyle(entry.isFavorite ? AppTheme.accent : AppTheme.secondaryText)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(entry.draft.title) 즐겨찾기 \(entry.isFavorite ? "해제" : "추가")")
+    }
+
+    private func menu(_ entry: SavedTaskEntry, addedHere: Bool) -> some View {
+        Menu {
+            if !hidden {
+                Button("저장 내용 편집", systemImage: "pencil") { editor = SavedTaskEditRequest(entry: entry) }
+                if addedHere { Button("한 번 더 추가", systemImage: "plus") { add(entry, again: true) } }
+            }
+            Button("분류 변경", systemImage: "folder") { assignment = CategoryAssignment(sourceIDs: [entry.id]) }
+            Divider()
+            Button("저장 목록에서 삭제", systemImage: "trash", role: .destructive) { pendingDelete = entry }
+        } label: {
+            Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(entry.draft.title) 저장 메뉴")
+    }
+
+    private func restore(_ entry: SavedTaskEntry, clearingAlias: Bool = false) {
+        do {
+            try SavedTaskLibraryService.setListed(id: entry.id, desired: true, expectedVersion: entry.listingVersion,
+                                                 clearingConflictingAlias: clearingAlias
+                                                    ? SavedTaskShortcutRules.aliasKey(entry.quickEntryAlias) : nil,
+                                                 in: context)
+            notice = "‘\(entry.draft.title)’ 다시 등록했어요"
+            reload()
+        } catch SavedTaskShortcutRules.Failure.duplicateAlias { conflict = entry }
+        catch { failure = error.localizedDescription }
     }
 
     private func reload() {
@@ -272,18 +458,24 @@ public struct SavedTaskLibrarySheet: View {
                 throw CocoaError(.fileReadUnknown)
             }
             #endif
-            allEntries = try SavedTaskLibraryService.load(in: context)
+            let catalog = try SavedTaskLibraryService.loadCatalog(in: context, includeHidden: true)
+            categories = catalog.categories
+            if let id = selectedCategoryID, !categories.contains(where: { $0.id == id }) { filter = .all }
+            allEntries = catalog.entries
+            selectedIDs.formIntersection(allEntries.lazy.filter { $0.isHidden == hidden }.map(\.id))
             loadFailure = nil
         } catch {
             loadFailure = "잠시 후 다시 시도해 주세요."
         }
     }
 
-    private func add(_ entry: SavedTaskEntry) {
+    private func add(_ entry: SavedTaskEntry, again: Bool = false) {
+        let key = AddedTaskKey(day: dayKey, sourceID: entry.id)
+        guard again || !added.contains(key) else { return }
         perform {
             isSearchFocused = false
-            let task = try SavedTaskLibraryService.add(id: entry.id, on: selectedDate, in: context)
-            addedIDs.insert(entry.id)
+            let task = try SavedTaskLibraryService.add(id: entry.id, on: selectedDate, expectedItemID: entry.draft.id, in: context)
+            added.insert(key)
             let message = "‘\(task.title)’ 추가했어요"
             notice = message
             onAdded(message)

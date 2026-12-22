@@ -91,8 +91,17 @@ extension BackupPackageCodec {
         }
         try reconcile()
         try mergeEvents(payload.calendarEvents, context: context, report: &report)
-        try mergeTemplates(payload.taskTemplates, context: context, report: &report)
-        try mergeTemplateItems(payload.taskTemplateItems, context: context, report: &report)
+        try mergeLibraryCatalog(payload, context: context, report: &report)
+        // Do not restore the contents of a deleted private source from an older backup.
+        // A shared template can still be used by its routine and keeps its siblings.
+        let removed = Set(try context.fetch(FetchDescriptor<SavedTaskRemoval>()).map(\.id))
+        let retired = Set(payload.taskTemplates.filter {
+            removed.contains($0.id) && $0.libraryRoleRaw == SavedTaskRole.library.rawValue
+        }.map(\.id))
+        try mergeTemplates(payload.taskTemplates.filter { !retired.contains($0.id) },
+                           context: context, report: &report)
+        try mergeTemplateItems(payload.taskTemplateItems.filter { !retired.contains($0.templateId) },
+                               context: context, report: &report)
         try mergePlacements(payload.templatePlacements ?? [], context: context, report: &report)
         try mergeTasks(payload.tasks, sourceFormatVersion: package?.records.formatVersion,
                        context: context, report: &report)

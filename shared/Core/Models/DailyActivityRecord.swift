@@ -40,7 +40,7 @@ public struct DailyActivityEvidence: Equatable, Sendable {
         }
         if unknownProgress { parts.append("일부 시간 기록 없음") }
         if focusSessionCount > 0 {
-            parts.append("집중 \(TaskProgressEventRules.durationText(for: TimeInterval(focusSeconds)))")
+            parts.append("이전 집중 기록 \(TaskProgressEventRules.durationText(for: TimeInterval(focusSeconds)))")
         }
         return parts.joined(separator: " · ")
     }

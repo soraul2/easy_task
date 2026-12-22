@@ -832,9 +832,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testAdaptiveBoardAndFocusRetainStateBesideAnotherApp() throws {
+    func testAdaptiveBoardAndBookmarkRetainStateBesideAnotherApp() throws {
         let (app, settings, fullFrame) = try prepareAdaptiveWindowingApp()
-        createFocusTask(in: app, title: "두 창 사이에서도 집중", minutes: 30)
         let input = app.textFields["해당 날짜에 할 일 입력"]
         input.tap()
         input.typeText("분할하며 작성한 작업")
@@ -855,41 +854,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(scrollToHittable(edit, in: app.scrollViews["board-accessibility-scroll"]))
         XCTAssertEqual(app.buttons.matching(identifier: "\(title) 작업 편집").count, 1)
 
-        let entry = app.buttons["두 창 사이에서도 집중 집중 시작"]
-        XCTAssertTrue(scrollToHittable(entry, in: app.scrollViews["board-accessibility-scroll"]))
-        entry.tap()
-        let scroll = app.scrollViews["focus-content-scroll"]
-        let start = app.buttons["focus-start"]
-        XCTAssertTrue(scrollToHittable(start, in: scroll))
-        start.tap()
-        let timer = app.descendants(matching: .any)["focus-timer"].firstMatch
-        XCTAssertTrue(timer.waitForExistence(timeout: 10))
-        func seconds(_ value: String?) -> Int? {
-            guard let clock = value?.split(separator: ",").first else { return nil }
-            let parts = clock.split(separator: ":").compactMap { Int($0) }
-            guard parts.count == 2 else { return nil }
-            return parts[0] * 60 + parts[1]
-        }
-        let before = try XCTUnwrap(seconds(timer.value as? String))
-        let changedAt = Date()
+        let bookmark = app.buttons["\(title) 저장"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app.scrollViews["board-accessibility-scroll"]))
+        bookmark.tap()
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
         tileAdaptiveApp(app, beside: settings, fullFrame: fullFrame)
-        let after = try XCTUnwrap(seconds(timer.value as? String))
-        XCTAssertTrue((timer.value as? String)?.contains("진행 중") == true)
-        XCTAssertGreaterThanOrEqual(before - after, 0)
-        XCTAssertLessThanOrEqual(before - after, Int(Date().timeIntervalSince(changedAt)) + 4)
-        let pause = app.buttons["focus-pause-resume"]
-        XCTAssertTrue(scrollToHittable(pause, in: scroll))
-        pause.tap()
-        XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
-        let paused = timer.value as? String
-        addReferenceScreenshot(named: "adaptive-focus-side-by-side")
+        XCTAssertTrue(bookmark.isSelected)
+        addReferenceScreenshot(named: "adaptive-saved-task-side-by-side")
         fillAdaptiveWindow(in: app)
-        XCTAssertEqual(timer.value as? String, paused)
-        app.buttons["focus-close"].tap()
-        let reopen = app.buttons["focus-active-launcher"]
-        XCTAssertTrue(reopen.waitForExistence(timeout: 5))
-        reopen.tap()
-        XCTAssertEqual(timer.value as? String, paused)
+        XCTAssertTrue(bookmark.isSelected)
     }
 
     @MainActor
@@ -1332,52 +1305,35 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testAdaptiveFocusRetainsPausedSessionAcrossRotation() {
+    func testAdaptiveSavedTaskRetainsCategoryAndSearchAcrossRotation() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = launchKanbanFlowApp()
-        createFocusTask(in: app, title: "화면 변화 중 집중", minutes: 30)
-        let entry = app.buttons["화면 변화 중 집중 집중 시작"]
-        XCTAssertTrue(scrollToHittable(entry, in: app.scrollViews["board-accessibility-scroll"]))
-        entry.tap()
-        let scroll = app.scrollViews["focus-content-scroll"]
-        let start = app.buttons["focus-start"]
-        XCTAssertTrue(scrollToHittable(start, in: scroll))
-        start.tap()
-        let timer = app.descendants(matching: .any)["focus-timer"].firstMatch
-        XCTAssertTrue(timer.waitForExistence(timeout: 10))
-        let pause = app.buttons["focus-pause-resume"]
-        XCTAssertTrue(scrollToHittable(pause, in: scroll))
-        pause.tap()
-        XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
-        let pausedValue = timer.value as? String
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertEqual(timer.value as? String, pausedValue)
-        XCTAssertTrue(pause.isHittable)
-        addReferenceScreenshot(named: "adaptive-focus-wide-paused")
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertEqual(timer.value as? String, pausedValue)
-        app.buttons["focus-close"].tap()
-        let reopen = app.buttons["focus-active-launcher"]
-        XCTAssertTrue(reopen.waitForExistence(timeout: 10))
-        reopen.tap()
-        XCTAssertEqual(timer.value as? String, pausedValue)
-        addReferenceScreenshot(named: "adaptive-focus-restored")
+        let title = "회전 중 분류 기억"
+        saveAndClassifyMeeting(title, in: app)
+        openMeetingLibrary(in: app)
+        let search = app.textFields["saved-task-search"]
+        search.tap()
+        search.typeText("분류 기억")
+        let add = app.buttons["\(title) 추가"]
+        let date = app.descendants(matching: .any)["saved-task-target-date"].firstMatch
+        let dateBefore = date.label
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["saved-filter-회의"].isSelected)
+            XCTAssertEqual(search.value as? String, "분류 기억")
+            XCTAssertEqual(date.label, dateBefore)
+            addReferenceScreenshot(named: "adaptive-library-\(orientation.rawValue)")
+        }
+        add.tap()
+        XCTAssertTrue(app.buttons["\(title) 추가됨"].waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testAuditTaskLiveTimerContinuity() throws {
-        try auditLiveTimerContinuity(mode: "task")
-    }
-
-    @MainActor
-    func testAuditFocusLiveTimerContinuity() throws {
-        try auditLiveTimerContinuity(mode: "focus")
-    }
-
-    @MainActor
-    func testAuditBreakLiveTimerContinuityAndDeadline() throws {
-        try auditLiveTimerContinuity(mode: "break")
+        try auditLiveTimerContinuity()
     }
 
     @MainActor
@@ -1397,13 +1353,14 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["live-card-audit"].waitForExistence(timeout: 15))
         let control = XCUIApplication(bundleIdentifier: controlID)
         control.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-live-timer-audit",
-                                   "--ui-testing-live-card-audit", "--ui-testing-live-timer-mode=focus"]
+                                   "--ui-testing-live-card-audit", "--ui-testing-live-timer-elapsed=600"]
         control.launch()
         XCTAssertTrue(control.staticTexts["live-card-audit"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCTAssertTrue(home.staticTexts["진행 시간"].waitForExistence(timeout: 30))
-        XCTAssertTrue(home.staticTexts["집중 남은 시간"].waitForExistence(timeout: 30))
+        let timers = home.staticTexts.matching(identifier: "진행 시간")
+        XCTAssertTrue(timers.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(timers.element(boundBy: 1).waitForExistence(timeout: 30))
         let started = Date()
         for offset in [0.0, 10, 30, 60] {
             let wait = started.addingTimeInterval(offset).timeIntervalSinceNow
@@ -1454,21 +1411,21 @@ final class PlanBaseLaunchUITests: XCTestCase {
     /// Opt-in visual evidence, not an assertion that SpringBoard refreshes every second.
     /// Record the simulator continuously alongside this test and inspect multiple frames.
     @MainActor
-    private func auditLiveTimerContinuity(mode: String) throws {
+    private func auditLiveTimerContinuity() throws {
+        let mode = "task"
         try requireWidgetAudit()
 #if !targetEnvironment(simulator)
         throw XCTSkip("메모리 타이머 감사는 격리된 시뮬레이터에서 실행합니다")
 #else
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-empty-board",
-                               "--ui-testing-live-timer-audit", "--ui-testing-live-card-audit",
-                               "--ui-testing-live-timer-mode=\(mode)"]
+                               "--ui-testing-live-timer-audit", "--ui-testing-live-card-audit"]
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["live-card-audit"].waitForExistence(timeout: 15))
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
-        let timerLabel = mode == "task" ? "진행 시간" : (mode == "focus" ? "집중 남은 시간" : "휴식 남은 시간")
+        let timerLabel = "진행 시간"
         XCTAssertTrue(home.staticTexts[timerLabel].waitForExistence(timeout: 30))
         func observe(_ surface: String, offsets: [Double] = [0, 10, 30, 60]) {
             let started = Date()
@@ -1488,29 +1445,6 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let allow = home.buttons.matching(NSPredicate(format: "label IN %@", ["허용", "항상 허용", "Allow", "Always Allow"])).firstMatch
         if allow.waitForExistence(timeout: 2) { allow.tap() }
         observe("lock-screen")
-        if mode == "focus" {
-            func clockSeconds(_ value: String) -> Int? {
-                let parts = value.split(separator: ":").compactMap { Int($0) }
-                guard parts.count >= 2 else { return nil }
-                return parts.reduce(0) { $0 * 60 + $1 }
-            }
-            let beforePause = try XCTUnwrap(clockSeconds(try XCTUnwrap(home.staticTexts["집중 남은 시간"].value as? String)))
-            let pause = home.buttons["집중 일시정지"]
-            XCTAssertTrue(pause.waitForExistence(timeout: 10))
-            pause.tap()
-            XCTAssertTrue(home.buttons["다시 집중"].waitForExistence(timeout: 10))
-            let pausedTimer = home.staticTexts["일시정지된 집중 남은 시간"]
-            let pausedValue = try XCTUnwrap(pausedTimer.value as? String)
-            let pausedSeconds = try XCTUnwrap(clockSeconds(pausedValue))
-            XCTAssertLessThanOrEqual(abs(beforePause - pausedSeconds), 5, "일시정지는 저장된 남은 시간을 표시해야 합니다")
-            observe("paused", offsets: [0, 10, 30])
-            XCTAssertEqual(pausedTimer.value as? String, pausedValue)
-            home.buttons["다시 집중"].tap()
-            XCTAssertTrue(pause.waitForExistence(timeout: 10))
-            observe("resumed")
-        } else if mode == "break" {
-            observe("deadline", offsets: [0, 60, 75])
-        }
         XCUIDevice.shared.press(.home)
 #endif
     }
@@ -2693,68 +2627,6 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testInspectFocusLiveActivityRunningAndBreak() throws {
-        try requireWidgetAudit()
-        #if !targetEnvironment(simulator)
-        throw XCTSkip("감사용 시뮬레이터의 집중 표시만 점검합니다")
-        #else
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem"]
-        app.terminate()
-        app.launch()
-        createFocusTask(in: app, title: "잠금 화면 집중과 휴식 확인", minutes: 30)
-        app.buttons["잠금 화면 집중과 휴식 확인 집중 시작"].tap()
-        let scroll = app.scrollViews["focus-content-scroll"]
-        let start = app.buttons["focus-start"]
-        XCTAssertTrue(scrollToHittable(start, in: scroll))
-        start.tap()
-        XCTAssertTrue(app.staticTexts["이번 집중 30분"].waitForExistence(timeout: 10))
-        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        func captureNotificationCenter(_ name: String, phase: String) {
-            XCUIDevice.shared.press(.home)
-            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
-                .press(forDuration: 0.1, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
-            let allow = home.buttons["허용"]
-            if allow.waitForExistence(timeout: 2) { allow.tap() }
-            let pause = home.buttons["\(phase) 일시정지"]
-            XCTAssertTrue(pause.waitForExistence(timeout: 10))
-            XCTAssertTrue(home.staticTexts["\(phase) 중"].exists)
-            let hierarchy = XCTAttachment(string: home.debugDescription)
-            hierarchy.name = name + "-hierarchy"
-            hierarchy.lifetime = .keepAlways
-            add(hierarchy)
-            addReferenceScreenshot(named: name)
-            pause.tap()
-            let resume = home.buttons[phase == "집중" ? "다시 집중" : "휴식 계속"]
-            XCTAssertTrue(resume.waitForExistence(timeout: 10))
-            XCTAssertTrue(home.staticTexts["\(phase) 일시정지"].exists)
-            addReferenceScreenshot(named: name + "-paused")
-            resume.tap()
-            XCTAssertTrue(pause.waitForExistence(timeout: 10))
-            if phase == "휴식" {
-                home.buttons["휴식 건너뛰기"].tap()
-                XCTAssertTrue(home.buttons["휴식 건너뛰기"].waitForNonExistence(timeout: 10))
-                addReferenceScreenshot(named: "live-activity-break-stopped")
-            }
-            XCUIDevice.shared.press(.home)
-            app.activate()
-        }
-        captureNotificationCenter("live-activity-focus-running", phase: "집중")
-        let stop = app.buttons["focus-stop"]
-        XCTAssertTrue(scrollToHittable(stop, in: scroll))
-        stop.tap()
-        app.alerts["집중을 마칠까요?"].buttons["집중 마치기"].tap()
-        let rest = app.buttons["focus-start-break"]
-        XCTAssertTrue(scrollToHittable(rest, in: scroll))
-        rest.tap()
-        XCTAssertTrue(app.staticTexts["이번 휴식 5분"].waitForExistence(timeout: 5))
-        captureNotificationCenter("live-activity-break-running", phase: "휴식")
-        XCTAssertTrue(app.staticTexts["이번 휴식 5분"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["focus-start"].waitForExistence(timeout: 5))
-        #endif
-    }
-
-    @MainActor
     func testSavedTaskShortcutExactInputAndSuggestionsOnSelectedDay() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
@@ -3315,10 +3187,10 @@ final class PlanBaseLaunchUITests: XCTestCase {
         field.tap()
         field.typeText(title)
         app.buttons["작업 추가"].tap()
-        let menu = app.buttons["\(title) 작업 메뉴"]
-        XCTAssertTrue(scrollToHittable(menu, in: app))
-        menu.tap()
-        app.buttons["자주 쓰는 작업으로 저장"].tap()
+        let bookmark = app.buttons["\(title) 저장"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app))
+        bookmark.tap()
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
         let library = app.buttons["saved-task-library-button"]
         XCTAssertTrue(scrollToHittable(library, in: app))
         library.tap()
@@ -3386,33 +3258,27 @@ final class PlanBaseLaunchUITests: XCTestCase {
         input.typeText(title)
         app.buttons["작업 추가"].tap()
 
-        let menu = app.buttons["\(title) 작업 메뉴"]
-        XCTAssertTrue(scrollToHittable(menu, in: app))
-        menu.tap()
-        XCTAssertTrue(app.buttons["작업 편집"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["자주 쓰는 작업으로 저장"].exists)
-        XCTAssertTrue(app.buttons["작업 삭제"].exists)
-        addReferenceScreenshot(named: "task-menu-library-actions")
-        app.buttons["자주 쓰는 작업으로 저장"].tap()
-
-        let failure = app.alerts["자주 쓰는 작업으로 저장하지 못했어요"]
+        let bookmark = app.buttons["\(title) 저장"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app))
+        XCTAssertFalse(bookmark.isSelected)
+        bookmark.tap()
+        let failure = app.alerts["작업을 저장하지 못했어요"]
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
         XCTAssertTrue(
             failure.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS %@", "작업은 보드에 그대로 남아 있어요")
+                NSPredicate(format: "label CONTAINS %@", "작업은 그대로 남아 있어요")
             ).firstMatch.exists
         )
-        XCTAssertTrue(failure.buttons["취소"].exists)
+        XCTAssertTrue(failure.buttons["닫기"].exists)
+        XCTAssertFalse(bookmark.isSelected)
         XCTAssertTrue(failure.buttons["다시 시도"].exists)
-        XCTAssertGreaterThanOrEqual(failure.buttons["취소"].frame.height, 44)
+        XCTAssertGreaterThanOrEqual(failure.buttons["닫기"].frame.height, 44)
         XCTAssertGreaterThanOrEqual(failure.buttons["다시 시도"].frame.height, 44)
         addReferenceScreenshot(named: "task-library-save-failure")
         failure.buttons["다시 시도"].tap()
 
-        let notice = app.descendants(matching: .any)["board-status-notice"].firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains(title))
-        XCTAssertTrue(notice.label.contains("자주 쓰는 작업으로 저장했어요"))
+        XCTAssertTrue(app.buttons["bookmark-notice-action"].waitForExistence(timeout: 5))
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertTrue(app.buttons["\(title) 작업 편집"].exists)
         let library = app.buttons["saved-task-library-button"]
         XCTAssertTrue(scrollToHittable(library, in: app))
@@ -3778,191 +3644,189 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testFocusEstimatePauseResumeAndBreakFlow() {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem",
-            "--ui-testing-focus-notifications",
-        ]
-        app.launch()
-        createFocusTask(in: app, title: "오늘 처리할 작업 빠르게 추가해보기", minutes: 30)
-        let entry = app.buttons["오늘 처리할 작업 빠르게 추가해보기 집중 시작"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 15))
-        XCTAssertTrue(scrollToHittable(entry, in: app.scrollViews["board-accessibility-scroll"]))
-        entry.tap()
-        let scroll = app.scrollViews["focus-content-scroll"]
-        let duration = app.staticTexts["focus-duration-value"]
-        XCTAssertTrue(duration.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["focus-selected-task"].label, "오늘 처리할 작업 빠르게 추가해보기")
-        XCTAssertEqual(duration.label, "30분")
-        addReferenceScreenshot(named: "focus-light-estimate-setup")
-        let preset = app.buttons["focus-preset-15"]
-        XCTAssertTrue(scrollToHittable(preset, in: scroll))
-        preset.tap()
-        XCTAssertEqual(duration.label, "15분")
-        let estimate = app.buttons["focus-use-estimate"]
-        XCTAssertTrue(scrollToHittable(estimate, in: scroll))
-        estimate.tap()
-        XCTAssertEqual(duration.label, "30분")
-        let start = app.buttons["focus-start"]
-        XCTAssertTrue(scrollToHittable(start, in: scroll))
-        start.tap()
-        let timer = app.descendants(matching: .any)["focus-timer"].firstMatch
-        XCTAssertTrue(timer.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["이번 집중 30분"].exists)
-        let notification = app.staticTexts["focus-notification-audit"]
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "focus", timeout: 5))
-        addReferenceScreenshot(named: "focus-light-running")
-        let pause = app.buttons["focus-pause-resume"]
-        XCTAssertTrue(scrollToHittable(pause, in: scroll))
-        pause.tap()
-        XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
-        addReferenceScreenshot(named: "focus-light-paused")
-        app.buttons["focus-close"].tap()
-        let reopen = app.buttons["focus-active-launcher"]
-        XCTAssertTrue(reopen.waitForExistence(timeout: 10))
-        reopen.tap()
-        XCTAssertTrue(app.staticTexts["멈춘 시간은 집중 기록에 포함되지 않아요."].waitForExistence(timeout: 5))
-        XCTAssertTrue(scrollToHittable(pause, in: scroll))
-        pause.tap()
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "focus", timeout: 5))
-        let stop = app.buttons["focus-stop"]
-        XCTAssertTrue(scrollToHittable(stop, in: scroll))
-        stop.tap()
-        XCTAssertTrue(app.alerts["집중을 마칠까요?"].waitForExistence(timeout: 5))
-        app.alerts.buttons["계속 집중"].tap()
-        XCTAssertTrue(timer.exists)
-        stop.tap()
-        app.alerts.buttons["집중 마치기"].tap()
-        XCTAssertTrue(app.staticTexts["focus-completion-title"].waitForExistence(timeout: 10))
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
-        addReferenceScreenshot(named: "focus-light-completed")
-        let rest = app.buttons["focus-start-break"]
-        XCTAssertTrue(scrollToHittable(rest, in: scroll))
-        rest.tap()
-        XCTAssertTrue(app.staticTexts["이번 휴식 5분"].waitForExistence(timeout: 5))
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "break", timeout: 5))
-        addReferenceScreenshot(named: "focus-light-break")
-        XCTAssertTrue(scrollToHittable(stop, in: scroll))
-        stop.tap()
-        let again = app.buttons["focus-start-again"]
-        XCTAssertTrue(again.waitForExistence(timeout: 5))
-        XCTAssertTrue(again.label.contains("30분"))
-        XCTAssertTrue(notification.wait(for: \.label, toEqual: "none", timeout: 5))
+    func testBookmarkReusesCategoryAndRestoresHiddenOriginal() {
+        let app = launchKanbanFlowApp()
+        let title = "주간 회의 준비"
+        saveAndClassifyMeeting(title, in: app)
+        openMeetingLibrary(in: app)
+        let add = app.buttons["\(title) 추가"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "\(title) 추가").count, 1)
+        add.tap()
+        let added = app.buttons["\(title) 추가됨"]
+        XCTAssertTrue(added.waitForExistence(timeout: 5))
+        XCTAssertFalse(added.isEnabled)
+        app.buttons["\(title) 저장 메뉴"].tap()
+        app.buttons["한 번 더 추가"].tap()
+        addReferenceScreenshot(named: "meeting-category-reuse")
+        app.buttons["닫기"].tap()
+        let cards = app.buttons.matching(identifier: "\(title) 저장")
+        func checkThreeSavedCards() {
+            let count = app.buttons["board-status-filter-todo"]
+            if count.exists { XCTAssertTrue(count.label.contains("3개"), count.label) }
+            // A compact board only mounts rows near the viewport. After scrolling
+            // to the library button, bring the third record back into that range.
+            if !cards.element(boundBy: 2).waitForExistence(timeout: 2) {
+                let board = app.scrollViews["board-accessibility-scroll"]
+                (board.exists ? board : app).swipeUp(velocity: .slow)
+            }
+            XCTAssertTrue(cards.element(boundBy: 2).waitForExistence(timeout: 5))
+            XCTAssertEqual(cards.count, 3)
+            XCTAssertTrue(cards.allElementsBoundByIndex.allSatisfy(\.isSelected))
+        }
+        checkThreeSavedCards()
+        let first = cards.firstMatch
+        XCTAssertTrue(scrollToHittable(first, in: app.scrollViews["board-accessibility-scroll"]))
+        first.tap()
+        let unlist = app.alerts["저장을 해제할까요?"].buttons["저장 해제"]
+        if unlist.waitForExistence(timeout: 1) { unlist.tap() }
+        XCTAssertTrue(first.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertTrue(cards.allElementsBoundByIndex.allSatisfy { !$0.isSelected })
+        app.buttons["bookmark-notice-action"].tap()
+        XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        first.tap()
+        XCTAssertTrue(first.wait(for: \.isSelected, toEqual: false, timeout: 5))
+
+        let library = app.buttons["saved-task-library-button"]
+        XCTAssertTrue(scrollToHittable(library, in: app))
+        library.tap()
+        let manage = app.buttons["saved-task-manage"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        XCTAssertFalse(add.exists)
+        manage.tap()
+        app.buttons["저장 해제한 작업"].tap()
+        let restore = app.buttons["\(title) 다시 등록"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        app.buttons["돌아가기"].tap()
+        app.buttons["saved-filter-업무"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "\(title) 추가").count, 1)
+        app.buttons["닫기"].tap()
+        XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        checkThreeSavedCards()
+        addReferenceScreenshot(named: "meeting-restored-three-cards")
     }
 
     @MainActor
-    func testFocusDarkLargeTextAndLandscape() {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=midnightBlue", "--ui-testing-accessibility-text-size",
-        ]
-        app.launch()
-        // Xcode's first target launch can omit the fixture arguments.
-        // Relaunch so this case exercises an empty board at accessibility size.
-        app.terminate()
-        app.launch()
-        createFocusTask(in: app, title: "오늘 처리할 작업 빠르게 추가해보기", minutes: 30)
-        let entry = app.buttons["오늘 처리할 작업 빠르게 추가해보기 집중 시작"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 15))
-        XCTAssertTrue(scrollToHittable(entry, in: app.scrollViews["board-accessibility-scroll"]))
-        entry.tap()
-        let scroll = app.scrollViews["focus-content-scroll"]
-        XCTAssertTrue(app.staticTexts["focus-selected-task"].waitForExistence(timeout: 10))
-        addReferenceScreenshot(named: "focus-dark-AX5-setup")
-        let start = app.buttons["focus-start"]
-        XCTAssertTrue(scrollToHittable(start, in: scroll))
-        XCTAssertTrue(isHorizontallyContained(start, in: app.windows.firstMatch))
-        start.tap()
-        let timer = app.descendants(matching: .any)["focus-timer"].firstMatch
-        XCTAssertTrue(timer.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(
-            timer.frame.minY, scroll.frame.minY - 1,
-            "집중을 시작하면 화면 위쪽부터 타이머를 보여줘야 합니다")
-        addReferenceScreenshot(named: "focus-dark-AX5-running")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let pause = app.buttons["focus-pause-resume"]
-        XCTAssertTrue(scrollToHittable(pause, in: scroll))
-        XCTAssertTrue(isHorizontallyContained(pause, in: app.windows.firstMatch))
-        XCTAssertLessThanOrEqual(
-            pause.frame.maxY, app.buttons["focus-stop"].frame.minY + 1,
-            "큰 글자에서는 주요 버튼을 세로로 배치해야 합니다")
-        pause.tap()
-        XCTAssertTrue(pause.label.contains("다시 집중"))
-        let labelTransition = expectation(description: "일시정지 라벨 전환 후 화면 확인")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { labelTransition.fulfill() }
-        wait(for: [labelTransition], timeout: 2)
-        addReferenceScreenshot(named: "focus-dark-AX5-landscape-paused")
-        let complete = app.buttons["focus-complete-task"]
-        XCTAssertTrue(scrollToHittable(complete, in: scroll))
-        complete.tap()
-        XCTAssertTrue(app.alerts["작업도 완료할까요?"].waitForExistence(timeout: 5))
-        app.alerts.buttons["작업 완료"].tap()
-        XCTAssertTrue(app.staticTexts["작업까지 완료했어요"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["focus-start-again"].exists)
-        addReferenceScreenshot(named: "focus-dark-AX5-task-completed")
+    func testDoubleTapBookmarkAndCreateInSelectedCategory() {
+        let app = launchKanbanFlowApp()
+        let first = "연속 탭"
+        addKanbanFlowTask(first, in: app)
+        let bookmark = app.buttons["\(first) 저장"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app))
+        bookmark.doubleTap()
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.alerts["저장을 해제할까요?"].exists)
+        openMeetingLibrary(in: app)
+        XCTAssertFalse(app.buttons["\(first) 추가"].exists)
+        app.buttons["saved-task-create"].tap()
+        let picker = app.buttons["saved-task-category-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains("업무 › 회의"), picker.label)
+        let second = "안건 취합"
+        let title = app.textFields["saved-task-title"]
+        title.tap()
+        title.typeText(second)
+        app.buttons["saved-task-editor-save"].tap()
+        XCTAssertTrue(app.buttons["\(second) 추가"].waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "meeting-create-with-filter")
+        app.buttons["saved-filter-일상"].tap()
+        XCTAssertFalse(app.buttons["\(second) 추가"].exists)
+        app.buttons["saved-filter-전체"].tap()
+        XCTAssertTrue(app.buttons["\(first) 추가"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "\(first) 추가").count, 1)
+        XCTAssertTrue(app.buttons["\(second) 추가"].exists)
     }
 
     @MainActor
-    func testFocusTaskPickerDefaultAndEstimateOverride() {
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--ui-testing-theme=charcoalRose"]
-        app.launch()
-        let field = app.textFields["해당 날짜에 할 일 입력"]
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
-        field.tap()
-        field.typeText("예상 없는 집중 작업")
-        app.buttons["작업 추가"].tap()
-        let entry = app.buttons["예상 없는 집중 작업 집중 시작"]
-        XCTAssertTrue(scrollToHittable(entry, in: app.scrollViews["board-accessibility-scroll"]))
-        entry.tap()
-        let duration = app.staticTexts["focus-duration-value"]
-        XCTAssertTrue(duration.waitForExistence(timeout: 10))
-        XCTAssertEqual(duration.label, "25분")
-        app.buttons["focus-change-task"].tap()
-        let search = app.textFields["focus-task-search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+    func testBulkClassifyWithNewCategoryAndLinkExistingCard() {
+        let app = launchKanbanFlowApp()
+        let unrelated = "날짜별 제목"
+        addKanbanFlowTask(unrelated, in: app)
+        let library = app.buttons["saved-task-library-button"]
+        XCTAssertTrue(scrollToHittable(library, in: app))
+        library.tap()
+        let names = ["숙소 예약", "항공권 예약"]
+        for name in names {
+            let create = app.buttons["saved-task-create"]
+            XCTAssertTrue(create.waitForExistence(timeout: 5))
+            create.tap()
+            let title = app.textFields["saved-task-title"]
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            title.tap()
+            title.typeText(name)
+            app.buttons["saved-task-editor-save"].tap()
+            XCTAssertTrue(app.buttons["\(name) 추가"].waitForExistence(timeout: 5))
+        }
+        app.buttons["saved-task-manage"].tap()
+        app.buttons["여러 작업 분류"].tap()
+        for name in names {
+            let selection = app.buttons["\(name) 선택"]
+            XCTAssertTrue(scrollToHittable(selection, in: app.scrollViews["saved-task-list"]))
+            selection.tap()
+        }
+        app.buttons["saved-task-bulk-classify"].tap()
+        let createCategory = app.buttons["saved-category-create"]
+        XCTAssertTrue(createCategory.waitForExistence(timeout: 5))
+        createCategory.tap()
+        let name = app.textFields["saved-category-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("여행")
+        app.buttons["saved-category-save"].tap()
+        let search = app.textFields["saved-task-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        search.typeText("카드 상태 컨트롤")
-        let task = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "카드 상태 컨트롤 확인")).firstMatch
-        XCTAssertTrue(task.waitForExistence(timeout: 5))
-        addReferenceScreenshot(named: "focus-task-picker-search")
-        task.tap()
-        XCTAssertEqual(duration.label, "45분")
-        let scroll = app.scrollViews["focus-content-scroll"]
-        let preset = app.buttons["focus-preset-15"]
-        XCTAssertTrue(scrollToHittable(preset, in: scroll))
-        preset.tap()
-        XCTAssertTrue(scrollToHittable(app.buttons["focus-change-task"], in: scroll))
-        app.buttons["focus-change-task"].tap()
-        app.navigationBars["집중할 작업"].buttons["닫기"].tap()
-        XCTAssertEqual(duration.label, "15분")
-        addReferenceScreenshot(named: "focus-charcoal-custom-duration")
+        search.typeText("여행")
+        for title in names {
+            XCTAssertTrue(app.buttons["\(title) 추가"].waitForExistence(timeout: 5))
+        }
+        addReferenceScreenshot(named: "library-bulk-travel")
+        app.buttons["닫기"].tap()
+
+        let bookmark = app.buttons["\(unrelated) 저장"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 5))
+        XCTAssertFalse(bookmark.isSelected)
+        app.buttons["\(unrelated) 작업 메뉴"].tap()
+        app.buttons["기존 원본에 연결"].tap()
+        let candidate = app.buttons["saved-link-숙소 예약"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+        candidate.tap()
+        let confirm = app.alerts["이 원본에 연결할까요?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "여행")).firstMatch.exists)
+        confirm.buttons["연결"].tap()
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["\(unrelated) 작업 편집"].exists)
+        XCTAssertFalse(app.buttons["숙소 예약 작업 편집"].exists)
     }
 
     @MainActor
-    func testInactiveFocusEntryLivesInsideDoingList() {
+    func testLegacyFocusOnUpdatePreservesHistoryOnly() {
         let app = XCUIApplication()
-        app.launchArguments = [
-            "--ui-testing",
-            "--ui-testing-live-activity-two-doing",
-        ]
+        app.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-legacy-focus"]
         app.launch()
-
-        let doingFilter = app.buttons["board-status-filter-doing"]
-        XCTAssertTrue(doingFilter.waitForExistence(timeout: 15))
-        doingFilter.tap()
-        XCTAssertTrue(waitForSelected(doingFilter))
-
-        let doingFocusLauncher = app.descendants(matching: .any)[
-            "board-doing-focus-launcher"
-        ]
-        XCTAssertTrue(doingFocusLauncher.waitForExistence(timeout: 10))
-        XCTAssertTrue(doingFocusLauncher.isHittable)
-        XCTAssertFalse(app.buttons["집중 모드 열기"].exists)
-        addReferenceScreenshot(named: "iPhone-Doing-Focus-Launcher")
+        let bookmark = app.buttons["업데이트 이전 작업 저장"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 15))
+        XCTAssertFalse(bookmark.isSelected)
+        XCTAssertFalse(app.buttons["업데이트 이전 작업 집중 시작"].exists)
+        XCTAssertFalse(app.buttons["focus-active-launcher"].exists)
+        XCTAssertFalse(app.buttons["focus-start"].exists)
+        tapRootDestination("기록", in: app)
+        let rows = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "archive-task-", "업데이트 이전 작업"
+        ))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("이전 집중 기록 5분"), rows.firstMatch.label)
+        rows.firstMatch.tap()
+        let history = app.descendants(matching: .any)["task-record-day-focus"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.label.contains("5분"))
+        XCTAssertFalse(app.buttons["이 작업으로 집중 시작"].exists)
+        addReferenceScreenshot(named: "legacy-focus-history")
     }
 
     @MainActor
@@ -4463,7 +4327,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let english = app.buttons.matching(englishPredicate).firstMatch
         XCTAssertTrue(english.exists)
         XCTAssertTrue(english.label.contains("진행 상태 30분"))
-        XCTAssertTrue(english.label.contains("집중 25분"))
+        XCTAssertTrue(english.label.contains("이전 집중 기록 25분"))
         addReferenceScreenshot(named: "daily-activity-no-review-list")
 
         let today = localDayKey(Date())
@@ -4477,7 +4341,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.buttons["이전 날짜"].tap()
         let focusOnly = detail.buttons.matching(NSPredicate(format: "label CONTAINS %@", "집중해서 책 읽기")).firstMatch
         XCTAssertTrue(focusOnly.waitForExistence(timeout: 10))
-        XCTAssertTrue(focusOnly.label.contains("집중 25분"))
+        XCTAssertTrue(focusOnly.label.contains("이전 집중 기록 25분"))
         app.buttons["이전 날짜"].tap()
         let progressOnly = detail.buttons.matching(NSPredicate(format: "label CONTAINS %@", "디자인 초안")).firstMatch
         XCTAssertTrue(progressOnly.waitForExistence(timeout: 10))
@@ -5782,16 +5646,16 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testTaskEditorPreservesDraftAndSavesEstimateBeforeFocus() {
+    func testTaskEditorPreservesDraftAndSavesEstimateBeforeBookmark() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-empty-board", "--ui-testing-theme=appleSystem"]
         app.launch()
         let quickAdd = app.textFields["해당 날짜에 할 일 입력"]
         XCTAssertTrue(quickAdd.waitForExistence(timeout: 15))
         quickAdd.tap()
-        quickAdd.typeText("초안과 집중 연결 확인")
+        quickAdd.typeText("초안과 보관함 연결 확인")
         app.buttons["작업 추가"].tap()
-        let edit = app.buttons["초안과 집중 연결 확인 작업 편집"]
+        let edit = app.buttons["초안과 보관함 연결 확인 작업 편집"]
         XCTAssertTrue(scrollToHittable(edit, in: app))
         edit.tap()
         let estimate = app.textFields["task-detail-estimate"]
@@ -5805,14 +5669,18 @@ final class PlanBaseLaunchUITests: XCTestCase {
         addReferenceScreenshot(named: "task-draft-discard-confirmation")
         discard.buttons["계속 작성"].tap()
         XCTAssertEqual(estimate.value as? String, "45")
-        let focus = app.buttons["task-detail-start-focus"]
-        XCTAssertTrue(scrollToHittable(focus, in: app))
-        XCTAssertEqual(focus.label, "저장 후 집중 시작")
-        focus.tap()
-        let duration = app.staticTexts["focus-duration-value"]
-        XCTAssertTrue(duration.waitForExistence(timeout: 10))
-        XCTAssertTrue(duration.label.contains("45"), duration.label)
-        addReferenceScreenshot(named: "task-saved-estimate-focus")
+        let bookmark = app.buttons["task-detail-save-to-library"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app))
+        XCTAssertEqual(bookmark.label, "변경 사항 저장 후 보관함에 추가")
+        bookmark.tap()
+        let card = app.buttons["초안과 보관함 연결 확인 저장"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        let library = app.buttons["saved-task-library-button"]
+        XCTAssertTrue(scrollToHittable(library, in: app))
+        library.tap()
+        XCTAssertTrue(app.staticTexts["예상 45분"].waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "task-saved-estimate-bookmark")
     }
 
     @MainActor
@@ -8189,21 +8057,39 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    private func createFocusTask(in app: XCUIApplication, title: String, minutes: Int) {
-        let field = app.textFields["해당 날짜에 할 일 입력"]
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
-        field.tap()
-        field.typeText(title)
-        app.buttons["작업 추가"].tap()
-        let edit = app.buttons["\(title) 작업 편집"]
-        XCTAssertTrue(scrollToHittable(edit, in: app.scrollViews["board-accessibility-scroll"]))
-        edit.tap()
-        let estimate = app.textFields["task-detail-estimate"]
-        XCTAssertTrue(scrollToHittable(estimate, in: app))
-        estimate.tap()
-        estimate.typeText(String(minutes))
-        app.buttons["task-detail-keyboard-dismiss"].tap()
-        app.navigationBars["작업 상세"].buttons["저장"].tap()
+    private func saveAndClassifyMeeting(_ title: String, in app: XCUIApplication) {
+        addKanbanFlowTask(title, in: app)
+        let bookmark = app.buttons["\(title) 저장"]
+        XCTAssertTrue(scrollToHittable(bookmark, in: app.scrollViews["board-accessibility-scroll"]))
+        XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertEqual(bookmark.value as? String, "저장되지 않음")
+        // XCUI frames can be a few ulps below 44 after screen coordinate conversion.
+        XCTAssertGreaterThanOrEqual(bookmark.frame.width, 44 - 1e-6)
+        XCTAssertGreaterThanOrEqual(bookmark.frame.height, 44 - 1e-6)
+        XCTAssertFalse(app.buttons["\(title) 집중 시작"].exists)
+        bookmark.tap()
+        let classify = app.buttons["bookmark-notice-action"]
+        XCTAssertTrue(classify.waitForExistence(timeout: 5))
+        XCTAssertTrue(bookmark.isSelected)
+        classify.tap()
+        let meeting = app.buttons["saved-category-option-업무 › 회의"]
+        XCTAssertTrue(scrollToHittable(meeting, in: app))
+        meeting.tap()
+        XCTAssertTrue(meeting.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openMeetingLibrary(in app: XCUIApplication) {
+        let library = app.buttons["saved-task-library-button"]
+        XCTAssertTrue(scrollToHittable(library, in: app))
+        library.tap()
+        let work = app.buttons["saved-filter-업무"]
+        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        work.tap()
+        let meeting = app.buttons["saved-filter-회의"]
+        XCTAssertTrue(meeting.waitForExistence(timeout: 5))
+        meeting.tap()
+        XCTAssertTrue(meeting.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     @MainActor
@@ -8629,26 +8515,27 @@ final class PlanBaseResponsivenessTests: XCTestCase {
     }
 
     @MainActor
-    func testTaskDetailAndFocusEntry() {
+    func testTaskDetailAndBookmark() {
         let app = launchFixture()
         let scroll = app.scrollViews["board-accessibility-scroll"]
         let edit = app.buttons["성능 작업 0000 작업 편집"]
-        let focus = app.buttons["성능 작업 0000 집중 시작"]
-        for _ in 0..<5 where !focus.isHittable {
+        let bookmark = app.buttons["성능 작업 0000 저장"]
+        for _ in 0..<5 where !bookmark.isHittable {
             scroll.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(edit.isHittable)
-        XCTAssertTrue(focus.isHittable)
+        XCTAssertTrue(bookmark.isHittable)
         let options = XCTMeasureOptions()
         options.iterationCount = 5
         measure(metrics: [XCTClockMetric(), XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
             edit.tap()
             XCTAssertTrue(app.navigationBars["작업 상세"].waitForExistence(timeout: 10))
             app.navigationBars["작업 상세"].buttons["취소"].tap()
-            focus.tap()
-            XCTAssertTrue(app.staticTexts["focus-duration-value"].waitForExistence(timeout: 10))
-            XCTAssertEqual(app.staticTexts["focus-duration-value"].label, "30분")
-            app.buttons["focus-close"].tap()
+            let selected = bookmark.isSelected
+            bookmark.tap()
+            let confirm = app.alerts["저장을 해제할까요?"].buttons["저장 해제"]
+            if confirm.exists { confirm.tap() }
+            XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: !selected, timeout: 5))
         }
     }
 
@@ -8727,22 +8614,20 @@ final class PlanBaseResponsivenessTraceTests: XCTestCase {
             }
         }
         let edit = app.buttons["성능 작업 0000 작업 편집"]
-        let focus = app.buttons["성능 작업 0000 집중 시작"]
+        let bookmark = app.buttons["성능 작업 0000 저장"]
         for _ in 0..<8 where !input.isHittable { scroll.swipeDown(velocity: .fast) }
         XCTAssertTrue(input.isHittable)
-        for _ in 0..<5 where !focus.isHittable { scroll.swipeUp(velocity: .slow) }
+        for _ in 0..<5 where !bookmark.isHittable { scroll.swipeUp(velocity: .slow) }
         XCTAssertTrue(edit.isHittable)
-        XCTAssertTrue(focus.isHittable)
+        XCTAssertTrue(bookmark.isHittable)
         phase("detail") {
             edit.tap()
             XCTAssertTrue(app.navigationBars["작업 상세"].waitForExistence(timeout: 10))
             app.navigationBars["작업 상세"].buttons["취소"].tap()
         }
-        phase("focus") {
-            focus.tap()
-            XCTAssertTrue(app.staticTexts["focus-duration-value"].waitForExistence(timeout: 10))
-            XCTAssertEqual(app.staticTexts["focus-duration-value"].label, "30분")
-            app.buttons["focus-close"].tap()
+        phase("bookmark") {
+            bookmark.tap()
+            XCTAssertTrue(bookmark.wait(for: \.isSelected, toEqual: true, timeout: 5))
         }
         phase("background-return") {
             XCUIDevice.shared.press(.home)

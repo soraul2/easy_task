@@ -6,36 +6,6 @@ public enum WatchWidgetConstants {
     public static let kind = PlanBaseCompatibility.watchWidgetKind
 }
 
-/// Prepares each displayed minute in advance so complications keep counting
-/// down without waking the app or requesting a new WidgetKit timeline per tick.
-public enum WatchWidgetTimelineRules {
-    public static func entryDates(
-        snapshot: WatchWidgetSnapshot?,
-        referenceDate: Date
-    ) -> [Date] {
-        guard let snapshot,
-              snapshot.focusRunState == .running,
-              let deadline = snapshot.focusDeadline,
-              deadline > referenceDate,
-              let remaining = snapshot.focusRemainingSeconds(at: referenceDate),
-              remaining.isFinite, remaining > 0 else { return [referenceDate] }
-
-        // Snapshot files are external input. Bound the entry count even if an
-        // older or damaged file contains an unsupported duration.
-        let maximumMinutes = max(
-            FocusTimerRules.maximumFocusSeconds,
-            FocusTimerRules.maximumBreakSeconds
-        ) / 60
-        let minutes = Int(min(ceil(remaining / 60), Double(maximumMinutes)))
-        var dates = [referenceDate]
-        for minute in stride(from: minutes - 1, through: 0, by: -1) {
-            let date = deadline.addingTimeInterval(-Double(minute * 60))
-            if date > referenceDate { dates.append(date) }
-        }
-        return dates
-    }
-}
-
 public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
@@ -48,12 +18,10 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
     public let eventCount: Int
     public let focusTitle: String?
     public let focusKind: LockScreenWidgetFocusKind?
+    /// Older snapshots could replace the task/event title with a timer.
+    /// Decode its ID only to suppress that title until a fresh publication.
     public let focusSessionID: UUID?
-    public let focusPhaseRawValue: String?
-    public let focusRunStateRawValue: String?
-    public let focusDeadline: Date?
-    public let focusRemainingSecondsAtPause: TimeInterval?
-    public let focusPlannedSeconds: Int?
+    public var representativeTitle: String? { focusSessionID == nil ? focusTitle : nil }
 
     public init(
         schemaVersion: Int = currentSchemaVersion,
@@ -64,8 +32,7 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
         doneCount: Int,
         eventCount: Int,
         focusTitle: String? = nil,
-        focusKind: LockScreenWidgetFocusKind? = nil,
-        activeFocus: FocusActiveSessionSnapshot? = nil
+        focusKind: LockScreenWidgetFocusKind? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.generatedAt = generatedAt
@@ -75,30 +42,15 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
         self.doneCount = max(0, doneCount)
         self.eventCount = max(0, eventCount)
 
-        let validActiveFocus = activeFocus.flatMap {
-            FocusTimerRules.isValid($0) ? $0 : nil
-        }
-        let activeTitle = validActiveFocus?.taskTitleSnapshot
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedTitle = activeTitle?.isEmpty == false
-            ? activeTitle
-            : focusTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedKind = validActiveFocus == nil ? focusKind : .doingTask
-        if let normalizedTitle, !normalizedTitle.isEmpty, let normalizedKind {
-            self.focusTitle = normalizedTitle
-            self.focusKind = normalizedKind
+        if let title = focusTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !title.isEmpty, let focusKind {
+            self.focusTitle = title
+            self.focusKind = focusKind
         } else {
             self.focusTitle = nil
             self.focusKind = nil
         }
-        focusSessionID = validActiveFocus?.sessionID
-        focusPhaseRawValue = validActiveFocus?.phaseRawValue
-        focusRunStateRawValue = validActiveFocus?.runStateRawValue
-        focusDeadline = validActiveFocus?.deadline
-        focusRemainingSecondsAtPause = validActiveFocus?.remainingSecondsAtPause
-        focusPlannedSeconds = validActiveFocus.map {
-            $0.phase == .focus ? $0.plannedFocusSeconds : $0.plannedBreakSeconds
-        }
+        focusSessionID = nil
     }
 
     public var remainingTaskCount: Int {
@@ -110,35 +62,7 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     public var hasContent: Bool {
-        hasActiveFocusTimer || totalTaskCount > 0 || eventCount > 0
-    }
-
-    public var hasActiveFocusTimer: Bool {
-        focusSessionID != nil && focusPhase != nil && focusRunState != nil
-    }
-
-    public var focusPhase: FocusTimerPhase? {
-        focusPhaseRawValue.flatMap(FocusTimerPhase.init(rawValue:))
-    }
-
-    public var focusRunState: FocusTimerRunState? {
-        focusRunStateRawValue.flatMap(FocusTimerRunState.init(rawValue:))
-    }
-
-    public func focusRemainingSeconds(at date: Date) -> TimeInterval? {
-        guard hasActiveFocusTimer, let planned = focusPlannedSeconds else { return nil }
-        switch focusRunState {
-        case .running:
-            guard let focusDeadline else { return nil }
-            return min(TimeInterval(planned), max(0, focusDeadline.timeIntervalSince(date)))
-        case .paused:
-            return min(
-                TimeInterval(planned),
-                max(0, focusRemainingSecondsAtPause ?? 0)
-            )
-        case nil:
-            return nil
-        }
+        totalTaskCount > 0 || eventCount > 0
     }
 
     public func hasSameContent(as other: WatchWidgetSnapshot) -> Bool {
@@ -151,11 +75,6 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
             && focusTitle == other.focusTitle
             && focusKind == other.focusKind
             && focusSessionID == other.focusSessionID
-            && focusPhaseRawValue == other.focusPhaseRawValue
-            && focusRunStateRawValue == other.focusRunStateRawValue
-            && focusDeadline == other.focusDeadline
-            && focusRemainingSecondsAtPause == other.focusRemainingSecondsAtPause
-            && focusPlannedSeconds == other.focusPlannedSeconds
     }
 
     @available(watchOS 11, *)
@@ -163,8 +82,7 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
     public static func make(
         tasks: [Task],
         events: [CalendarEvent],
-        referenceDate: Date = Date(),
-        activeFocus: FocusActiveSessionSnapshot? = nil
+        referenceDate: Date = Date()
     ) -> WatchWidgetSnapshot {
         let dayKey = DayKey.key(for: referenceDate)
         let summary = LockScreenWidgetRules.makeTodaySummary(
@@ -181,8 +99,7 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
             doneCount: summary.doneCount,
             eventCount: summary.eventCount,
             focusTitle: summary.focusTitle,
-            focusKind: summary.focusKind,
-            activeFocus: activeFocus
+            focusKind: summary.focusKind
         )
     }
 }

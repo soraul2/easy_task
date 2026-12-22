@@ -372,20 +372,6 @@ struct MobileArchiveView: View {
                 dismissButton: .default(Text("확인"))
             )
         }
-        .confirmationDialog(
-            "진행 중인 타이머를 종료할까요?",
-            isPresented: $backupCoordinator.isConfirmingFocusTerminationForImport,
-            titleVisibility: .visible
-        ) {
-            Button("종료하고 백업 가져오기", role: .destructive) {
-                backupCoordinator.confirmFocusForImport()
-            }
-            Button("취소", role: .cancel) {
-                backupCoordinator.cancelFocusTerminationForImport()
-            }
-        } message: {
-            Text("백업을 확인하고 병합할 때 현재 타이머를 종료합니다. 취소하거나 인증에 실패하면 타이머가 유지됩니다.")
-        }
     }
 
     private func refreshOverview() {
@@ -460,7 +446,7 @@ struct MobileArchiveView: View {
                 description: Text(
                     state.filter.hasActiveCriteria
                         ? "기간, 키워드, 검색 대상을 조정해보세요."
-                        : "작업을 진행하거나 완료하면 날짜별로 모여요. 종료한 집중 기록과 회고도 함께 볼 수 있어요.")
+                        : "작업을 진행하거나 완료하면 날짜별로 모여요. 작성한 회고도 함께 볼 수 있어요.")
             )
 
             if state.filter.hasActiveCriteria {

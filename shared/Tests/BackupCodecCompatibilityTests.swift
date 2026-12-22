@@ -84,7 +84,7 @@ func jsonV1KeepsVersionAndBackfillsWhenActivityFieldIsAbsent() throws {
     let json = try #require(String(data: data, encoding: .utf8))
     let decoded = try BackupCodec.decode(data)
 
-    #expect(BackupCodec.currentVersion == 2)
+    #expect(BackupCodec.currentVersion == 3)
     #expect(!json.contains("taskCompletionActivities"))
     #expect(decoded.taskCompletionActivities == nil)
 

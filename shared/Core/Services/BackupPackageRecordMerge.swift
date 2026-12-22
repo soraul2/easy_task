@@ -198,6 +198,7 @@ extension BackupPackageCodec {
             recordType: "TaskTemplate",
             instanceID: \.instanceID
         )
+        let parents = BackupPackageParentLookup(context: context)
         for dto in incoming {
             guard let instanceID = dto.instanceID else {
                 throw BackupPackageError.invalidRecordMetadata(recordType: "TaskTemplate", id: dto.id)
@@ -206,15 +207,17 @@ extension BackupPackageCodec {
                 guard current.id == dto.id else {
                     throw BackupPackageError.identityCorruption(recordType: "TaskTemplate", instanceID: instanceID)
                 }
+                let changed = try mergeListing(dto, into: current, parents: parents)
+                if changed { current.supersededAt = nil }
                 if dto.updatedAt == current.updatedAt {
                     guard sameTemplate(dto, current) else {
                         throw BackupPackageError.identityCorruption(recordType: "TaskTemplate", instanceID: instanceID)
                     }
-                    report.preservedLocalRecords += 1
+                    if changed { report.updatedRecords += 1 } else { report.preservedLocalRecords += 1 }
                     continue
                 }
                 guard dto.updatedAt > current.updatedAt else {
-                    report.preservedLocalRecords += 1
+                    if changed { report.updatedRecords += 1 } else { report.preservedLocalRecords += 1 }
                     continue
                 }
                 current.seedKey = dto.seedKey
@@ -228,16 +231,7 @@ extension BackupPackageCodec {
                 current.supersededAt = nil
                 report.updatedRecords += 1
             } else {
-                let template = TaskTemplate(
-                    id: dto.id,
-                    instanceID: dto.instanceID ?? UUID(),
-                    seedKey: dto.seedKey,
-                    name: dto.name,
-                    isFavorite: dto.isFavorite ?? false,
-                    quickEntryAlias: dto.quickEntryAlias.flatMap { $0.isEmpty ? nil : $0 },
-                    createdAt: dto.createdAt,
-                    updatedAt: dto.updatedAt
-                )
+                let template = TaskTemplate(dto: dto)
                 context.insert(template)
                 existing[instanceID] = template
                 report.insertedRecords += 1
@@ -391,6 +385,8 @@ extension BackupPackageCodec {
                 guard current.id == dto.id else {
                     throw BackupPackageError.identityCorruption(recordType: "Task", instanceID: instanceID)
                 }
+                let changed = try mergeSavedLink(dto, into: current, parents: parents)
+                if changed { current.supersededAt = nil }
                 if dto.updatedAt == current.updatedAt {
                     guard try sameTask(
                         dto,
@@ -400,11 +396,11 @@ extension BackupPackageCodec {
                     ) else {
                         throw BackupPackageError.identityCorruption(recordType: "Task", instanceID: instanceID)
                     }
-                    report.preservedLocalRecords += 1
+                    if changed { report.updatedRecords += 1 } else { report.preservedLocalRecords += 1 }
                     continue
                 }
                 guard dto.updatedAt > current.updatedAt else {
-                    report.preservedLocalRecords += 1
+                    if changed { report.updatedRecords += 1 } else { report.preservedLocalRecords += 1 }
                     continue
                 }
                 apply(dto, to: current, sourceFormatVersion: sourceFormatVersion)
@@ -430,6 +426,7 @@ extension BackupPackageCodec {
                     updatedAt: dto.updatedAt
                 )
                 apply(dto, to: task, sourceFormatVersion: sourceFormatVersion)
+                _ = try mergeSavedLink(dto, into: task, parents: parents)
                 context.insert(task)
                 existing[instanceID] = task
                 report.insertedRecords += 1

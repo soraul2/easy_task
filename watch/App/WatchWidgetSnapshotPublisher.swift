@@ -24,8 +24,7 @@ enum WatchWidgetSnapshotPublicationService {
         let snapshot = WatchWidgetSnapshot.make(
             tasks: tasks,
             events: events,
-            referenceDate: referenceDate,
-            activeFocus: try? FocusSessionService.activeSnapshot()
+            referenceDate: referenceDate
         )
         let didWrite = try WatchWidgetSnapshotStore.writeIfChanged(
             snapshot,

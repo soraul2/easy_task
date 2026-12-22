@@ -13,6 +13,7 @@ extension DataIntegrityService {
         _ records: [Record],
         groupedBy key: (Record) -> Key?,
         report: inout Report,
+        mergeFields: ([Record], Record) -> Void = { _, _ in },
         mergingSupplemental: (Record, Record) -> Void = { _, _ in }
     ) -> [UUID: UUID] {
         var groups: [Key: [Record]] = [:]
@@ -37,6 +38,7 @@ extension DataIntegrityService {
                 _ = assign(winner, \.createdAt, earliestCreatedAt)
             }
 
+            mergeFields(ordered, winner)
             for loser in ordered where loser !== winner {
                 mergingSupplemental(loser, winner)
                 loser.supersededAt = winner.updatedAt
@@ -123,7 +125,7 @@ extension DataIntegrityService {
         placements: [TemplatePlacement],
         directRewrites: [UUID: UUID],
         report: inout Report
-    ) {
+    ) -> [UUID: UUID] {
         let activeTemplates = templates.filter(isActive)
         let activeTemplateIDs = Set(activeTemplates.map(\.id))
         let canonicalBySeedKey = Dictionary(
@@ -166,6 +168,7 @@ extension DataIntegrityService {
                 report.normalizedFields += 1
             }
         }
+        return rewrites
     }
 
     static func reconcileDiaryBlockReferences(

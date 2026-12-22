@@ -30,6 +30,46 @@ func desktopWindowsUseTheExplicitStartupContext() throws {
     #expect(result !== container.mainContext)
 }
 
+/// Exercise the actual desktop card, detail and saved-task sheet off-screen.
+/// The in-memory context does not open the user's desktop store or App Group.
+@Test @MainActor
+func desktopBookmarkLayoutsPreserveSavedDefinitionAndDatedTask() throws {
+    _ = NSApplication.shared
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let db = container.mainContext
+    let now = Date()
+    let task = Task(title: "회의 자료", plannedAt: now, order: 100, estimatedMinutes: 45)
+    db.insert(task)
+    try db.save()
+    let buttons = SavedTaskBoardActions()
+    buttons.saveAfterEditing(taskID: task.id, title: task.title, in: db)
+    let source = try #require(task.savedTaskId)
+    let meeting = try #require(SavedTaskCategoryService.load(in: db).first { $0.path == "업무 › 회의" })
+    try SavedTaskCategoryService.assign(meeting.id, to: [source], in: db)
+    let placed = try SavedTaskLibraryService.add(id: source, on: DayKey.addingDays(1, to: now), in: db)
+    let card = TaskCard(
+        task: DesktopTaskCardSnapshot(task: task, progress: nil),
+        selectedDayKey: task.plannedDayKey, onStatusChange: { _, _ in Issue.record("Unexpected progress") },
+        onRecordCompletion: { _, _ in Issue.record("Unexpected completion") },
+        onTitleChange: { _, _ in Issue.record("Unexpected title change"); return false },
+        onEdit: { _ in Issue.record("Unexpected edit") }, onDelete: { _ in Issue.record("Unexpected delete") },
+        progressText: nil)
+    try measureSheet(card.frame(width: 360).savedTaskBookmarks(
+        for: [task], dayKey: task.plannedDayKey, actions: buttons), in: container)
+    try measureSheet(TaskDetailSheet(task: task) { _, _ in Issue.record("Unexpected save") }, in: container)
+    let library = SavedTaskLibrarySheet(selectedDate: placed.plannedAt) { _ in Issue.record("Unexpected reuse") }
+    try measureSheet(library.frame(width: 920, height: 660), in: container)
+    try measureSheet(library.environment(\.dynamicTypeSize, .accessibility5), in: container)
+
+    #expect(task.id != placed.id && task.status == "todo" && placed.estimatedMinutes == 45)
+    #expect(buttons.bookmark(for: task.id).isSaved)
+    #expect(try SavedTaskLibraryService.load(in: db).first?.categoryPath == "업무 › 회의")
+    try SavedTaskLibraryService.setSaved(taskID: placed.id, desired: false, in: db)
+    let states = try SavedTaskLibraryService.bookmarks(for: [task, placed], in: db)
+    #expect(states.count == 2 && states.values.allSatisfy { $0.state == .hidden })
+    #expect(try db.fetchCount(FetchDescriptor<Task>()) == 2)
+}
+
 /// Compiled with the app's actual editor source in an isolated local package.
 /// No window, live app group, file panel or signed CloudKit container is used.
 @MainActor

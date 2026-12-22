@@ -250,7 +250,7 @@ public enum PersistenceCommandService {
                 changes.domains.insert(.tasks)
             case is CalendarEvent:
                 changes.domains.insert(.calendar)
-            case is TaskTemplate, is TaskTemplateItem:
+            case is TaskTemplate, is TaskTemplateItem, is SavedTaskCategory, is SavedTaskRemoval:
                 changes.domains.insert(.templates)
             case is Memo, is MemoDrawing, is MemoChecklistItem:
                 changes.domains.insert(.memos)

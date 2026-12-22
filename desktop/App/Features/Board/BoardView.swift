@@ -32,11 +32,6 @@ private struct PendingDesktopTaskCompletion {
     var completionDayKey: String?
 }
 
-private struct PendingDesktopLibrarySave {
-    var taskID: UUID
-    var title: String
-}
-
 // Keep draft and suggestion observation inside this view. Reading them in
 // BoardView would sort the board and rebuild every card on each keystroke.
 private struct DesktopBoardQuickAdd: View {
@@ -123,31 +118,8 @@ private struct DesktopBoardQuickAdd: View {
     }
 }
 
-extension View {
-    func persistenceFailureAlert(message: Binding<String?>) -> some View {
-        alert(
-            "저장 오류",
-            isPresented: Binding(
-                get: { message.wrappedValue != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        message.wrappedValue = nil
-                    }
-                }
-            )
-        ) {
-            Button("확인", role: .cancel) {
-                message.wrappedValue = nil
-            }
-        } message: {
-            Text(message.wrappedValue ?? "변경사항을 저장하지 못했습니다.")
-        }
-    }
-}
-
 struct BoardView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.openWindow) private var openWindow
     @Query private var selectedDayTaskRows: [Task]
     @State private var carryoverSession: CarryoverInboxSession?
     @State private var overlappingEventRows: [CalendarEvent] = []
@@ -163,7 +135,8 @@ struct BoardView: View {
     @State private var completedTaskNotice = ""
     @State private var persistenceFailureMessage: String?
     @State private var pendingTaskCompletion: PendingDesktopTaskCompletion?
-    @State private var pendingLibrarySave: PendingDesktopLibrarySave?
+    @State private var bookmarkActions = SavedTaskBoardActions()
+    @State private var pendingBookmark: (id: UUID, title: String)?
     @State private var progressSession: TaskProgressEventQuerySession?
 
     private var selectedDayKey: String { DayKey.key(for: selectedDate) }
@@ -243,7 +216,13 @@ struct BoardView: View {
                 in: modelContext)
         }
         .carryoverInboxSession($carryoverSession)
-        .sheet(item: $presentedSheet) { sheet in
+        .savedTaskBookmarks(for: tasks, dayKey: selectedDayKey, actions: bookmarkActions)
+        .sheet(item: $presentedSheet, onDismiss: {
+            if let pending = pendingBookmark {
+                pendingBookmark = nil
+                bookmarkActions.saveAfterEditing(taskID: pending.id, title: pending.title, in: modelContext)
+            }
+        }) { sheet in
             switch sheet {
             case .carryover:
                 if let carryoverSession {
@@ -265,7 +244,9 @@ struct BoardView: View {
                 }
             case .taskDetail(let id):
                 if let task = try? currentTask(id: id) {
-                    TaskDetailSheet(task: task)
+                    TaskDetailSheet(task: task) { id, title in
+                        pendingBookmark = (id, title)
+                    }
                 } else {
                     EmptySheetState(
                         symbol: "square.and.pencil",
@@ -325,21 +306,6 @@ struct BoardView: View {
             Text("‘\(event.title)’ 일정을 삭제합니다. 연결된 작업은 유지되며 일정 연결만 해제됩니다. 삭제한 일정은 되돌릴 수 없어요.")
         }
         .persistenceFailureAlert(message: boardFailureMessage)
-        .alert(
-            "자주 쓰는 작업으로 저장하지 못했어요",
-            isPresented: Binding(
-                get: { pendingLibrarySave != nil },
-                set: { if !$0 { pendingLibrarySave = nil } }
-            ),
-            presenting: pendingLibrarySave
-        ) { pending in
-            Button("취소", role: .cancel) {}
-            Button("다시 시도") {
-                saveToLibrary(taskID: pending.taskID, title: pending.title)
-            }
-        } message: { pending in
-            Text("‘\(pending.title)’ 작업은 보드에 그대로 남아 있어요. 다시 시도해 주세요.")
-        }
         .overlay(alignment: .bottom) {
             if completionUndo != nil {
                 HStack(spacing: 16) {
@@ -539,9 +505,7 @@ struct BoardView: View {
                 onRecordCompletion: recordCompletion,
                 onTitleChange: updateTaskTitle,
                 onEdit: editTask,
-                onStartFocus: openFocus,
-                onDelete: deleteTask,
-                onSaveToLibrary: saveToLibrary
+                onDelete: deleteTask
             )
 
             KanbanColumn(
@@ -556,9 +520,7 @@ struct BoardView: View {
                 onRecordCompletion: recordCompletion,
                 onTitleChange: updateTaskTitle,
                 onEdit: editTask,
-                onStartFocus: openFocus,
-                onDelete: deleteTask,
-                onSaveToLibrary: saveToLibrary
+                onDelete: deleteTask
             )
 
             KanbanColumn(
@@ -573,9 +535,7 @@ struct BoardView: View {
                 onRecordCompletion: recordCompletion,
                 onTitleChange: updateTaskTitle,
                 onEdit: editTask,
-                onStartFocus: openFocus,
-                onDelete: deleteTask,
-                onSaveToLibrary: saveToLibrary
+                onDelete: deleteTask
             )
         }
     }
@@ -601,27 +561,6 @@ struct BoardView: View {
         } catch {
             persistenceFailureMessage = "작업을 다시 불러오지 못했습니다."
             return nil
-        }
-    }
-
-    private func openFocus(_ taskID: UUID) {
-        guard let task = taskForAction(id: taskID) else { return }
-        FocusModeSelectionRequest.post(taskID: task.id)
-        openWindow(id: "focus-mode")
-    }
-
-    private func saveToLibrary(_ taskID: UUID) {
-        guard let task = taskForAction(id: taskID) else { return }
-        saveToLibrary(taskID: task.id, title: task.title)
-    }
-
-    private func saveToLibrary(taskID: UUID, title: String) {
-        do {
-            _ = try SavedTaskLibraryService.save(taskID: taskID, in: modelContext)
-            pendingLibrarySave = nil
-            savedTaskNotice = "‘\(title)’ 작업을 자주 쓰는 작업으로 저장했어요"
-        } catch {
-            pendingLibrarySave = PendingDesktopLibrarySave(taskID: taskID, title: title)
         }
     }
 

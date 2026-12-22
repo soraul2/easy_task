@@ -75,7 +75,7 @@ public struct FocusActiveSessionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-public struct FocusSessionTerminalDraft: Equatable, Sendable {
+public struct FocusSessionTerminalDraft: Codable, Equatable, Sendable {
     public var id: UUID
     public var instanceID: UUID
     public var taskID: UUID

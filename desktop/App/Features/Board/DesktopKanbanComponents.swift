@@ -56,9 +56,7 @@ struct KanbanColumn: View {
     var onRecordCompletion: (UUID, String) -> Void
     var onTitleChange: (UUID, String) -> Bool
     var onEdit: (UUID) -> Void
-    var onStartFocus: (UUID) -> Void
     var onDelete: (UUID) -> Void
-    var onSaveToLibrary: (UUID) -> Void
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -81,10 +79,6 @@ struct KanbanColumn: View {
                 }
 
                 Spacer(minLength: 4)
-
-                if status == .doing, !tasks.isEmpty, !isDropTargeted {
-                    doingFocusLauncher
-                }
             }
             .frame(minHeight: PlanBaseControlMetrics.minimumTargetSize)
             .padding(.horizontal, 2)
@@ -109,9 +103,7 @@ struct KanbanColumn: View {
                                 onRecordCompletion: onRecordCompletion,
                                 onTitleChange: onTitleChange,
                                 onEdit: onEdit,
-                                onStartFocus: onStartFocus,
                                 onDelete: onDelete,
-                                onSaveToLibrary: onSaveToLibrary,
                                 progressText: task.progressText(at: timeline.date)
                             )
                             .draggable(task.instanceID.uuidString)
@@ -141,44 +133,6 @@ struct KanbanColumn: View {
         .accessibilityLabel("\(title) 컬럼, \(tasks.count)개 작업")
     }
 
-    @ViewBuilder
-    private var doingFocusLauncher: some View {
-        if tasks.count == 1, let task = tasks.first {
-            Button { onStartFocus(task.id) } label: {
-                focusLauncherLabel
-            }
-            .buttonStyle(.plain)
-            .help("\(displayTitle(for: task)) 집중 시작")
-            .accessibilityLabel("진행 중인 작업으로 집중 시작")
-        } else {
-            Menu {
-                ForEach(tasks) { task in
-                    Button(displayTitle(for: task)) { onStartFocus(task.id) }
-                }
-            } label: {
-                focusLauncherLabel
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("집중할 진행 중 작업 선택")
-            .accessibilityLabel("집중할 진행 중 작업 선택")
-        }
-    }
-
-    private var focusLauncherLabel: some View {
-        Label("집중 시작", systemImage: "timer")
-            .font(.caption.weight(.medium))
-            .foregroundStyle(AppTheme.accent)
-            .padding(.horizontal, 6)
-            .frame(minHeight: PlanBaseControlMetrics.minimumTargetSize)
-            .contentShape(Rectangle())
-    }
-
-    private func displayTitle(for task: DesktopTaskCardSnapshot) -> String {
-        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? "제목 없는 작업" : title
-    }
 }
 
 struct TaskCard: View {
@@ -189,9 +143,7 @@ struct TaskCard: View {
     var onRecordCompletion: (UUID, String) -> Void
     var onTitleChange: (UUID, String) -> Bool
     var onEdit: (UUID) -> Void
-    var onStartFocus: (UUID) -> Void
     var onDelete: (UUID) -> Void
-    var onSaveToLibrary: (UUID) -> Void
     var progressText: String?
     @State private var draftTitle = ""
     @State private var hasInitializedTitle = false
@@ -224,7 +176,7 @@ struct TaskCard: View {
 
                 Menu {
                     Button("작업 편집", systemImage: "square.and.pencil") { onEdit(task.id) }
-                    Button("자주 쓰는 작업으로 저장", systemImage: "bookmark") { onSaveToLibrary(task.id) }
+                    SavedTaskManagementActions(taskID: task.id, title: task.title)
                     if let dayKey = TaskCompletionRules.backdatedDayKey(
                         selectedDayKey: selectedDayKey, plannedDayKey: task.plannedDayKey, status: status
                     ) {
@@ -300,19 +252,7 @@ struct TaskCard: View {
                 statusMenu
                 Spacer(minLength: 0)
 
-                if status != .done {
-                    Button { onStartFocus(task.id) } label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(AppTheme.accent)
-                            .frame(width: PlanBaseControlMetrics.minimumTargetSize,
-                                   height: PlanBaseControlMetrics.minimumTargetSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("이 작업으로 집중 시작")
-                    .accessibilityLabel("\(task.title) 집중 시작")
-                }
+                SavedTaskBookmarkButton(taskID: task.id, title: task.title, beforeSaving: commitBeforeBookmark)
 
                 Button { onStatusChange(task.id, status.primaryActionStatus) } label: {
                     Label(primaryActionTitle, systemImage: status.primaryActionSystemImage)
@@ -359,8 +299,7 @@ struct TaskCard: View {
             Label(progressText, systemImage: "clock.arrow.circlepath")
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("진행 상태로 둔 시간, \(progressText)")
-                .accessibilityHint("집중 타이머의 집중 시간과 별도로 기록해요")
-                .help("진행 상태로 둔 누적 시간이에요. 집중 타이머의 집중 시간과는 달라요.")
+                .help("진행 상태로 둔 누적 시간이에요.")
         }
     }
 
@@ -415,6 +354,14 @@ struct TaskCard: View {
 
     private func reminderSystemImage(for reminderAt: Date) -> String {
         status == .done || reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate ? "bell.slash" : "bell"
+    }
+
+    private func commitBeforeBookmark() -> Bool {
+        let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { isTitleFocused = true; return false }
+        if title != task.title, !onTitleChange(task.id, title) { return false }
+        draftTitle = title
+        return true
     }
 
     private func commitTitle() {
@@ -589,6 +536,28 @@ struct TaskChecklistProgressLabel: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .help("체크리스트 \(progress.completedCount)/\(progress.totalCount) 완료")
+        }
+    }
+}
+
+extension View {
+    func persistenceFailureAlert(message: Binding<String?>) -> some View {
+        alert(
+            "저장 오류",
+            isPresented: Binding(
+                get: { message.wrappedValue != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        message.wrappedValue = nil
+                    }
+                }
+            )
+        ) {
+            Button("확인", role: .cancel) {
+                message.wrappedValue = nil
+            }
+        } message: {
+            Text(message.wrappedValue ?? "변경사항을 저장하지 못했습니다.")
         }
     }
 }

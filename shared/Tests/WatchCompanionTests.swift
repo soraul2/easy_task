@@ -280,6 +280,38 @@ func watchCompanionOfflineCompletionReplaysAcrossRestartAndKeepsReminderHistory(
     #expect(try context.fetchCount(FetchDescriptor<FocusSession>()) == 1)
 }
 
+@Test @MainActor func watchCompanionLegacyFocusRetryVerifiesBothIDsAndDoesNotCreateEmptyRecords() throws {
+    let directory = try companionTestDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let db = container.mainContext
+    let service = try WatchCompanionService(journalURL: directory.appendingPathComponent("journal.json"))
+    let now = Date()
+    let task = Task(title: "이전 기록", plannedAt: now, order: 100)
+    db.insert(task)
+    try db.save()
+    let snapshot = try service.snapshot(in: db, now: now)
+    let active = FocusTimerRules.startFocus(taskID: task.id, taskTitle: task.title, focusSeconds: 300,
+                                           now: now.addingTimeInterval(-30))
+    let original = try WatchCompanionFocusRecord(FocusTimerRules.terminalDraft(
+        for: active, requestedOutcome: .interrupted, now: now))
+    var conflict = original
+    conflict.focusedSeconds -= 1
+    var wrongID = original
+    wrongID.id = UUID()
+    var empty = original
+    empty.id = UUID()
+    empty.instanceID = UUID()
+    empty.focusedSeconds = 0
+    let records = [original, original, conflict, wrongID, empty]
+    let commands = records.map { WatchCompanionCommand(phoneID: snapshot.phoneID, createdAt: now,
+                                                        action: .recordFocus($0)) }
+    let response = try service.respond(to: .init(commands: commands), in: db, now: now)
+    #expect(response.receipts.map(\.accepted) == [true, true, false, false, true])
+    let saved = try db.fetch(FetchDescriptor<FocusSession>())
+    #expect(saved.count == 1 && saved.first?.focusedDurationSeconds == 30)
+}
+
 @Test func watchCompanionRejectedChangesRemainAvailableForUserReview() throws {
     let now = Date()
     var state = WatchCompanionState()
@@ -312,4 +344,121 @@ func watchCompanionOfflineCompletionReplaysAcrossRestartAndKeepsReminderHistory(
     #expect(response.snapshot.hasMoreTasks)
     #expect(response.snapshot.todoCount == 110)
     #expect(try WatchCompanionProtocol.encode(response).count <= WatchCompanionProtocol.maximumPayloadBytes)
+}
+
+@Test @MainActor
+func watchCompanionBookmarkRequiresCapabilityAndReplaysReceiptOnce() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let db = container.mainContext
+    let card = Task(title: "Watch 저장", plannedAt: Date(), order: 100)
+    db.insert(card)
+    try db.save()
+    let journal = folder.appendingPathComponent("watch.json")
+    let service = try WatchCompanionService(journalURL: journal)
+    var watch = WatchCompanionState()
+    let snapshot = try service.snapshot(in: db)
+    watch.snapshot = snapshot
+    let expected = try #require(snapshot.tasks.first?.bookmark)
+    #expect(expected.state == .unsaved)
+    let command = WatchCompanionAction.setSaved(taskID: card.id, desired: true, expected: expected)
+    watch.snapshot?.supportsBookmarks = nil
+    #expect(throws: WatchCompanionError.self) { try watch.enqueue(command) }
+    watch.snapshot = snapshot
+    try watch.enqueue(command)
+    #expect(watch.awaitingBookmark(for: card.id))
+    #expect(throws: WatchCompanionError.self) { try watch.enqueue(command) }
+    watch.snapshot?.supportsBookmarks = nil
+    #expect(watch.transferableCommands.isEmpty && watch.pending.count == 1)
+    watch.snapshot = snapshot
+    let envelope = try WatchCompanionProtocol.encode(WatchCompanionRequest(commands: watch.transferableCommands))
+    let request = try WatchCompanionProtocol.decode(WatchCompanionRequest.self, from: envelope)
+    let response = try service.respond(to: request, in: ModelContext(container), notifying: db)
+    try watch.receive(response)
+    #expect(!watch.awaitingBookmark(for: card.id))
+    let state = try #require(watch.snapshot?.tasks.first?.bookmark)
+    #expect(state.isSaved)
+    let service2 = try WatchCompanionService(journalURL: journal)
+    let replay = try service2.respond(to: request, in: db)
+    #expect(response.receipts == replay.receipts)
+    #expect(try SavedTaskLibraryService.load(in: db).count == 1)
+    try watch.enqueue(.setSaved(taskID: card.id, desired: false, expected: state))
+    let result = try service2.respond(to: WatchCompanionRequest(commands: watch.transferableCommands), in: db)
+    try watch.receive(result)
+    #expect(watch.snapshot?.tasks.first?.bookmark?.state == .hidden)
+    #expect(try SavedTaskLibraryService.load(in: db).isEmpty)
+    let deletedID = try #require(state.sourceID)
+    try SavedTaskLibraryService.delete(id: deletedID, in: db)
+    watch.snapshot = try service2.snapshot(in: db)
+    let deleted = try #require(watch.snapshot?.tasks.first?.bookmark)
+    #expect(deleted.state == .removed)
+    try watch.enqueue(.setSaved(taskID: card.id, desired: true, expected: deleted))
+    let replacement = WatchCompanionRequest(commands: watch.transferableCommands)
+    try watch.receive(service2.respond(to: replacement, in: db))
+    let final = try #require(watch.snapshot?.tasks.first?.bookmark)
+    #expect(final.isSaved && final.sourceID == SavedTaskMetadata.sourceID(for: card.id, replacing: deletedID))
+    let reloaded = try WatchCompanionService(journalURL: journal)
+    let again = try reloaded.respond(to: replacement, in: db)
+    #expect(again.snapshot.tasks.first?.bookmark == final)
+    #expect(try SavedTaskLibraryService.load(in: db).count == 1)
+    #expect(try db.fetchCount(FetchDescriptor<Task>()) == 1)
+}
+
+@Test
+func watchCompanionRetirementRetriesFullOutboxWithoutCountingWait() throws {
+    var watch = WatchCompanionState()
+    let now = Date()
+    let id = UUID()
+    watch.snapshot = WatchCompanionSnapshot(phoneID: UUID(), revision: 1, generatedAt: now, dayKey: DayKey.today, tasks: [])
+    watch.activeFocus = FocusTimerRules.startFocus(taskID: id, taskTitle: "기록", now: now)
+    try watch.finishFocus(outcome: .interrupted, now: now)
+    #expect(watch.pending.isEmpty && watch.completedFocus == nil)
+    for _ in 1...500 { try watch.enqueue(.addTask(id: UUID(), title: "1", dayKey: DayKey.today)) }
+    watch.activeFocus = FocusTimerRules.startFocus(taskID: id, taskTitle: "기록", now: now)
+    #expect(throws: WatchCompanionError.self) {
+        _ = try watch.finishFocus(outcome: .interrupted, now: now.addingTimeInterval(12))
+    }
+    #expect(watch.activeFocus != nil && watch.retirementDraft?.focusedDurationSeconds == 12)
+    watch = try JSONDecoder().decode(WatchCompanionState.self, from: JSONEncoder().encode(watch))
+    watch.pending.removeFirst()
+    try watch.finishFocus(outcome: .interrupted, now: now.addingTimeInterval(2400))
+    #expect(watch.activeFocus == nil && watch.retirementDraft == nil)
+    guard case let .recordFocus(record) = watch.pending.last?.action else { Issue.record("종료 기록 없음"); return }
+    #expect(record.focusedSeconds == 12)
+}
+
+@Test
+func watchCompanionBookmarkWaitsBySourceAndResumesAfterOlderPhone() throws {
+    var watch = WatchCompanionState()
+    let now = Date()
+    let saved = SavedTaskBookmark(.saved, sourceID: UUID(), version: now, itemID: UUID())
+    let cards = ["어제", "오늘"].map {
+        WatchCompanionTask(id: UUID(), title: $0, status: "todo", updatedAt: now,
+                           plannedDayKey: DayKey.today, bookmark: saved)
+    }
+    var phone = WatchCompanionSnapshot(phoneID: UUID(), revision: 1, generatedAt: now, dayKey: DayKey.today, tasks: cards)
+    phone.supportsBookmarks = true
+    watch.snapshot = phone
+    try watch.enqueue(.setSaved(taskID: cards[0].id, desired: false, expected: saved))
+    #expect(watch.awaitingBookmark(for: cards[1].id))
+    #expect(throws: WatchCompanionError.self) {
+        try watch.enqueue(.setSaved(taskID: cards[1].id, desired: false, expected: saved))
+    }
+    phone.supportsBookmarks = nil
+    phone.revision += 1
+    try watch.receive(WatchCompanionResponse(snapshot: phone))
+    try watch.enqueue(.addTask(id: UUID(), title: "유지", dayKey: DayKey.today))
+    #expect(watch.pending.count == 2 && watch.transferableCommands.count == 1)
+    phone.supportsBookmarks = true
+    phone.revision += 1
+    try watch.receive(WatchCompanionResponse(snapshot: phone))
+    #expect(watch.transferableCommands == watch.pending)
+    let first = try #require(watch.pending.first)
+    phone.phoneID = UUID()
+    phone.generatedAt = now.addingTimeInterval(5)
+    try watch.receive(WatchCompanionResponse(snapshot: phone))
+    #expect(watch.failed == [first])
+    #expect(watch.pending.count == 1 && watch.lastFailure != nil)
+    #expect(!watch.awaitingBookmark(for: cards[0].id))
 }

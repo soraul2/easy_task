@@ -88,57 +88,17 @@ final class PlanBaseTaskLiveActivityStateTests: XCTestCase {
                        .elapsed(startedAt: Date(timeIntervalSinceReferenceDate: 1000)))
     }
 
-    func testFocusUsesFixedPhaseIntervalEvenWhenDeadlineIsInThePast() throws {
+    func testLegacyFocusAndBreakPayloadsCanOnlyBeRetired() throws {
         for phase in ["focus", "breakTime"] {
-            let state = try timerState(focus: true, overrides: ["focusPhaseRawValue": phase, "taskStatusRawValue": "todo"])
-            XCTAssertEqual(state.timerPresentation,
-                           .countdown(interval: Date(timeIntervalSinceReferenceDate: 1000)...Date(timeIntervalSinceReferenceDate: 1300)))
-            // No Date.now is involved: a late render keeps the original upper bound (native Text clamps to zero).
-        }
-    }
-
-    func testPauseAndResumeChangeIdentityAndPreserveOriginalPhaseStart() throws {
-        let running = try timerState(focus: true)
-        let paused = try timerState(focus: true, overrides: [
-            "focusRevision": 2, "focusRunStateRawValue": "paused", "focusDeadline": NSNull(),
-            "focusRemainingSecondsAtPause": 123.25
-        ])
-        let resumed = try timerState(focus: true, overrides: ["focusRevision": 3, "focusDeadline": 1400.0])
-        XCTAssertEqual(paused.timerPresentation, .paused(remainingSeconds: 123.25))
-        XCTAssertEqual(resumed.elapsedTimerStartedAt, running.elapsedTimerStartedAt)
-        XCTAssertNotEqual(running.timerIdentity, paused.timerIdentity)
-        XCTAssertNotEqual(paused.timerIdentity, resumed.timerIdentity)
-        XCTAssertEqual(resumed.timerPresentation,
-                       .countdown(interval: running.elapsedTimerStartedAt...Date(timeIntervalSinceReferenceDate: 1400)))
-    }
-
-    func testZeroRemainderAndZeroLengthCountdownAreValid() throws {
-        XCTAssertEqual(try timerState(focus: true, overrides: ["focusDeadline": 1000.0]).timerPresentation,
-                       .countdown(interval: Date(timeIntervalSinceReferenceDate: 1000)...Date(timeIntervalSinceReferenceDate: 1000)))
-        XCTAssertEqual(try timerState(focus: true, overrides: [
-            "focusRunStateRawValue": "paused", "focusDeadline": NSNull(), "focusRemainingSecondsAtPause": 0.0
-        ]).timerPresentation, .paused(remainingSeconds: 0))
-    }
-
-    func testInvalidFocusPayloadNeverFallsBackToPausedZeroOrOrdinaryTimer() throws {
-        let invalid: [[String: Any]] = [
-            ["focusSessionID": NSNull()], ["focusRevision": NSNull()], ["focusRevision": 0],
-            ["focusPhaseRawValue": "unknown"], ["focusRunStateRawValue": "stopped"],
-            ["focusRunStateRawValue": NSNull()], ["focusDeadline": NSNull()], ["focusDeadline": 999.0],
-            ["focusRemainingSecondsAtPause": 10.0],
-            ["focusRunStateRawValue": "paused", "focusDeadline": NSNull()],
-            ["focusRunStateRawValue": "paused", "focusRemainingSecondsAtPause": 10.0],
-            ["focusRunStateRawValue": "paused", "focusDeadline": NSNull(), "focusRemainingSecondsAtPause": Double.greatestFiniteMagnitude],
-            ["focusRunStateRawValue": "paused", "focusDeadline": NSNull(), "focusRemainingSecondsAtPause": -1.0]
-        ]
-        for overrides in invalid {
-            guard case .invalid = try timerState(focus: true, overrides: overrides).timerPresentation else {
-                return XCTFail("Accepted invalid payload: \(overrides)")
+            for state in ["running", "paused"] {
+                let previous = try timerState(focus: true, overrides: [
+                    "focusPhaseRawValue": phase, "focusRunStateRawValue": state, "taskStatusRawValue": "todo"
+                ])
+                XCTAssertEqual(previous.timerPresentation, .retired)
+                XCTAssertFalse(previous.isTodo)
             }
         }
-        guard case .invalid = try timerState(overrides: ["focusDeadline": 1300.0]).timerPresentation else {
-            return XCTFail("Partial Focus became an ordinary timer")
-        }
+        XCTAssertEqual(try timerState(overrides: ["focusDeadline": 1300.0]).timerPresentation, .retired)
     }
 
     func testTimerIdentityIgnoresNonTimerUpdatesButTracksTaskAndRevision() throws {
@@ -153,14 +113,8 @@ final class PlanBaseTaskLiveActivityStateTests: XCTestCase {
 
     func testNonfiniteTimesAreInvalid() throws {
         for value in ["Infinity", "-Infinity", "NaN"] {
-            for overrides: [String: Any] in [
-                ["updatedAt": value], ["focusDeadline": value],
-                ["focusRunStateRawValue": "paused", "focusDeadline": NSNull(), "focusRemainingSecondsAtPause": value]
-            ] {
-                guard case .invalid = try timerState(focus: true, overrides: overrides).timerPresentation else {
-                    return XCTFail("Accepted nonfinite time")
-                }
-            }
+            XCTAssertEqual(try timerState(overrides: ["updatedAt": value]).timerPresentation, .invalid(.invalidStart))
+            XCTAssertEqual(try timerState(focus: true, overrides: ["focusDeadline": value]).timerPresentation, .retired)
         }
     }
 

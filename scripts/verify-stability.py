@@ -281,12 +281,41 @@ class Run:
                       "Repeated task after Watch relaunch")
                 check(widget_count() == 1, "Duplicate widget task")
                 capture_scene("resumed", resumed_pid)
+                check(resumed["snapshot"].get("supportsBookmarks") and
+                      resumed["snapshot"]["tasks"][0]["bookmark"]["state"] == "unsaved",
+                      "The paired phone did not advertise the new bookmark state")
+                task = resumed["snapshot"]["tasks"][0]
+                source = item = None
+                for position, expected in enumerate(["saved", "hidden", "saved"], start=2):
+                    launch("--ui-testing-watch-offline", "--ui-testing-watch-bookmark")
+                    queued = wait_for(read, lambda v: len(v.get("pending", [])) == 1,
+                                      "durable offline bookmark")
+                    command = queued["pending"][0]
+                    check("setSaved" in command["action"], "Expected a target-state bookmark action")
+                    serial = launch()
+                    fresh = wait_for(read, lambda v: not v.get("pending") and v.get("snapshot", {}).get("tasks"),
+                                     "paired bookmark after relaunch")
+                    running(serial)
+                    current = fresh["snapshot"]["tasks"]
+                    check(len(current) == 1 and not fresh["failed"] and all(
+                        current[0].get(k) == task.get(k) for k in ("id", "title", "status", "updatedAt", "plannedDayKey")
+                    ), "Bookmark changed the dated task")
+                    bookmark = current[0]["bookmark"]
+                    source = source or bookmark.get("sourceID")
+                    item = item or bookmark.get("itemID")
+                    check(source and item and bookmark["state"] == expected and bookmark["sourceID"] == source and
+                          bookmark["itemID"] == item, "Bookmark source or state changed during retry")
+                    received = json.loads(journal.read_text())["receipts"]
+                    check(len(received) == position and received[-1]["accepted"] and
+                          received[-1]["commandID"] == command["id"], "Invalid phone bookmark receipt")
+                    check(widget_count() == 1, "Bookmark unexpectedly changed the widget task count")
+                capture_scene("bookmark", serial)
                 simctl("io", phone, "screenshot", self.directory / "watch-phone.png")
                 independent = simctl("launch", "--terminate-running-process", watch, WATCH, "--ui-testing")
                 capture_scene("independent", independent)
                 self.tests["watch"] = {"pending": [0, 1, 0, 0], "singleReceipt": True,
                                        "installErrorsSurvived": len(delays), "registrationDelays": delays,
-                                       "widgetCount": 1}
+                                       "widgetCount": 1, "bookmarkStates": ["saved", "hidden", "saved"]}
             except Exception:
                 capture("failure")
                 simctl("io", phone, "screenshot", self.directory / "watch-phone-failure.png")
@@ -376,7 +405,7 @@ class Run:
         check(set(skipped) <= allowed, f"Unexpected skip: {skipped}")
         if hosted:
             check("testWatchAndWidgetObserveTheScreenContextAfterStartup" in passed, "Missing startup isolation")
-            for suite in ["TaskNotificationSchedulerTests", "FocusIntentNotificationTests",
+            for suite in ["TaskNotificationSchedulerTests", "RetiredIntentTests",
                           "MobileBackupServiceTests", "MobileTextInputActivityTests",
                           "PlanBaseWidgetSnapshotIntegrationTests", "PlanBaseTaskLiveActivityStateTests"]:
                 check(suite in suites, f"No results for {suite}")
@@ -429,7 +458,13 @@ class Run:
                 "testReminderCompletionSkipsAlertForNoneAndPast",
                 "testFutureReminderCompletionCanCancelAndThenPreservesRecord",
                 "testCarryoverCompletionReportsFutureReminderCount",
-                "testFocusEstimatePauseResumeAndBreakFlow",
+                "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
+                "testBulkClassifyWithNewCategoryAndLinkExistingCard",
+                "testDoubleTapBookmarkAndCreateInSelectedCategory",
+                "testTaskMenuLibrarySaveFailureCanRetry",
+                "testSavedTaskLibrarySaveReuseAndManage",
+                "testTaskEditorPreservesDraftAndSavesEstimateBeforeBookmark",
+                "testLegacyFocusOnUpdatePreservesHistoryOnly",
                 "testPrimaryTabNavigation",
                 "testMemoPreservesEditsAcrossTabsAndBackgroundReturn",
                 "testMemoInitialLoadFailureShowsRetryInsteadOfEmptyList",
@@ -458,18 +493,27 @@ class Run:
                 "testAdaptiveChecklistKeepsInputAcrossColumnChanges",
                 "testAdaptiveChecklistResumesAfterHidingSystemKeyboard",
                 "testAdaptiveCalendarPreservesEventDraftAndDaySelection",
-                "testAdaptiveCalendarAndArchiveRetainStateBesideAnotherApp",
                 "testAdaptiveMemoDraftAndSelectionSurviveRotation",
-                "testAdaptiveMemoDraftSurvivesWindowResizeAndTiling",
                 "testAdaptiveMemoSurvivesColumnCollapseAndExpansion",
                 "testAdaptiveMemoPreservesChecklistAndDrawingAcrossColumnChanges",
                 "testAdaptiveArchiveSelectionSurvivesColumnCollapse",
                 "testAdaptiveArchivePreservesReviewDraftAcrossRotation",
-                "testAdaptiveFocusRetainsPausedSessionAcrossRotation",
+                "testAdaptiveSavedTaskRetainsCategoryAndSearchAcrossRotation",
+                "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
                 "testIPadUsesNativeWindowInPortraitAndLandscape",
                 "testArchivePaneBackgroundContinuity",
                 "testDiscoveryReviewReadActivityAndIndependentSearch",
                 "testDiscoveryReviewScrollSurvivesPaneSwitch",
+            ])
+
+        # iPadOS can restore a different window size for each orientation.
+        # Give the native full-screen checks an untouched simulator and keep
+        # actual resizing + Settings tiling on a separate one.
+        with self.simulator(IPAD) as sim:
+            self.app_test(sim, "ipad-windowing", [
+                "testAdaptiveBoardAndBookmarkRetainStateBesideAnotherApp",
+                "testAdaptiveCalendarAndArchiveRetainStateBesideAnotherApp",
+                "testAdaptiveMemoDraftSurvivesWindowResizeAndTiling",
             ])
 
     def small(self):
@@ -484,6 +528,8 @@ class Run:
                 "testMemoCompositeModeMenuKeepsTextAndDrawingWithLargeText",
                 "testNewTextMemoLargeTypeKeepsKeyboardActionsReachable",
                 "testSavedTaskShortcutLargeTextPickerAndDuplicateValidation",
+                "testSavedTaskLibraryLargeTextAndSelectedDate",
+                "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
                 "testUXConsecutiveCompletionTargetsAndKeyboard",
             ])
 
@@ -553,10 +599,13 @@ class Run:
     def desktop(self):
         package = self.package("Desktop", studies=["DesktopSmoke"], sources=[
             ROOT / "desktop/App/Features/Calendar/DesktopEventEditorSheets.swift",
+            ROOT / "desktop/App/Features/Board/DesktopKanbanComponents.swift",
+            ROOT / "desktop/App/Features/Board/DesktopTaskDetailSheet.swift",
             ROOT / "shared/Tests/CalendarEventEditingTests.swift",
         ])
         data = self.package_test(package, "desktop")
-        for method in ["desktopConflictAndTransferSheetsKeepTheDraftAndOriginal",
+        for method in ["desktopBookmarkLayoutsPreserveSavedDefinitionAndDatedTask",
+                       "desktopConflictAndTransferSheetsKeepTheDraftAndOriginal",
                        "desktopWindowsUseTheExplicitStartupContext"]:
             check(f"✔ Test {method}() passed" in data, f"Missing desktop test: {method}")
 
@@ -564,6 +613,7 @@ class Run:
         sources = [ROOT / "shared/Tests" / (name + "Tests.swift") for name in [
             "DeferredRelationship", "CalendarEventEditing", "BackupProtection", "BackupTransfer",
             "CloudKitLogPrivacy", "ImportWorker", "WatchCompanion",
+            "SavedTaskBookmark", "LegacyFocusRetirement",
             "DailyActivity", "GoalDailyActivityInterleave", "GoalArchiveCacheValidity",
         ]]
         package = self.package("Data", sources=sources)
@@ -619,7 +669,7 @@ class Run:
                 check(data.count(f"PB_VOLUME {expected} ") == 1, f"Missing or repeated volume result: {expected}")
         for source, result in [("mac", second), ("ios", third)]:
             for name in ["plain-1", "plain-37", "sealed-1", "sealed-37"]:
-                check(f"PB_VOLUME verified-from={source} name={name} sha256=ok links=ok order=ok" in result,
+                check(f"PB_VOLUME verified-from={source} name={name} sha256=ok links=ok order=ok library=ok" in result,
                       f"Exchange failed: {source} {name}")
         self.tests["exchange"] = {"verified": 8}
 

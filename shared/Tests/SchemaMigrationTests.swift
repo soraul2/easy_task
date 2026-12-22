@@ -78,7 +78,7 @@ func schemaV4ContainsEveryFrozenPersistedModel() {
 func schemaV5ContainsEveryFrozenPersistedModel() {
     let modelNames = Set(EasyTaskSchemaV5.models.map { String(reflecting: $0) })
     let expectedNames = Set([
-        String(reflecting: Task.self),
+        String(reflecting: EasyTaskSchemaV5.Task.self),
         String(reflecting: TaskChecklistItem.self),
         String(reflecting: CalendarEvent.self),
         String(reflecting: EasyTaskSchemaV5.TaskTemplate.self),
@@ -97,7 +97,7 @@ func schemaV5ContainsEveryFrozenPersistedModel() {
 func schemaV6ContainsEveryFrozenPersistedModel() {
     let modelNames = Set(EasyTaskSchemaV6.models.map { String(reflecting: $0) })
     let expectedNames = Set([
-        String(reflecting: Task.self),
+        String(reflecting: EasyTaskSchemaV5.Task.self),
         String(reflecting: TaskChecklistItem.self),
         String(reflecting: CalendarEvent.self),
         String(reflecting: EasyTaskSchemaV5.TaskTemplate.self),
@@ -117,7 +117,7 @@ func schemaV6ContainsEveryFrozenPersistedModel() {
 func schemaV7ContainsEveryCurrentPersistedModel() {
     let modelNames = Set(EasyTaskSchemaV7.models.map { String(reflecting: $0) })
     let expectedNames = Set([
-        String(reflecting: Task.self),
+        String(reflecting: EasyTaskSchemaV5.Task.self),
         String(reflecting: TaskChecklistItem.self),
         String(reflecting: CalendarEvent.self),
         String(reflecting: EasyTaskSchemaV5.TaskTemplate.self),
@@ -1066,7 +1066,13 @@ private func writeFixture(to container: ModelContainer, title: String, frozenTem
     }
     context.insert(templateItem)
     context.insert(placement)
-    context.insert(task)
+    if frozenTemplates {
+        context.insert(EasyTaskSchemaV5.Task(
+            id: task.id, instanceID: task.instanceID, title: title, plannedAt: day,
+            order: 100, eventId: event.id, templatePlacementId: placement.id))
+    } else {
+        context.insert(task)
+    }
     context.insert(review)
     context.insert(block)
     try context.save()
@@ -1139,4 +1145,50 @@ private func withTemporaryStore(
     defer { try? FileManager.default.removeItem(at: directory) }
 
     try operation(directory.appendingPathComponent("default.store"))
+}
+
+@Test @MainActor
+func savedTaskV11StoreMigratesTwiceWithoutInferringLinksOrLosingFocus() throws {
+    try withTemporaryStore { url in
+        let day = DayKey.startOfDay(for: Date())
+        let id = UUID()
+        let sourceID = UUID()
+        try autoreleasepool {
+            let schema = Schema(versionedSchema: EasyTaskSchemaV11.self)
+            let config = ModelConfiguration("PlanBaseV11", schema: schema, url: url, cloudKitDatabase: .none)
+            let old = try ModelContainer(for: schema, configurations: config)
+            let db = old.mainContext
+            let placement = TemplatePlacement(sourceTemplateId: sourceID, templateName: "회의", dayKey: DayKey.key(for: day))
+            db.insert(placement)
+            db.insert(EasyTaskSchemaV5.Task(id: id, title: "회의 준비", plannedAt: day, order: 100,
+                                             templatePlacementId: placement.id))
+            db.insert(EasyTaskSchemaV5.Task(title: "회의 준비", plannedAt: day, order: 200))
+            db.insert(EasyTaskSchemaV11.TaskTemplate(id: sourceID, name: "회의", isFavorite: true, quickEntryAlias: "주간"))
+            db.insert(TaskTemplateItem(templateId: sourceID, title: "회의 준비", checklistTitles: ["자료"], order: 100))
+            let routine = EasyTaskSchemaV11.TaskTemplate(name: "운동")
+            db.insert(routine)
+            for i in 1...2 { db.insert(TaskTemplateItem(templateId: routine.id, title: "운동 \(i)", order: Double(i))) }
+            db.insert(FocusSession(taskId: id, startedAt: day, endedAt: day.addingTimeInterval(60),
+                                   plannedDurationSeconds: 1500, focusedDurationSeconds: 60, outcome: .stopped))
+            try db.save()
+        }
+        for pass in 0...1 {
+            try autoreleasepool {
+                let container = try PlanBaseContainerFactory.makePersistent(storeURL: url)
+                let db = container.mainContext
+                try DataIntegrityService.reconcile(context: db)
+                let rows = try db.fetch(FetchDescriptor<Task>())
+                #expect(rows.count == 2)
+                #expect(rows.allSatisfy { $0.sourceTemplateItemId == nil })
+                #expect(rows.filter { $0.savedTaskId == sourceID }.count == pass)
+                let entries = try SavedTaskLibraryService.load(in: db)
+                #expect(entries.count == 1 && entries.first?.id == sourceID)
+                #expect(entries.first?.isFavorite == true && entries.first?.quickEntryAlias == "주간")
+                #expect(entries.first?.draft.checklistTitles == ["자료"])
+                #expect(try db.fetch(FetchDescriptor<FocusSession>()).first?.focusedDurationSeconds == 60)
+                #expect(try db.fetchCount(FetchDescriptor<SavedTaskCategory>()) == 0)
+                if pass == 0 { try SavedTaskLibraryService.link(taskID: id, to: sourceID, in: db) }
+            }
+        }
+    }
 }

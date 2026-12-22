@@ -13,15 +13,13 @@ enum PlanBaseTaskIntentCommand: Hashable, Sendable {
 }
 
 struct PausePlanBaseFocusIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "PlanBase 집중 일시정지"
+    static let title: LocalizedStringResource = "PlanBase 이전 기록"
     static let isDiscoverable = false
     static let authenticationPolicy: IntentAuthenticationPolicy =
         .requiresLocalDeviceAuthentication
 
     @Parameter(title: "집중 세션") var sessionID: String
     @Parameter(title: "상태 버전") var revision: Int
-    @AppDependency(key: PlanBaseTaskIntentDependency.key)
-    private var handler: any PlanBaseTaskIntentCommandHandling
 
     init() {}
 
@@ -32,24 +30,19 @@ struct PausePlanBaseFocusIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let id = UUID(uuidString: sessionID) else {
-            throw PlanBaseTaskIntentError.invalidTask
-        }
-        try await handler.perform(.pauseFocus(sessionID: id, revision: revision))
+        // Older lock screens may still hold this intent after an update.
         return .result()
     }
 }
 
 struct ResumePlanBaseFocusIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "PlanBase 집중 계속"
+    static let title: LocalizedStringResource = "PlanBase 이전 기록"
     static let isDiscoverable = false
     static let authenticationPolicy: IntentAuthenticationPolicy =
         .requiresLocalDeviceAuthentication
 
     @Parameter(title: "집중 세션") var sessionID: String
     @Parameter(title: "상태 버전") var revision: Int
-    @AppDependency(key: PlanBaseTaskIntentDependency.key)
-    private var handler: any PlanBaseTaskIntentCommandHandling
 
     init() {}
 
@@ -60,24 +53,19 @@ struct ResumePlanBaseFocusIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let id = UUID(uuidString: sessionID) else {
-            throw PlanBaseTaskIntentError.invalidTask
-        }
-        try await handler.perform(.resumeFocus(sessionID: id, revision: revision))
+        // Older lock screens may still hold this intent after an update.
         return .result()
     }
 }
 
 struct StopPlanBaseFocusIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "PlanBase 집중 종료"
+    static let title: LocalizedStringResource = "PlanBase 이전 기록"
     static let isDiscoverable = false
     static let authenticationPolicy: IntentAuthenticationPolicy =
         .requiresLocalDeviceAuthentication
 
     @Parameter(title: "집중 세션") var sessionID: String
     @Parameter(title: "상태 버전") var revision: Int
-    @AppDependency(key: PlanBaseTaskIntentDependency.key)
-    private var handler: any PlanBaseTaskIntentCommandHandling
 
     init() {}
 
@@ -88,10 +76,7 @@ struct StopPlanBaseFocusIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let id = UUID(uuidString: sessionID) else {
-            throw PlanBaseTaskIntentError.invalidTask
-        }
-        try await handler.perform(.stopFocus(sessionID: id, revision: revision))
+        // Older lock screens may still hold this intent after an update.
         return .result()
     }
 }

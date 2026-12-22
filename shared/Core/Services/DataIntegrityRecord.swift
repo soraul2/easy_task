@@ -75,3 +75,11 @@ extension EasyTaskSchemaV9.MemoChecklistItem: IntegrityRecord {}
 extension EasyTaskSchemaV10.FocusSession: IntegrityRecord {}
 @available(watchOS 11, *)
 extension EasyTaskSchemaV11.TaskTemplate: IntegrityRecord {}
+@available(watchOS 11, *)
+extension EasyTaskSchemaV12.Task: IntegrityRecord {}
+@available(watchOS 11, *)
+extension EasyTaskSchemaV12.TaskTemplate: IntegrityRecord {}
+@available(watchOS 11, *)
+extension EasyTaskSchemaV12.SavedTaskCategory: IntegrityRecord {}
+@available(watchOS 11, *)
+extension EasyTaskSchemaV12.SavedTaskRemoval: IntegrityRecord {}

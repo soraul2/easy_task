@@ -3,13 +3,17 @@ import Foundation
 @available(watchOS 11, *)
 public typealias CalendarEvent = EasyTaskSchemaV5.CalendarEvent
 @available(watchOS 11, *)
-public typealias TaskTemplate = EasyTaskSchemaV11.TaskTemplate
+public typealias TaskTemplate = EasyTaskSchemaV12.TaskTemplate
+@available(watchOS 11, *)
+public typealias SavedTaskCategory = EasyTaskSchemaV12.SavedTaskCategory
+@available(watchOS 11, *)
+public typealias SavedTaskRemoval = EasyTaskSchemaV12.SavedTaskRemoval
 @available(watchOS 11, *)
 public typealias TaskTemplateItem = EasyTaskSchemaV5.TaskTemplateItem
 @available(watchOS 11, *)
 public typealias TemplatePlacement = EasyTaskSchemaV5.TemplatePlacement
 @available(watchOS 11, *)
-public typealias Task = EasyTaskSchemaV5.Task
+public typealias Task = EasyTaskSchemaV12.Task
 @available(watchOS 11, *)
 public typealias TaskChecklistItem = EasyTaskSchemaV5.TaskChecklistItem
 @available(watchOS 11, *)

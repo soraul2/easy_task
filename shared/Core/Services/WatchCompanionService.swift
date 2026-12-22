@@ -38,11 +38,12 @@ public final class WatchCompanionService {
         }
         let reader = screen ?? context.container.mainContext
         var needsRefresh = false
+        var domains: PersistenceChangeDomains = .tasks
         // The phone applies commands in a separate context to protect open
         // drafts. A later journal or batch failure must not hide earlier saves.
         defer {
             if needsRefresh {
-                PersistenceCommandService.publishExternalSave(in: reader, domains: .tasks)
+                PersistenceCommandService.publishExternalSave(in: reader, domains: domains)
             }
         }
         var receipts: [WatchCompanionReceipt] = []
@@ -54,6 +55,7 @@ public final class WatchCompanionService {
             let receipt: WatchCompanionReceipt
             do {
                 try validate(command, now: now)
+                if case .setSaved = command.action { domains.insert(.templates) }
                 if journal.prepared.contains(command.id) {
                     guard try wasApplied(command, in: context) else {
                         throw CommandFailure.message("이전 전송의 저장 결과를 확인할 수 없습니다. iPhone에서 작업을 확인해 주세요.")
@@ -103,12 +105,13 @@ public final class WatchCompanionService {
         let events = try BoundedQueryService.events(overlappingStartDayKey: dayKey, endDayKey: dayKey, in: context)
         journal.revision += 1
         try saveJournal()
+        let states = try SavedTaskLibraryService.bookmarks(for: Array(tasks.prefix(100)), in: context)
         var result = WatchCompanionSnapshot(phoneID: journal.phoneID, revision: journal.revision,
             generatedAt: now, dayKey: dayKey,
             tasks: tasks.prefix(100).map {
                 WatchCompanionTask(id: $0.id, title: boundedTitle($0.title), status: $0.status,
                     updatedAt: $0.updatedAt, plannedDayKey: $0.plannedDayKey,
-                    reminderAt: $0.reminderAt, estimatedMinutes: $0.estimatedMinutes)
+                    reminderAt: $0.reminderAt, estimatedMinutes: $0.estimatedMinutes, bookmark: states[$0.id])
             },
             events: events.prefix(10).map { WatchCompanionEvent(id: $0.id, title: boundedTitle($0.title)) },
             hasMoreTasks: tasks.count > 100,
@@ -116,6 +119,7 @@ public final class WatchCompanionService {
             doingCount: tasks.filter { $0.status == "doing" }.count,
             doneCount: tasks.filter { $0.status == "done" }.count,
             eventCount: events.count)
+        result.supportsBookmarks = true
         // Leave room for command receipts within WatchConnectivity's message envelope.
         while try JSONEncoder().encode(result).count > 45_000, !result.tasks.isEmpty {
             result.tasks.removeLast()
@@ -161,10 +165,35 @@ public final class WatchCompanionService {
         case let .setStatus(id, _, _, status, _, _):
             guard let task = try task(id, in: context) else { return false }
             return task.status == status && abs(task.updatedAt.timeIntervalSince(command.createdAt)) < 0.001
+        case let .setSaved(id, desired, expected):
+            guard let state = try? SavedTaskLibraryService.bookmark(taskID: id, in: context) else { return false }
+            let source = expected.state == .removed
+                ? SavedTaskMetadata.sourceID(for: id, replacing: expected.sourceID)
+                : expected.sourceID ?? SavedTaskMetadata.sourceID(for: id)
+            return state.sourceID == source && state.state == (desired ? .saved : .hidden)
         case let .recordFocus(record):
-            let id = record.id
-            return try !context.fetch(FetchDescriptor<FocusSession>(predicate: #Predicate { $0.id == id })).isEmpty
+            if record.focusedSeconds == 0 { return true }
+            return try alreadyRecorded(record, in: context)
         }
+    }
+
+    private func alreadyRecorded(_ record: WatchCompanionFocusRecord, in context: ModelContext) throws -> Bool {
+        // Old outboxes can replay a terminal record with a fresh command ID.
+        // Never acknowledge a different interval just because one ID matches.
+        let id = record.id
+        let instance = record.instanceID
+        let existing = try context.fetch(FetchDescriptor<FocusSession>(
+            predicate: #Predicate { $0.id == id || $0.instanceID == instance }))
+        guard !existing.isEmpty else { return false }
+        guard existing.allSatisfy({ row in
+            row.id == id && row.instanceID == instance && row.taskId == record.taskID
+                && row.startedAt == record.startedAt && row.endedAt == record.endedAt
+                && row.plannedDurationSeconds == record.plannedSeconds
+                && row.focusedDurationSeconds == record.focusedSeconds && row.outcomeRawValue == record.outcome
+        }) else {
+            throw CommandFailure.message("이미 저장된 이전 집중 기록과 전송 내용이 달라요. 기존 기록을 유지했어요.")
+        }
+        return true
     }
 
     private func apply(_ command: WatchCompanionCommand, in context: ModelContext, now: Date) throws {
@@ -193,9 +222,21 @@ public final class WatchCompanionService {
             }
             _ = try TaskLifecycleService.applyStatus(status, to: task, in: context, now: command.createdAt,
                                                       completionDayKey: status == .done ? completionDayKey : nil)
+        case let .setSaved(id, desired, expected):
+            guard expected.state != .pending, expected.state != .removed || expected.sourceID != nil,
+                  expected.isSaved != desired else {
+                throw CommandFailure.message("저장한 작업의 최신 상태를 확인해 주세요.")
+            }
+            do {
+                _ = try SavedTaskLibraryService.stageSaved(taskID: id, desired: desired, expected: expected,
+                                                          replacingDeleted: expected.state == .removed, in: context)
+            } catch let error as SavedTaskLibraryService.Failure {
+                throw CommandFailure.message(error.localizedDescription)
+            } catch let error as SavedTaskShortcutRules.Failure {
+                throw CommandFailure.message(error.localizedDescription)
+            }
         case let .recordFocus(record):
-            let id = record.id
-            guard try context.fetch(FetchDescriptor<FocusSession>(predicate: #Predicate { $0.id == id })).isEmpty else { return }
+            if try alreadyRecorded(record, in: context) { return }
             guard try task(record.taskID, in: context) != nil,
                   let outcome = FocusSessionOutcome(rawValue: record.outcome),
                   record.startedAt.timeIntervalSinceReferenceDate <= record.endedAt.timeIntervalSinceReferenceDate,
@@ -205,6 +246,7 @@ public final class WatchCompanionService {
                   Double(record.focusedSeconds) <= record.endedAt.timeIntervalSince(record.startedAt) + 1 else {
                 throw CommandFailure.message("집중 기록을 반영할 수 없습니다. 작업과 시간을 확인해 주세요.")
             }
+            guard record.focusedSeconds > 0 else { return }
             context.insert(FocusSession(id: record.id, instanceID: record.instanceID, taskId: record.taskID,
                 startedAt: record.startedAt, endedAt: record.endedAt, plannedDurationSeconds: record.plannedSeconds,
                 focusedDurationSeconds: record.focusedSeconds, outcome: outcome,

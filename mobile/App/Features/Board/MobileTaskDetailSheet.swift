@@ -20,7 +20,8 @@ private enum MobileTaskDetailUITestFixture {
 
 struct MobileTaskDetailSheet: View {
     var task: TodoTask
-    private let onStartFocus: (UUID) -> Void
+    private let onSavedForLibrary: (UUID, String) -> Void
+    @State private var bookmarkActions = SavedTaskBoardActions()
     private let initialReminderEnabled: Bool
     private let initialReminderAt: Date?
     @Environment(\.modelContext) private var modelContext
@@ -47,7 +48,7 @@ struct MobileTaskDetailSheet: View {
     @State private var showsDiscardConfirmation = false
     @State private var initialDraft: TaskEditorDraftSnapshot
     @State private var editingSnapshot: TaskEditingSnapshot
-    @State private var startsFocusAfterSaving = false
+    @State private var addToLibraryAfterSaving = false
     @State private var pendingCompletion: PendingMobileTaskDetailCompletion?
     private enum Field: Hashable {
         case title, note, estimate, tags
@@ -56,11 +57,11 @@ struct MobileTaskDetailSheet: View {
     }
     @FocusState private var focusedField: Field?
 
-    init(task: TodoTask, onStartFocus: @escaping (UUID) -> Void = { _ in }) {
+    init(task: TodoTask, onSavedForLibrary: @escaping (UUID, String) -> Void) {
         self.task = task
         _initialDraft = State(initialValue: TaskEditorDraftSnapshot(task: task))
         _editingSnapshot = State(initialValue: TaskEditingSnapshot(task: task))
-        self.onStartFocus = onStartFocus
+        self.onSavedForLibrary = onSavedForLibrary
         initialReminderEnabled = task.reminderAt != nil
         initialReminderAt = TaskReminderRules.normalizedDate(task.reminderAt)
         _title = State(initialValue: task.title)
@@ -295,16 +296,19 @@ struct MobileTaskDetailSheet: View {
                             }
                         }
                     }
-                    if status != .done {
-                        Section("집중") {
+                    Section("저장한 작업") {
+                        if hasUnsavedChanges && bookmarkActions.bookmark(for: task.id).requiresNewOriginal {
                             Button {
-                                startsFocusAfterSaving = true
+                                addToLibraryAfterSaving = true
                                 requestSave()
                             } label: {
-                                Label(hasUnsavedChanges ? "저장 후 집중 시작" : "이 작업으로 집중 시작", systemImage: "timer")
+                                Label("변경 사항 저장 후 보관함에 추가", systemImage: "bookmark")
                             }
                             .disabled(!canSave)
-                            .accessibilityIdentifier("task-detail-start-focus")
+                            .accessibilityIdentifier("task-detail-save-to-library")
+                        } else {
+                            SavedTaskBookmarkButton(taskID: task.id, title: task.title, expanded: true)
+                                .disabled(isSaving)
                         }
                     }
                     if let saveError {
@@ -331,7 +335,7 @@ struct MobileTaskDetailSheet: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isSaving ? "저장 중…" : "저장") {
-                            startsFocusAfterSaving = false
+                            addToLibraryAfterSaving = false
                             requestSave()
                         }
                         .disabled(!canSave)
@@ -355,6 +359,7 @@ struct MobileTaskDetailSheet: View {
                 }
             }
         }
+        .savedTaskBookmarks(for: [task], dayKey: task.plannedDayKey, actions: bookmarkActions)
         .planBaseDiscardConfirmation(
             isPresented: $showsDiscardConfirmation,
             hasUnsavedChanges: hasUnsavedChanges,
@@ -619,15 +624,12 @@ struct MobileTaskDetailSheet: View {
     private func finishSaving(taskID: UUID, reminderRequested: Bool) {
         // The SwiftData save already committed. A delayed system permission
         // response must not keep the editor in a saving state.
-        let shouldStartFocus = startsFocusAfterSaving && status != .done
         TaskNotificationScheduler.shared.reconcileAfterSave(
             context: modelContext, reminderRequested: reminderRequested
         )
         isSaving = false
+        if addToLibraryAfterSaving { onSavedForLibrary(taskID, title) }
         dismiss()
-        if shouldStartFocus {
-            DispatchQueue.main.async { onStartFocus(taskID) }
-        }
     }
 
     private func refreshNotificationAuthorization() {

@@ -48,84 +48,28 @@ final class PlanBaseTaskIntentCommandExecutor:
     PlanBaseTaskIntentCommandHandling,
     @unchecked Sendable {
     private let contextProvider: @MainActor () async throws -> ModelContext
-    private let focusDirectoryURL: URL?
-    private let focusNotificationScheduler: FocusNotificationScheduler
     private let nowProvider: @MainActor () -> Date
-    private let reconcileFocusLiveActivity: @MainActor (ModelContext, Date, Bool) async -> Void
 
-    init(
-        contextProvider: @escaping @MainActor () async throws -> ModelContext,
-        focusDirectoryURL: URL? = nil,
-        focusNotificationScheduler: FocusNotificationScheduler? = nil,
-        nowProvider: @escaping @MainActor () -> Date = { Date() },
-        reconcileFocusLiveActivity: @escaping @MainActor (ModelContext, Date, Bool) async -> Void = {
-            context, now, explicitStart in
-            await TaskLiveActivityCoordinator.shared.reconcile(
-                context: context, now: now, fromIntent: true, explicitStart: explicitStart
-            )
-        }
-    ) {
+    init(contextProvider: @escaping @MainActor () async throws -> ModelContext,
+         nowProvider: @escaping @MainActor () -> Date = { Date() }) {
         self.contextProvider = contextProvider
-        self.focusDirectoryURL = focusDirectoryURL
-        self.focusNotificationScheduler = focusNotificationScheduler ?? .shared
         self.nowProvider = nowProvider
-        self.reconcileFocusLiveActivity = reconcileFocusLiveActivity
     }
 
     func perform(_ command: PlanBaseTaskIntentCommand) async throws {
+        // A pre-update widget can still send an already encoded action.
+        switch command {
+        case .pauseFocus, .resumeFocus, .stopFocus: return
+        case .start, .startSelected, .complete, .advance: break
+        }
         let context = try await contextProvider()
         try Swift.Task.checkCancellation()
         let now = nowProvider()
-
-        switch command {
-        case .pauseFocus(let sessionID, let revision):
-            _ = try FocusSessionService.pause(
-                expectedSessionID: sessionID,
-                expectedRevision: revision,
-                now: now,
-                directoryURL: focusDirectoryURL
-            )
-            await reconcileFocusChange(context: context, now: now, explicitStart: false)
-            return
-        case .resumeFocus(let sessionID, let revision):
-            _ = try FocusSessionService.resume(
-                expectedSessionID: sessionID,
-                expectedRevision: revision,
-                now: now,
-                directoryURL: focusDirectoryURL
-            )
-            await reconcileFocusChange(context: context, now: now, explicitStart: true)
-            return
-        case .stopFocus(let sessionID, let revision):
-            if try FocusSessionService.activeSnapshot(directoryURL: focusDirectoryURL)?.phase == .breakTime {
-                try FocusSessionService.endBreak(
-                    expectedSessionID: sessionID,
-                    expectedRevision: revision,
-                    directoryURL: focusDirectoryURL
-                )
-            } else {
-                _ = try FocusSessionService.endFocus(
-                    outcome: .stopped,
-                    expectedSessionID: sessionID,
-                    expectedRevision: revision,
-                    now: now,
-                    in: context,
-                    directoryURL: focusDirectoryURL
-                )
-            }
-            await reconcileFocusChange(context: context, now: now, explicitStart: false)
-            return
-        case .start, .startSelected, .complete, .advance:
-            break
-        }
 
         let coordinator = TaskLiveActivityCoordinator.shared
         let store = coordinator.selectionStore
         var explicitStart = false
         do {
-            guard try FocusSessionService.activeSnapshot(directoryURL: focusDirectoryURL) == nil else {
-                throw PlanBaseTaskIntentRuntimeError.staleTask
-            }
             switch command {
             case .start(let id):
                 try TaskLiveActivityCommandService.start(taskID: id, token: nil, in: context, selectionStore: store, now: now)
@@ -167,13 +111,6 @@ final class PlanBaseTaskIntentCommandExecutor:
             print("PlanBase widget refresh after intent failed: \(CloudKitErrorDescription.diagnosticCode(for: error))")
         }
         await coordinator.reconcile(context: context, now: now, fromIntent: true, explicitStart: explicitStart)
-    }
-
-    private func reconcileFocusChange(context: ModelContext, now: Date, explicitStart: Bool) async {
-        // LiveActivityIntent may run without a scene. Do not rely on a SwiftUI
-        // NotificationCenter subscription to cancel or move the ending alert.
-        await focusNotificationScheduler.reconcile(now: now)
-        await reconcileFocusLiveActivity(context, now, explicitStart)
     }
 }
 

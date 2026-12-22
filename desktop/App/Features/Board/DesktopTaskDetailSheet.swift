@@ -10,6 +10,9 @@ private struct PendingDesktopDetailCompletion {
 
 struct TaskDetailSheet: View {
     var task: Task
+    private let onSavedForLibrary: (UUID, String) -> Void
+    @State private var bookmarkActions = SavedTaskBoardActions()
+    @State private var addToLibraryAfterSaving = false
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var initialDraft: TaskEditorDraftSnapshot
@@ -33,7 +36,8 @@ struct TaskDetailSheet: View {
     @State private var didInjectSaveFailure = false
     #endif
 
-    init(task: Task) {
+    init(task: Task, onSavedForLibrary: @escaping (UUID, String) -> Void) {
+        self.onSavedForLibrary = onSavedForLibrary
         self.task = task
         _initialDraft = State(initialValue: TaskEditorDraftSnapshot(task: task))
         _editingSnapshot = State(initialValue: TaskEditingSnapshot(task: task))
@@ -132,6 +136,17 @@ struct TaskDetailSheet: View {
                     }
                     .pickerStyle(.segmented)
 
+                    if hasUnsavedChanges && bookmarkActions.bookmark(for: task.id).requiresNewOriginal {
+                        Button("변경 사항 저장 후 보관함에 추가", systemImage: "bookmark") {
+                            addToLibraryAfterSaving = true
+                            requestSave()
+                        }
+                        .buttonStyle(PlanBaseButtonStyle(.secondary))
+                        .disabled(!canSave)
+                    } else {
+                        SavedTaskBookmarkButton(taskID: task.id, title: task.title, expanded: true)
+                    }
+
                     DetailFieldLabel("메모")
                     TextEditor(text: $note)
                         .font(.system(size: 14))
@@ -213,6 +228,7 @@ struct TaskDetailSheet: View {
         }
         .frame(minWidth: 540, idealWidth: 580, minHeight: 560, idealHeight: 720)
         .background(AppTheme.panel)
+        .savedTaskBookmarks(for: [task], dayKey: task.plannedDayKey, actions: bookmarkActions)
         .task(id: task.id) {
             loadChecklist()
         }
@@ -283,6 +299,7 @@ struct TaskDetailSheet: View {
             .keyboardShortcut(.cancelAction)
 
             Button {
+                addToLibraryAfterSaving = false
                 requestSave()
             } label: {
                 Label("저장", systemImage: "checkmark")
@@ -430,6 +447,7 @@ struct TaskDetailSheet: View {
                 }
                 #endif
             }
+            if addToLibraryAfterSaving { onSavedForLibrary(taskID, title) }
             dismiss()
         } catch let failure as TaskEditingService.Failure {
             persistenceFailureMessage = failure.localizedDescription

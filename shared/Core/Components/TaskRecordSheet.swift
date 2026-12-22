@@ -107,10 +107,10 @@ public struct TaskRecordSheet: View {
                     .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
             }
             metrics(
-                progress: day.progressSeconds, focus: day.focusSeconds,
+                progress: day.progressSeconds, focus: day.focusSessionCount > 0 ? day.focusSeconds : nil,
                 identifier: "task-record-day")
             if day.focusSessionCount > 0 {
-                Text("집중 시간은 이날 종료한 세션 기준이에요.")
+                Text("이전 집중 기록은 이 날짜에 종료한 구간만 포함해요.")
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             if day.started && day.progressSeconds == 0 {
@@ -125,16 +125,18 @@ public struct TaskRecordSheet: View {
 
         section("지금까지 기록") {
             metrics(
-                progress: record.progress.recordedDuration, focus: record.focusedSeconds,
+                progress: record.progress.recordedDuration, focus: record.focusSessionCount > 0 ? record.focusedSeconds : nil,
                 identifier: "task-record-total")
-            Text("종료된 진행 구간 \(record.progress.intervals.count)개 · 집중 기록 \(record.focusSessionCount)개")
+            Text("종료된 진행 구간 \(record.progress.intervals.count)개")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
             if record.progress.currentStartedAt != nil || record.progress.hasUnknownDuration {
                 Text("종료 시각이 없거나 시간을 확인할 수 없는 진행 구간은 합계에 포함하지 않았어요.")
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
-            Text("진행 시간은 진행 상태로 둔 시간, 집중 시간은 종료한 타이머의 기록이에요. 서로 겹칠 수 있어 더하지 않아요.")
-                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if record.focusSessionCount > 0 {
+                Text("이전 집중 기록 \(record.focusSessionCount)개는 진행 시간과 겹칠 수 있어 별도로 표시해요.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
         }
 
         section("주요 시점") {
@@ -180,14 +182,14 @@ public struct TaskRecordSheet: View {
         }
     }
 
-    private func metrics(progress: TimeInterval, focus: Int, identifier: String) -> some View {
-        let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+    private func metrics(progress: TimeInterval, focus: Int?, identifier: String) -> some View {
+        let columns = focus == nil || dynamicTypeSize.isAccessibilitySize ? 1 : 2
         return LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns),
             alignment: .leading, spacing: 16
         ) {
             metric("진행 시간", seconds: progress, id: "\(identifier)-progress")
-            metric("집중 시간", seconds: TimeInterval(focus), id: "\(identifier)-focus")
+            if let focus { metric("이전 집중 기록", seconds: TimeInterval(focus), id: "\(identifier)-focus") }
         }
     }
 
@@ -226,7 +228,7 @@ public struct TaskRecordSheet: View {
         switch event.kind {
         case .created: (title, symbol) = ("작업 생성", "plus.circle")
         case .progress: (title, symbol) = ("진행 상태 · \(duration(event))", "play.circle")
-        case .focus: (title, symbol) = ("집중 · \(duration(event))", "timer")
+        case .focus: (title, symbol) = ("이전 집중 기록 · \(duration(event))", "clock.arrow.circlepath")
         case .completed: (title, symbol) = ("완료 처리", "checkmark.circle")
         case .legacyCompletion: (title, symbol) = ("이전 완료 기록 · 시각 정보 없음", "clock.badge.questionmark")
         case .openProgress:

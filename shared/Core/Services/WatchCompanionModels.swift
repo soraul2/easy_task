@@ -55,12 +55,15 @@ public struct WatchCompanionTask: Codable, Equatable, Sendable, Identifiable {
     public var plannedDayKey: String
     public var reminderAt: Date?
     public var estimatedMinutes: Int?
+    public var bookmark: SavedTaskBookmark?
 
     public init(id: UUID, title: String, status: String, updatedAt: Date,
-                plannedDayKey: String, reminderAt: Date? = nil, estimatedMinutes: Int? = nil) {
+                plannedDayKey: String, reminderAt: Date? = nil, estimatedMinutes: Int? = nil,
+                bookmark: SavedTaskBookmark? = nil) {
         self.id = id; self.title = title; self.status = status; self.updatedAt = updatedAt
         self.plannedDayKey = plannedDayKey; self.reminderAt = reminderAt
         self.estimatedMinutes = estimatedMinutes
+        self.bookmark = bookmark
     }
 }
 
@@ -77,6 +80,7 @@ public struct WatchCompanionSnapshot: Codable, Equatable, Sendable {
     public var dayKey: String
     public var tasks: [WatchCompanionTask]
     public var events: [WatchCompanionEvent]
+    public var supportsBookmarks: Bool?
     public var hasMoreTasks: Bool
     public var todoCount: Int
     public var doingCount: Int
@@ -118,6 +122,7 @@ public enum WatchCompanionAction: Codable, Equatable, Sendable {
     case setStatus(taskID: UUID, expectedStatus: String, expectedUpdatedAt: Date,
                    status: String, completionDayKey: String, confirmedReminderAt: Date?)
     case recordFocus(WatchCompanionFocusRecord)
+    case setSaved(taskID: UUID, desired: Bool, expected: SavedTaskBookmark)
 }
 
 public struct WatchCompanionCommand: Codable, Equatable, Sendable, Identifiable {
@@ -164,6 +169,7 @@ public struct WatchCompanionState: Codable, Equatable, Sendable {
     public var failed: [WatchCompanionCommand] = []
     public var activeFocus: FocusActiveSessionSnapshot?
     public var completedFocus: FocusActiveSessionSnapshot?
+    public var retirementDraft: FocusSessionTerminalDraft?
     public var lastFailure: String?
     public init() {}
 
@@ -181,13 +187,38 @@ public struct WatchCompanionState: Codable, Equatable, Sendable {
                     tasks[index].status = status
                     tasks[index].updatedAt = command.createdAt
                 }
-            case .recordFocus: break
+            case .recordFocus, .setSaved: break
             }
         }
         return tasks
     }
 
+    public func awaitingBookmark(for id: UUID) -> Bool {
+        let source = snapshot?.tasks.first { $0.id == id }?.bookmark?.sourceID
+        return pending.contains { command in
+            guard case let .setSaved(taskID, _, expected) = command.action else { return false }
+            return taskID == id || (source != nil && expected.sourceID == source)
+        }
+    }
+
+    /// A downgraded phone cannot decode a new enum case. Keep those commands
+    /// durable without blocking delivery of older actions and history.
+    public var transferableCommands: [WatchCompanionCommand] {
+        Array(pending.lazy.filter { [snapshot] command in
+            if case .setSaved = command.action {
+                return snapshot?.supportsBookmarks == true && command.phoneID == snapshot?.phoneID
+            }
+            return true
+        }.prefix(WatchCompanionProtocol.maximumBatchCount))
+    }
+
     public mutating func enqueue(_ action: WatchCompanionAction, now: Date = Date()) throws {
+        if case let .setSaved(taskID, desired, expected) = action {
+            guard snapshot?.supportsBookmarks == true, !awaitingBookmark(for: taskID),
+                  snapshot?.tasks.first(where: { $0.id == taskID })?.bookmark == expected,
+                  expected.state != .pending, expected.state != .removed || expected.sourceID != nil,
+                  expected.isSaved != desired else { throw WatchCompanionError.invalidCommand }
+        }
         guard let phoneID = snapshot?.phoneID else { throw WatchCompanionError.invalidCommand }
         guard pending.count < 500 else { throw WatchCompanionError.queueFull }
         pending.append(WatchCompanionCommand(phoneID: phoneID, createdAt: now, action: action))
@@ -212,17 +243,39 @@ public struct WatchCompanionState: Codable, Equatable, Sendable {
            current.revision > response.snapshot.revision { return }
         if let current = snapshot, current.phoneID != response.snapshot.phoneID,
            current.generatedAt > response.snapshot.generatedAt { return }
+        // A displaced phone cannot acknowledge a queued bookmark and
+        // forwarding it to the new phone could reveal the former task ID.
+        // Keep the command reviewable without blocking the new phone.
+        let displaced = pending.filter {
+            guard case .setSaved = $0.action else { return false }
+            return $0.phoneID != response.snapshot.phoneID
+        }
+        if !displaced.isEmpty {
+            failed += displaced
+            let ids = Set(displaced.map(\.id))
+            pending.removeAll { ids.contains($0.id) }
+            lastFailure = "연결된 iPhone이 변경되어 저장 요청을 보내지 않았어요. 작업을 다시 확인해 주세요."
+        }
         snapshot = response.snapshot
     }
 
     @discardableResult
     public mutating func finishFocus(outcome: FocusSessionOutcome, now: Date = Date()) throws -> Bool {
+        completedFocus = nil
         guard let active = activeFocus else { return false }
         if active.phase == .focus {
-            let draft = try FocusTimerRules.terminalDraft(for: active, requestedOutcome: outcome, now: now)
-            try enqueue(.recordFocus(WatchCompanionFocusRecord(draft)), now: now)
+            let draft = try retirementDraft ?? FocusTimerRules.terminalDraft(
+                for: active, requestedOutcome: outcome, now: max(active.updatedAt, now))
+            guard draft == (try FocusTimerRules.terminalDraft(for: active, requestedOutcome: draft.outcome,
+                                                              now: draft.endedAt)) else {
+                throw FocusTimerRulesError.invalidSnapshot
+            }
+            retirementDraft = draft
+            if draft.focusedDurationSeconds > 0 {
+                try enqueue(.recordFocus(WatchCompanionFocusRecord(draft)), now: now)
+            }
         }
-        completedFocus = active
+        retirementDraft = nil
         activeFocus = nil
         return true
     }

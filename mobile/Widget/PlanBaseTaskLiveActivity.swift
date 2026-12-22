@@ -9,18 +9,9 @@ import OSLog
 #endif
 
 private extension PlanBaseTaskActivityAttributes.ContentState {
-    var isBreakTime: Bool {
-        focusPhaseRawValue == FocusTimerPhase.breakTime.rawValue
-    }
-
-    var focusPhaseTitle: String {
-        isBreakTime ? "휴식" : "집중"
-    }
-
     var timerAccessibilityLabel: String {
         switch timerPresentation {
-        case .countdown: return "\(focusPhaseTitle) 남은 시간"
-        case .paused: return "일시정지된 \(focusPhaseTitle) 남은 시간"
+        case .retired: return "종료됨"
         case .elapsed: return "진행 시간"
         case .invalid: return "시간 확인 필요"
         case .todo: return "할 일"
@@ -31,8 +22,7 @@ private extension PlanBaseTaskActivityAttributes.ContentState {
         switch timerPresentation {
         case .todo: return "circle"
         case .elapsed: return "play.fill"
-        case .paused: return "pause.fill"
-        case .countdown: return isBreakTime ? "cup.and.saucer.fill" : "timer"
+        case .retired: return "checkmark.circle"
         case .invalid: return "exclamationmark"
         }
     }
@@ -108,10 +98,7 @@ private struct TaskLiveActivityContent: View {
                     themeID: context.state.themeID,
                     colorScheme: colorScheme
                 ).surface)
-                .widgetURL(
-                    context.state.focusSessionID.flatMap(PlanBaseDeepLink.focusURL(sessionID:))
-                        ?? PlanBaseDeepLink.boardTodayURL()
-                )
+                .widgetURL(PlanBaseDeepLink.boardTodayURL())
         case .medium:
             TaskLiveActivityLockScreen(context: context)
         @unknown default:
@@ -349,13 +336,7 @@ private extension TaskActivityTimerPresentation {
         switch self {
         case .elapsed(let startedAt):
             return Text(startedAt, style: .timer)
-        case .countdown(let interval):
-            return Text(timerInterval: interval, countsDown: true, showsHours: false)
-        case .paused(let remainingSeconds):
-            // A stored duration is static. A past date interval can clamp to zero in
-            // WidgetKit even with pauseTime, so use Foundation's duration formatting.
-            return Text(Duration.seconds(remainingSeconds.rounded(.up)),
-                        format: .time(pattern: .minuteSecond))
+        case .retired: return Text("종료됨")
         case .invalid:
             return Text("—")
         case .todo:
@@ -486,11 +467,7 @@ private struct TaskLiveActivityLockScreen: View {
                         )
                     }
 
-                    if context.state.isFocusSession {
-                        Text("\(context.state.focusPhaseTitle) \(context.state.isFocusPaused ? "일시정지" : "중")")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    } else {
+                    if !context.state.isFocusSession {
                         Text(context.state.progressText)
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .monospacedDigit()
@@ -518,10 +495,7 @@ private struct TaskLiveActivityLockScreen: View {
         // A known opaque surface keeps accent controls readable over any wallpaper.
         .background(theme.surface)
         .activityBackgroundTint(theme.surface)
-        .widgetURL(
-            context.state.focusSessionID.flatMap(PlanBaseDeepLink.focusURL(sessionID:))
-                ?? PlanBaseDeepLink.boardTodayURL()
-        )
+        .widgetURL(PlanBaseDeepLink.boardTodayURL())
     }
 
     private var redactedTitle: String {
@@ -534,46 +508,7 @@ private struct TaskLiveActivityActions: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            if let focusSessionID = context.state.focusSessionID,
-               let focusRevision = context.state.focusRevision {
-                if context.state.isFocusPaused {
-                    Button(intent: ResumePlanBaseFocusIntent(
-                        sessionID: focusSessionID,
-                        revision: focusRevision
-                    )) {
-                        TaskLiveActivityActionLabel(
-                            systemImage: "play.fill",
-                            themeID: context.state.themeID
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(context.state.isBreakTime ? "휴식 계속" : "다시 집중")
-                } else {
-                    Button(intent: PausePlanBaseFocusIntent(
-                        sessionID: focusSessionID,
-                        revision: focusRevision
-                    )) {
-                        TaskLiveActivityActionLabel(
-                            systemImage: "pause.fill",
-                            themeID: context.state.themeID
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(context.state.focusPhaseTitle) 일시정지")
-                }
-
-                Button(intent: StopPlanBaseFocusIntent(
-                    sessionID: focusSessionID,
-                    revision: focusRevision
-                )) {
-                    TaskLiveActivityActionLabel(
-                        systemImage: "stop.fill",
-                        themeID: context.state.themeID
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(context.state.isBreakTime ? "휴식 건너뛰기" : "집중 마치기")
-            } else if context.state.hasNextTask {
+            if !context.state.isFocusSession && context.state.hasNextTask {
                 Button(intent: AdvancePlanBaseTaskIntent(
                     taskID: context.state.taskID,
                     taskSessionID: context.state.taskSessionID
@@ -792,22 +727,6 @@ private struct TaskLiveActivityTheme {
         requiresCompletionConfirmation: false,
         elapsedTimerStartedAt: Date().addingTimeInterval(-36_000),
         themeID: "roseLilac"
-    )
-    PlanBaseTaskActivityAttributes.ContentState(
-        taskSessionID: "preview-paused-focus",
-        taskID: UUID(),
-        title: "기획서 작성",
-        completedCount: 0,
-        totalCount: 0,
-        hasNextTask: false,
-        requiresCompletionConfirmation: false,
-        elapsedTimerStartedAt: Date().addingTimeInterval(-600),
-        themeID: "roseLilac",
-        focusSessionID: UUID(),
-        focusRevision: 1,
-        focusPhaseRawValue: "focus",
-        focusRunStateRawValue: "paused",
-        focusRemainingSecondsAtPause: 300
     )
 }
 #endif

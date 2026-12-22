@@ -44,8 +44,8 @@ scripts/                    # 빌드와 CloudKit 검증 스크립트
 코어에 두지 않는다. 배포된 SwiftData 모델의 모듈 정체성을 유지하기 위해
 `PlanBaseCore`가 `EasyTaskCore`를 다시 노출한다.
 
-- SwiftData 모델: `Task`, `TaskChecklistItem`, `CalendarEvent`, `TaskTemplate`, `TaskTemplateItem`, `TemplatePlacement`, `DailyReview`, `DiaryBlock`, `DiaryAttachment`, `Memo`, `MemoDrawing`, `MemoChecklistItem`, `TaskCompletionActivity`, `TaskProgressEvent`, `FocusSession`
-- 저장소 구성: 동결된 `EasyTaskSchemaV1`~`V10`, 현재 `EasyTaskSchemaV11`, `EasyTaskMigrationPlan`, `PlanBaseContainerFactory`
+- SwiftData 모델: `Task`, `TaskChecklistItem`, `CalendarEvent`, `TaskTemplate`, `TaskTemplateItem`, `TemplatePlacement`, `DailyReview`, `DiaryBlock`, `DiaryAttachment`, `Memo`, `MemoDrawing`, `MemoChecklistItem`, `TaskCompletionActivity`, `TaskProgressEvent`, `FocusSession`, `SavedTaskCategory`, `SavedTaskRemoval`
+- 저장소 구성: 동결된 `EasyTaskSchemaV1`~`V11`, 현재 `EasyTaskSchemaV12`, `EasyTaskMigrationPlan`, `PlanBaseContainerFactory`
 - 데이터 무결성: `DataIntegrityService`
 - 저장 명령 경계: `PersistenceCommandService`의 명시적 save/rollback
 - 동기화 상태: `CloudKitSyncMonitor`, 이벤트별 진행·오류 추적
@@ -54,12 +54,13 @@ scripts/                    # 빌드와 CloudKit 검증 스크립트
 - 기록 조회: `ArchiveQueryRules`, `ArchiveFilter`, `ArchiveQuerySession`
 - 활동 통계: `ActivityOverviewSession`, 별도 ModelContext의 `ActivityOverviewReader`
 - 화면 갱신: `PersistenceViewRevision`, `VisibleDataRefresh`, `planBaseContentIsActive`
-- 집중 모드: `FocusSessionService`, `FocusActiveSessionStore`, 공용 `FocusModeView`·`FocusTaskChecklistView`
+- 저장한 작업과 분류는 `SavedTaskLibraryService`, `SavedTaskCategoryService`, `SavedTaskBoardActions`와 공용 화면에서 처리한다.
+- `FocusSessionService`와 `LegacyFocusRetirement`는 이전 버전의 기록과 활성 상태 정리를 담당한다.
 - 메모: `MemoRules`, `MemoService`, `MemoContentService`, `MemoQuerySession`, `MemoEditorSession`
 - 템플릿 규칙: `TemplateService`, `TemplateListRules`
 - 캘린더 이벤트 계산: `CalendarEventTimeline`
 - 위젯 계약: `CalendarWidgetSnapshot`, `CalendarWidgetSnapshotStore`, `LockScreenWidgetRules`, `PlannerWidgetRules`, `PlanBaseDeepLink`
-- 백업: JSON V1~V2 호환 `BackupCodec`, 이미지·Task 알림·체크리스트·복합 메모·진행 이벤트·집중 기록·빠른 입력어를 포함하는 V10 `BackupPackageCodec`(V2~V10 읽기 호환)
+- `BackupCodec`은 JSON V1~V3을, `BackupPackageCodec`은 패키지 V2~V11을 읽는다. V11은 연결·분류·삭제 표식과 이전 집중 기록을 포함한다.
 - 회고 첨부: `DiaryAttachmentService`, 레거시 입력용 `DiaryImageFileStore`
 - 한국 특일: 코드 내 기본 목록을 사용하고, 번들에 `SpecialDays.kr.json`이 있으면 이를 우선 사용
 - 테마 토큰: `AppTheme`, `CalendarEventPalette`
@@ -114,7 +115,7 @@ watchOS 10은 `WatchCompanionView`에서 로컬 목록·outbox·타이머를 관
 `WatchCompanionBridge`/`WatchCompanionService`를 통해 저장한다. 아래 독립 CloudKit 경로는
 watchOS 11 이상에 적용한다. 상세 전송·충돌·실기기 인수 절차는 [Watch 운영 문서](WATCHOS.md)를 따른다.
 
-- `PlanBase-watchOS`는 `PlanBaseContainerFactory`로 같은 V11 private CloudKit 저장소를 열어
+- `PlanBase-watchOS`는 `PlanBaseContainerFactory`로 같은 V12 private CloudKit 저장소를 열어
   iPhone 연결 없이 오늘 작업·일정을 조회하고 작업을 생성하거나 상태를 변경한다.
 - 상태 변경은 `PersistenceCommandService`와 `TaskLifecycleService` 경계를 그대로 사용해
   완료 활동과 진행 이벤트를 함께 기록한다.
@@ -169,7 +170,7 @@ Live Activity처럼 시스템이 배경 밝기를 정하는 화면에는 `accent
 - CloudKit container: `iCloud.com.soraul2.easytask`
 - App Group: `group.com.soraul2.easytask`
 - 백업 UTI와 확장자: `com.soraul2.easytask.backup-package`, `.easytaskbackup`
-- 동결된 SwiftData 타입: `EasyTaskSchemaV1`~`V10`, 현재 `EasyTaskSchemaV11`, `EasyTaskMigrationPlan`
+- 동결된 SwiftData 타입: `EasyTaskSchemaV1`~`V11`, 현재 `EasyTaskSchemaV12`, `EasyTaskMigrationPlan`
 - 레거시 저장소·이미지 이관에 사용되는 기존 폴더와 marker 이름
 
 이 값들은 [PlanBaseCompatibility.swift](../shared/Core/Persistence/PlanBaseCompatibility.swift)와
@@ -177,16 +178,17 @@ Live Activity처럼 시스템이 배경 밝기를 정하는 화면에는 `accent
 
 ## 데이터 흐름
 
-V11은 `TaskTemplate`만 새 타입으로 교체하고 선택 필드 `quickEntryAlias`를 추가한다.
+V12는 `Task`와 `TaskTemplate`을 새 타입으로 교체하고 `SavedTaskCategory`와 `SavedTaskRemoval`을 추가한다.
+V11의 `quickEntryAlias`를 그대로 사용한다.
 `SavedTaskShortcutRules`가 정규화·검색·정확한 일치를 담당하고, 양 플랫폼은 공용
 controller와 후보 UI를 사용한다. 정확한 입력어 하나 또는 명시적으로 선택한 후보만
 작업을 생성한다. 동기화로 같은 입력어가 생겨도 자동 삭제하거나 임의 선택하지 않는다.
 후보는 `/` 진입 시 불러오고 저장 알림·동기화 이벤트 및 제출 시 다시 확인한다.
-백업 V10은 입력어를 포함하며, 이전 DTO의 필드 부재는 현재 입력어 보존,
+백업 V10부터 입력어를 포함하며, 이전 DTO의 필드 부재는 현재 입력어 보존,
 새 DTO의 빈 문자열은 명시적 해제를 의미한다.
 
-1. iOS, macOS와 watchOS 11 이상 앱은 `PlanBaseContainerFactory`에서 같은 V11 스키마와 private CloudKit 설정을 사용하는 컨테이너를 생성한다.
-2. 저장소는 V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10 → V11 순서로 이동하며 이미 배포된 V1~V10 정의는 수정하지 않는다.
+1. iOS, macOS와 watchOS 11 이상 앱은 `PlanBaseContainerFactory`에서 같은 V12 스키마와 private CloudKit 설정을 사용하는 컨테이너를 생성한다.
+2. 저장소는 V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10 → V11 → V12 순서로 이동하며 이미 배포된 V1~V11 정의는 수정하지 않는다.
    TemplatePlacement 도입 전의 초기 macOS 저장소는 별도 레거시 브리지를 거친다.
 3. 앱 시작 시 무결성 정리를 하나의 저장 명령으로 실행하고, 레거시 이미지 이관 뒤 seed와 lazy archive 규칙을 실행한다.
 4. 사용자는 칸반에서 날짜별 작업을 추가하고 상태를 변경한다.
@@ -203,8 +205,8 @@ controller와 후보 UI를 사용한다. 정확한 입력어 하나 또는 명�
 7. 회고는 날짜별 `DailyReview`로 저장되고 기록 탭에서 완료 작업과 함께 검색된다.
 8. 새 회고 이미지는 `DiaryAttachment.data`에 external storage로 저장되고 파일명 필드는 이관 입력으로만 사용한다.
 9. 메모는 날짜·Task·회고와 독립적으로 글 메모·체크리스트를 작성하며 600ms 자동 저장과 상단 고정을 제공한다. 이전 버전의 필기는 읽기 전용으로 보존한다.
-10. 백업 V10은 `manifest.json`, `records.json`, `attachments/`로 구성된 `.easytaskbackup` 패키지이며 V2~V10을 읽는다.
-11. 활성 Focus는 기기별 App Group snapshot으로 복원한다. iPhone은 Live Activity, macOS는 플로팅 창, Watch는 전용 화면과 컴플리케이션으로 같은 기기의 상태를 표시하며 종료 구간만 `FocusSession`으로 저장·동기화한다.
+10. 백업 V11은 `manifest.json`, `records.json`, `attachments/`로 구성된 `.easytaskbackup` 패키지이며 V2~V11을 읽는다.
+11. 각 기기에서 이전 버전이 남긴 타이머만 한 번 종료 처리한다. 저장된 `FocusSession`은 기록·백업·동기화에 유지한다.
 12. `Task.reminderAt`이 알림 원본이자 설정 기록이고 iPhone의 pending notification은 재생성 가능한 로컬 캐시다.
     미완료 미래 알림만 예약한다. 완료 전환은 값을 보존하되 미래 알림일 때 확인창을 표시하고,
     저장 성공 직후 신규·레거시 식별자의 pending/delivered 요청을 제거한다. 재개 시 미래 값만 다시 예약한다.
@@ -242,7 +244,7 @@ controller와 후보 UI를 사용한다. 정확한 입력어 하나 또는 명�
 iOS 루트는 선택한 탭에 `planBaseContentIsActive`를 전달한다. 좁은 캘린더의 월간·상세 전환도
 같은 활성 상태를 사용한다. 탭마다 화면 계층을 유지해 편집 세션·검색·선택 날짜·스크롤 상태를 보관한다.
 
-- `planBaseStartupContext`는 iPhone·iPad, Mac 기본 창과 집중 창에 초기 준비를 마친
+- `planBaseStartupContext`는 iPhone·iPad, Mac 기본 창에 초기 준비를 마친
   동일한 화면용 ModelContext를 전달한다. SwiftUI의 `modelContainer`도 기본 컨텍스트를
   설정하므로 명시한 화면 컨텍스트를 뷰에 더 가까운 위치에 주입한다. 이렇게 해야
   앱 시작 시 연결한 Watch·인텐트와 화면 관찰자가 동일한 저장 알림을 받는다.
@@ -284,21 +286,38 @@ import 후 무결성 수렴 규칙을 바꾸지 않는다. 이전 측정은
 [2026-09-28 결과](plans/active/TAB_RESPONSIVENESS_AND_FOCUS_2026_09_28_RESULTS.md),
 가져오기와 기록 화면의 후속 측정은 [P0~P3 결과](plans/active/PLANBASE_P0_P3_RESULTS.md)를 참조한다.
 
-## Focus 화면
+## 저장한 작업과 날짜별 카드
 
-iOS의 잠금화면 Focus 명령은 화면 생성 여부와 관계없이 일시정지·재개·종료 뒤
-`FocusNotificationScheduler`를 직접 실행해 종료 알림을 취소하거나 새 deadline으로 예약한다.
-Live Activity 갱신은 그다음에 처리하며, 화면의 snapshot 알림 구독에도 동일한 재조정 경로를 유지한다.
+- `TaskTemplate.id`가 원본의 논리 ID다. `savedItemId`가 실제 내용을 가진 `TaskTemplateItem`을 지정한다.
+  `Task.savedTaskId`가 원본을 참조한다. `sourceTemplateItemId`는 적용 당시의 항목 출처이며 배치 해제 뒤에도 유지한다.
+  등록·해제는 `listingUpdatedAt`, 분류는 `categoryUpdatedAt`, 카드 연결은 `savedLinkUpdatedAt`으로 순서를 판정한다.
+  연결을 바꿀 때 `Task.updatedAt`을 그대로 두어 완료 실행 취소와 편집 충돌 검사를 보호한다.
+- 카드를 처음 저장할 때 같은 카드에서 생성한 원본과 항목은 각각 동일한 논리 ID를 얻는다. 물리 ID는 별도로 부여한다.
+  기존 카드의 제목으로 자동 연결하지 않는다. `setSaved`는 목표 상태와 사용자가 본 원본·항목·버전을 다시 확인한다.
+  원본 추가와 연결은 한 번에 저장한다. 이후 날짜별 카드는 본문·체크리스트를 복사하고, 알림·상태·진행·완료 기록은 복사하지 않는다.
+- 보관함 전용 원본과 일반 묶음을 분리한다. 구버전 단일 항목 템플릿은 실제 사용 시 해당 항목을 겸용으로 고정한다.
+  해제하면 같은 원본을 보는 모든 카드와 빠른 입력에서 제외한다. 명시적 삭제만 `SavedTaskRemoval`로 기록한다.
+  미도착 항목은 대기 상태로 유지한다. 삭제된 전용 원본의 본문을 새 백업에 다시 포함하지 않는다.
+- 분야와 세부 분류는 최대 두 단계다. 기본 제안은 선택할 때 고정된 ID로 저장한다.
+  상위 분야 필터는 직속·하위 작업을 모두 포함한다. 분류 삭제 시 해제된 원본도 같이 옮기고
+  늦게 도착한 변경은 삭제 표식의 `replacementId`를 따라 처리한다.
+- 보드는 표시할 카드의 원본과 항목만 묶어서 조회한다. 보관함은 정렬된 값 목록에서 검색·즐겨찾기·분류를 함께 적용한다.
+  추가 여부는 시트 수명 안에서 날짜와 원본 ID 조합으로 구분한다. 같은 날 반복하려면 ‘한 번 더 추가’를 선택한다.
+- 입력어 후보를 선택하면 표시했던 원본 항목 ID를 실행 직전에 다시 검증한다. 해제된 원본의
+  입력어를 다른 작업에서 쓰고 있다면 원래 입력어를 유지한다. 다시 등록할 때 충돌을 확인한
+  사용자가 동의한 경우에만 재등록하는 원본의 입력어를 비운다. 충돌이 이미 풀렸다면 보존한다.
 
-iPhone·iPad·Mac의 공용 `FocusModeView`는 사용 가능한 폭·높이에 따라 타이머 크기를 정한다.
-접근성 글꼴 또는 지름 220pt 미만에서는 원형 대신 텍스트를 표시하고, 초 단위 `TimelineView`는
-타이머 부분에만 적용한다. 활성 타이머는 기기 로컬 snapshot, 종료 구간은 `FocusSession`이라는
-기존 저장 의미를 유지한다.
+## 이전 집중 기록
 
-준비·집중 화면의 `FocusTaskChecklistView`는 선택 작업에 연결된 항목만 조회한다. 동기화 중
-같은 논리 ID가 여럿이면 기존 최신 `(updatedAt, instanceID)` 기준으로 대표를 표시하며,
-체크 변경은 `PersistenceCommandService.perform`으로 저장하고 실패 시 rollback·오류를 표시한다.
-전체 체크 완료가 Task를 자동 완료시키지는 않는다. Watch는 별도 `WatchFocusView`를 사용한다.
+앱의 저장소가 열린 뒤 기기별 활성 상태와 종료 초안을 확인한다. 기한이 지난 집중은 마감 시각에 종료하고,
+진행·정지 중인 집중은 최초 정리 시각을 고정해 양수 구간만 저장한다. 휴식이나 0초 구간은 기록을 만들지 않는다.
+이전 파일과 물리 ID가 충돌하거나 저장에 실패하면 파일을 보존하고 다시 시도할 수 있다.
+저장 후 세션·물리 ID·revision을 다시 확인한 뒤 같은 파일만 지운다. 일반 작업의 상태나 진행 이력은 변경하지 않는다.
+
+이전 집중 알림과 토큰만 정리하고, 이미 발급된 집중 인텐트는 명령을 실행하지 않는다.
+`TaskLiveActivityCoordinator`는 남아 있는 집중 전용 카드를 종료하고 보드의 일반 작업 표시를 이어 간다.
+과거 구간은 양수 기록이 있는 날짜에 ‘이전 집중 기록’으로 따로 표시한다.
+Watch 기기와 iPhone의 전송 경로는 [Watch 운영 문서](WATCHOS.md)를 따른다.
 
 ## 무결성 규칙
 
@@ -344,21 +363,21 @@ iOS와 macOS의 기록 메뉴에서 **숨겨진 기록 복구**를 연다. 별�
 - 누락되거나 손상된 기존 파일은 참조를 지우지 않고 다음 실행에서 재시도하며, 모두 옮긴 회고만 레거시 참조를 정리한다.
 - 기존 이미지가 10개를 넘으면 처음 10개까지만 옮기고 초과 참조는 보존한다. 배열과 block-only 참조를 함께 표시하며 미해결 레거시 항목은 삭제해 백업 차단을 해소할 수 있다.
 - 미해결 레거시 항목이 남은 동안 canonical 이미지 추가·삭제는 잠그고, 마지막 항목을 정리해 저장할 때 기존 메타데이터와 이미지 블록을 제거한다.
-- 백업 V10은 records와 각 첨부의 크기·SHA-256, MIME, Task/체크리스트 참조, 메모·필기·메모 체크리스트·진행 이벤트·집중 기록 식별자와 빠른 입력어 무결성을 전부 확인한 뒤 비파괴 병합한다.
+- 백업 V11은 records와 각 첨부의 크기·SHA-256, MIME, Task/체크리스트 참조, 메모·필기·메모 체크리스트·진행 이벤트·집중 기록 식별자와 빠른 입력어 무결성을 전부 확인한 뒤 비파괴 병합한다.
 - 회고가 대표 ID로 재연결된 첨부는 병합 전 공통 부분집합과 병합 후 전체 incoming 부분집합의 상대 순서가 일치해야 한다.
 - 다만 로컬 첨부가 백업 후보보다 최신이면 해당 후보는 과거 순서 검증에서 제외해 최신 로컬 정렬을 보존한다.
 - `.easytaskbackup`은 `public.package` 계열의 고정 UTI로 등록해 Finder와 파일 패널에서 하나의 패키지로 다룬다.
 - `BackupTransferService`는 저장된 사진의 개수와 총 바이트를 100건씩 조회해 내보내기 전에 표시한다. 사진 제외 시 원본은 건드리지 않으며 회고 본문은 내보낸다. 글과 필기 등 별도 메타데이터 용량은 사진 용량에 포함되지 않는다.
-- 원본 총량 200MiB까지는 일반 패키지 V10을 쓴다. 초과하면 `BackupArchive`가 동일한 V10 기록과 전체 목록을 유지하고 사진은 최대 200MiB씩 나눠 `part-000001`부터 저장한다. `volumes.json`에는 분할 형식 버전, 전체 백업 UUID, 총 묶음 수, 목록 해시와 순번을 담는다. 각 사진은 한 묶음에 온전히 남는다. 분할본을 지원하는 앱에서 패키지 전체를 선택해야 한다.
+- 원본 총량 200MiB까지는 일반 패키지 V11을 쓴다. 초과하면 `BackupArchive`가 동일한 V11 기록과 전체 목록을 유지하고 사진은 최대 200MiB씩 나눠 `part-000001`부터 저장한다. `volumes.json`에는 분할 형식 버전, 전체 백업 UUID, 총 묶음 수, 목록 해시와 순번을 담는다. 각 사진은 한 묶음에 온전히 남는다. 분할본을 지원하는 앱에서 패키지 전체를 선택해야 한다.
 - 사진을 읽는 컨텍스트는 원본 한 장을 읽고 해제한다. 전용 작업자는 임시 패키지를 다시 열어 모든 파일을 검증한 뒤 같은 볼륨에서 원자적으로 교체한다. iOS는 검증된 패키지를 시스템 파일 선택기에 넘긴다. 최종 외부 위치의 실제 복사는 파일 제공자가 담당한다.
-- 가져오기는 분할본의 누락·중복·다른 묶음 혼입을 검사하고 병합 시 본문과 사진을 다시 대조한다. 한 번 저장하기 직전 취소와 경쟁 저장 여부를 확인한다. 기존 패키지 V2~V10 및 JSON V1·V2도 읽을 수 있다. JSON의 이미지 참조는 원본을 포함하지 않으므로 누락 파일을 보고하고 결정적 `instanceID`로 병합한다.
+- 가져오기는 분할본의 누락·중복·다른 묶음 혼입을 검사하고 병합 시 본문과 사진을 다시 대조한다. 한 번 저장하기 직전 취소와 경쟁 저장 여부를 확인한다. 기존 패키지 V2~V11 및 JSON V1~V3도 읽을 수 있다. JSON의 이미지 참조는 원본을 포함하지 않으므로 누락 파일을 보고하고 결정적 `instanceID`로 병합한다.
 
 ### 비밀번호가 있는 백업
 
 - 같은 확장자 안에서 `protection.bin`의 `PBEX` 네 바이트, 버전 1 한 바이트, 무작위 salt 16바이트로 보호 형식을 구분한다. 비밀번호는 한글 정규화 NFC 뒤 UTF-8로 처리한다. Apple CommonCrypto의 PBKDF2-HMAC-SHA256에 버전별 고정 반복 횟수 600,000을 적용해 256비트 키를 얻는다. 파일이 반복 횟수를 정할 수 없다. [OWASP의 PBKDF2 설정 참고](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2).
 - [Apple CryptoKit AES.GCM](https://developer.apple.com/documentation/cryptokit/aes/gcm)으로 목록, 본문, 묶음 표식과 사진을 각각 암호화한다. 각 파일의 결합 형식은 12바이트 난수 nonce, 암호문, 16바이트 태그 순서다. 추가 인증 데이터는 `PlanBase backup`의 UTF-8과 0바이트 하나, 원래 헤더, 패키지 내부 상대 경로의 UTF-8을 순서대로 붙인다. 패키지 이름은 바꿀 수 있다. 내부 파일명과 위치를 바꾸면 검증에 실패한다. 파일 수, 대략적인 크기와 묶음 구조는 공개된다.
 - 보호된 패키지의 `manifest.bin`, `records.bin`, `volumes.bin`과 `asset-N.bin`에는 암호문을 바로 쓴다. 원본 파일명, UUID, 사진과 메모는 공개 이름이나 평문 임시 파일에 쓰지 않는다. 인증에 성공한 메모리 안의 내용에 기존 형식·용량·이미지·연결 검증을 적용한다. 앱은 비밀번호나 복구 키를 저장하지 않는다. 비밀번호를 잊으면 파일을 복구할 수 없다. 보호를 끈 일반 파일은 별도 비밀번호 없이 열 수 있다.
-- 가져오기는 인증과 검증을 마친 뒤 확인받은 집중 세션의 종료 기록과 가져온 자료를 함께 저장한다. 중간에 타이머가 바뀌면 중단한다. 성공 뒤 같은 타이머만 지운다. 타이머 파일 정리에 실패하면 사용자에게 별도로 안내한다.
+- 백업 가져오기 전에 잔여 집중 상태를 정리한다. 저장 직전 새 상태가 발견되면 병합을 중단하고 재시도를 안내한다. 기존 백업의 알림·기록을 유지하며, 구형 DTO에 없는 선택 필드가 새 연결·분류·해제를 덮어쓰지 않도록 한다.
 
 ## 초기 macOS 저장소 브리지
 
@@ -377,7 +396,7 @@ iOS와 macOS의 기록 메뉴에서 **숨겨진 기록 복구**를 연다. 별�
 
 ## 현재 MVP 범위
 
-- V11 버전 스키마를 사용하며 앱 타겟은 private CloudKit 저장소를 사용한다.
+- V12 버전 스키마를 사용하며 앱 타겟은 private CloudKit 저장소를 사용한다.
 - 공통 컨테이너는 `iCloud.com.soraul2.easytask`이며 iOS, macOS와 watchOS가 같은 컨테이너를 명시적으로 선택한다.
 - 테스트, 파일 마이그레이션, 복구 도구는 기본 로컬 저장 모드를 유지해 CloudKit에 접근하지 않는다.
 - CloudKit import가 성공적으로 끝나면 공통 무결성 정리를 실행하고, 동기화 모드에서는 Debug 샘플 데이터를 만들지 않는다.
@@ -386,7 +405,7 @@ iOS와 macOS의 기록 메뉴에서 **숨겨진 기록 복구**를 연다. 별�
 - iOS는 iPhone 우선이며 상태 필터와 상태 슬라이더를 중심으로 작업을 변경한다.
 - 양 플랫폼 작업 상세는 제목, 보드 날짜, 상태, 메모, 우선순위, 예상 시간, 태그와 선택형 체크리스트를 편집한다.
 - iOS는 현재 보드에서 작업을 편집·제외해 템플릿으로 저장하고 검색, 즐겨찾기, 적용, 삭제할 수 있다.
-- 기본 내보내기는 이미지 원본, Task 알림·체크리스트·복합 메모·진행 이벤트·집중 기록·빠른 입력어를 포함한 백업 V10이며 패키지 V2~V10과 JSON V1~V2는 가져오기 호환 경로로 유지한다.
+- 기본 내보내기는 이미지 원본, Task 알림·체크리스트·복합 메모·진행 이벤트·집중 기록·빠른 입력어를 포함한 백업 V11이며 패키지 V2~V11과 JSON V1~V3은 가져오기 호환 경로로 유지한다.
 - Board는 선택일·이월·겹침 이벤트 쿼리를 분리하고 다음 순서를 데이터베이스 최대값으로 계산한다.
 - Calendar는 표시 월의 적응형 5/6주 범위(최대 42일) 이벤트·배치만 조회하며 관계 삭제는 이벤트/배치 ID로 필요한 작업만 조회한다.
 - iOS·macOS 일정 편집기는 열 때의 `CalendarEventEditSnapshot`을 값으로 보관한다. `CalendarEventEditing`은 저장할 때 같은 논리 ID의 전체 버전에서 활성 대표를 다시 선택하고 물리 ID와 저장 행을 대조한다. 이름·기간·메모·색상을 각각 비교하며 기간은 두 날짜와 두 날짜 키를 함께 변경한다. 서로 다른 편집은 합치고, 같은 항목의 상이한 편집과 삭제·비활성화·대표 교체는 초안을 유지한 채 알려 준다. 사용자는 최신 내용을 확인하거나 작업 연결 없이 새 일정으로 저장할 수 있다. 삭제는 확인할 때와 실행할 때의 일정이 같고 활성 대표가 한 건일 때만 작업 연결 해제와 함께 저장한다.
@@ -404,9 +423,8 @@ iOS와 macOS의 기록 메뉴에서 **숨겨진 기록 복구**를 연다. 별�
 ## 현재 배포 상태와 다음 단계
 
 최신 배포 버전·확인 범위는 [문서 지도](README.md)와 해당 배포 기록을 따른다.
-현재 소스는 V11·백업 package V10을 사용한다. 최근 탭 반응성·Focus 개선은 빌드·업로드까지
-확인했으며 기능·성능 실측을 생략했다. 과거 최적화의 측정값을 이 변경의 결과로 사용하지 않는다.
-실제 복합 메모·빠른 입력어·FocusSession·Watch CloudKit 양방향 수렴은 별도의 출시 인수 게이트다.
+현재 소스는 V12·백업 패키지 V11을 사용한다. 운영 CloudKit은 여전히 V11이다.
+새 필드의 Development 검증과 Production 반영, 기능별 기기 간 왕복은 출시 전에 확인한다.
 그 밖의 운영 게이트는 active 계획에 기록된 실제 기기별
 위젯 갤러리·접근성·저휘도 표현, 오프라인 충돌·재설치·iCloud 재로그인 같은 명시적
 수동 인수 시나리오다.
@@ -433,7 +451,7 @@ Task 1회성 알림의 V4 스키마, iOS 예약 수명주기와 검증 순서는
   `PersistenceCommandService`와 `TaskLifecycleService`로 작업과 진행 이벤트를 함께 저장한다.
   기존 정적 위젯의 token 없는 시작은 ‘다른 doing 없음’ 정책을 그대로 적용한다.
 - `TaskLiveActivityCoordinator`는 오늘 미완료 후보가 있으면 하나의 Activity를 생성·갱신한다.
-  Focus/휴식이 우선하며 모든 후보가 없어지면 즉시 종료한다. ContentState의 todo는 타이머 대신
+  모든 후보가 없어지면 즉시 종료한다. ContentState의 todo는 타이머 대신
   할 일과 시작 버튼을 표시한다. 기존 payload의 `updatedAt` wire key와 상태 필드 누락 호환성을 유지한다.
 - Activity 수명은 작업 시작 시각이 아니라 Activity 생성 시각으로 계산한다. `TaskLiveActivityLifetimeStore`는
   앱의 종료를 먼저 기록하고, 관찰된 수명 만료와 원인 불명 사라짐을 분리한다. ActivityKit은 해제 주체를

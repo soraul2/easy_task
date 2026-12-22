@@ -6,12 +6,11 @@ import Foundation
 enum TaskActivityTimerPresentation: Hashable, Sendable {
     case todo
     case elapsed(startedAt: Date)
-    case countdown(interval: ClosedRange<Date>)
-    case paused(remainingSeconds: TimeInterval)
+    case retired
     case invalid(Reason)
 
     enum Reason: String, Hashable, Sendable {
-        case invalidStart, incompleteFocus, invalidFocusState, invalidDeadline, invalidRemainingTime
+        case invalidStart
     }
 }
 
@@ -107,47 +106,19 @@ struct PlanBaseTaskActivityAttributes: ActivityAttributes {
 
         var isTodo: Bool { !isFocusSession && taskStatusRawValue == "todo" }
 
+        // Retain the old wire keys so a partially decoded timer cannot become
+        // an actionable task. The app ends these activities on reconciliation.
         var isFocusSession: Bool {
-            focusSessionID != nil && focusRevision != nil
-        }
-
-        var isFocusPaused: Bool {
-            focusRunStateRawValue == "paused"
+            taskSessionID.hasPrefix("focus:") || focusSessionID != nil || focusRevision != nil
+                || focusPhaseRawValue != nil || focusRunStateRawValue != nil
+                || focusDeadline != nil || focusRemainingSecondsAtPause != nil
         }
 
         var timerPresentation: TaskActivityTimerPresentation {
-            // Partially decoded Focus metadata must not silently become an ordinary stopwatch.
-            let hasFocusMetadata = focusSessionID != nil || focusRevision != nil
-                || focusPhaseRawValue != nil || focusRunStateRawValue != nil
-                || focusDeadline != nil || focusRemainingSecondsAtPause != nil
-            if !hasFocusMetadata, isTodo { return .todo }
-            guard elapsedTimerStartedAt.timeIntervalSinceReferenceDate.isFinite else {
-                return .invalid(.invalidStart)
-            }
-            guard hasFocusMetadata else { return .elapsed(startedAt: elapsedTimerStartedAt) }
-            guard focusSessionID != nil, let focusRevision, focusRevision > 0,
-                  focusPhaseRawValue == "focus" || focusPhaseRawValue == "breakTime" else {
-                return .invalid(.incompleteFocus)
-            }
-            switch focusRunStateRawValue {
-            case "running":
-                guard let focusDeadline, focusDeadline.timeIntervalSinceReferenceDate.isFinite,
-                      // Early 27.2 betas do not provide Foundation's new Date >= symbol.
-                      focusDeadline.timeIntervalSinceReferenceDate >= elapsedTimerStartedAt.timeIntervalSinceReferenceDate,
-                      focusRemainingSecondsAtPause == nil else {
-                    return .invalid(.invalidDeadline)
-                }
-                // The native countdown clamps at the upper bound, even after the deadline.
-                return .countdown(interval: elapsedTimerStartedAt...focusDeadline)
-            case "paused":
-                guard focusDeadline == nil, let remaining = focusRemainingSecondsAtPause,
-                      remaining.isFinite, remaining >= 0, remaining < Double(Int64.max) else {
-                    return .invalid(.invalidRemainingTime)
-                }
-                return .paused(remainingSeconds: remaining)
-            default:
-                return .invalid(.invalidFocusState)
-            }
+            if isFocusSession { return .retired }
+            if isTodo { return .todo }
+            guard elapsedTimerStartedAt.timeIntervalSinceReferenceDate.isFinite else { return .invalid(.invalidStart) }
+            return .elapsed(startedAt: elapsedTimerStartedAt)
         }
 
         var timerIdentity: TaskActivityTimerIdentity {
