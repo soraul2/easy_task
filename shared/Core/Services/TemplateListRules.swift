@@ -23,6 +23,16 @@ public enum TemplateListRules {
         query: String,
         scope: TemplateListScope = .all
     ) -> [TaskTemplate] {
+        // The original scope picker searches globally when text is entered.
+        matching(templates, items: items, query: query,
+                 favoritesOnly: scope == .favorites && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                 category: .all, categories: [:])
+    }
+
+    static func matching(
+        _ templates: [TaskTemplate], items: [TaskTemplateItem], query: String,
+        favoritesOnly: Bool, category: SavedTaskCategoryFilter, categories: [UUID: SavedTaskCategoryInfo]
+    ) -> [TaskTemplate] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var matchingTemplateIDs: Set<UUID> = []
         if !trimmedQuery.isEmpty {
@@ -35,9 +45,14 @@ public enum TemplateListRules {
         return templates
             .filter { template in
                 guard template.supersededAt == nil, !template.isLibraryOnly else { return false }
-                if trimmedQuery.isEmpty { return scope == .all || template.isFavorite }
+                if favoritesOnly && !template.isFavorite { return false }
+                let info = template.categoryId.flatMap { categories[$0] }
+                guard category.includes(template.categoryId, parentID: info?.parentID) else { return false }
+                if trimmedQuery.isEmpty { return true }
                 return template.name.localizedCaseInsensitiveContains(trimmedQuery)
                     || matchingTemplateIDs.contains(template.id)
+                    || SavedTaskCategoryInfo.label(id: template.categoryId, path: info?.path)
+                        .localizedCaseInsensitiveContains(trimmedQuery)
             }
             .sorted(by: sort)
     }

@@ -478,6 +478,10 @@ class Run:
                 "testMemoLegacyDrawingSurvivesTextAndChecklistEdits",
                 "testSavedTaskEditorSwipeAndCancelProtectDraft",
                 "testTemplateCreateEditDiscardAndApply",
+                "testTemplateCategoryFilterCreationAndPlacement",
+                "testBoardTemplateCategoryIsAvailableForCalendarPlacement",
+                "testTemplateBulkClassificationSharesCatalogAndCopyKeepsCategory",
+                "testTemplateCategoryChangeAndRemovalKeepTheRoutine",
                 "testTemplateSaveFailureKeepsDraftAndRetries",
                 "testCalendarDayTemplatePlacementSummaryKeepsTasksAtAccessibilityTextSize",
                 "testThemeEmojiLargeTextValidationAndSelection",
@@ -499,6 +503,8 @@ class Run:
                 "testAdaptiveArchiveSelectionSurvivesColumnCollapse",
                 "testAdaptiveArchivePreservesReviewDraftAcrossRotation",
                 "testAdaptiveSavedTaskRetainsCategoryAndSearchAcrossRotation",
+                "testTemplateCategoryFilterCreationAndPlacement",
+                "testTemplateCategoryChangeAndRemovalKeepTheRoutine",
                 "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
                 "testIPadUsesNativeWindowInPortraitAndLandscape",
                 "testArchivePaneBackgroundContinuity",
@@ -530,6 +536,7 @@ class Run:
                 "testSavedTaskShortcutLargeTextPickerAndDuplicateValidation",
                 "testSavedTaskLibraryLargeTextAndSelectedDate",
                 "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
+                "testTemplateBulkClassificationSharesCatalogAndCopyKeepsCategory",
                 "testUXConsecutiveCompletionTargetsAndKeyboard",
             ])
 
@@ -605,6 +612,7 @@ class Run:
         ])
         data = self.package_test(package, "desktop")
         for method in ["desktopBookmarkLayoutsPreserveSavedDefinitionAndDatedTask",
+                       "desktopTemplateCategoriesFitBoardAndCalendarWithoutApplyingTasks",
                        "desktopConflictAndTransferSheetsKeepTheDraftAndOriginal",
                        "desktopWindowsUseTheExplicitStartupContext"]:
             check(f"✔ Test {method}() passed" in data, f"Missing desktop test: {method}")

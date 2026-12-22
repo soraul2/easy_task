@@ -6,20 +6,26 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 
 현재 소스는 앱 1.0, 영속 스키마 `EasyTaskSchemaV12`, 캘린더 위젯 스냅샷 v5,
 백업 패키지 V11과 내부 JSON V3을 사용한다.
-[저장한 작업과 분류](docs/plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)는 빌드 109 이후의 변경이다.
+[TestFlight 1.0 (110)](docs/releases/TESTFLIGHT_BUILD_110.md)에
+[저장한 작업과 분류](docs/plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)를 추가했다.
+2026-12-21 [CloudKit 운영 스키마](docs/CLOUDKIT_SYNC.md)에 필요한 항목을 추가한 뒤
+iPhone·iPad·내장 Watch와 Mac 빌드를 기존 내부 그룹에 배포했다.
+
+**업데이트 순서** — 같은 보관함을 쓰는 모든 기기를 110 이상으로 업데이트한 뒤 원본을 편집하거나 삭제한다.
+구버전에서는 저장 해제한 작업이 계속 보일 수 있다. 빌드 110의 백업은 110 이상에서 복원한다.
 
 - 카드의 책갈피를 누르면 한 번 저장된다. ‘분류하기’에서 일상 › 장보기, 업무 › 회의 같은 분야를 고르거나 직접 만들 수 있다.
 - 원하는 날짜에 ‘저장한 작업’을 열고 분야와 검색으로 찾거나 보드에 `/운동` 같은 지정 입력어를 입력한다. 각 카드는 별도로 수정·완료할 수 있다.
 - 저장을 해제하면 같은 원본을 쓰는 카드의 표시가 함께 바뀐다. 날짜별 작업은 남고 ‘관리 → 저장 해제한 작업’에서 복원할 수 있다.
 - 집중·휴식 타이머를 제거했다. 과거 구간은 기록에서 ‘이전 집중 기록’으로 볼 수 있다. 일반 작업 진행 시간과 알림은 그대로 유지한다.
 
-[빌드 109](docs/releases/TESTFLIGHT_BUILD_109.md)는 iPad에서 시작 중 종료될 수 있는 날짜 비교 문제를 수정했다.
-V12는 [CloudKit 검증 및 운영 반영](docs/CLOUDKIT_SYNC.md)을 거쳐야 하는 미배포 변경이다.
+**개발 중인 템플릿 분류**는 빌드 110 이후의 변경이다. 보드와 캘린더에서 ‘템플릿’을 열면
+저장한 작업과 같은 분야와 세부 분류를 쓸 수 있다. ‘관리 → 여러 템플릿 분류’에서 일괄 이동하거나
+개별 템플릿의 ‘관리 → 분류 변경’에서 하나씩 옮긴다. 분류를 선택하고 만들면 해당 분류가 기본값이 된다.
+일반 템플릿의 분류 이력이 있는 백업은 이 기능을 지원하는 버전에서 복원한다.
 
-CloudKit Production은 V11까지 배포됐다. 2026-12-18 iOS·iPadOS·내장 watchOS와 macOS용
-[TestFlight 1.0 (108)](docs/releases/TESTFLIGHT_BUILD_108.md)을 업로드했다.
-두 플랫폼 모두 기존 내부 그룹(2명)에서 `테스트 중`이며 한국어 안내를 저장했다.
-iPhone·iPad의 기록 화면에서 활동 기록·회고 선택 막대 아래에 보이던 분홍색 띠를 없앴다.
+[빌드 109](docs/releases/TESTFLIGHT_BUILD_109.md)는 iPad에서 시작 중 종료될 수 있는 날짜 비교 문제를 수정했다.
+[빌드 108](docs/releases/TESTFLIGHT_BUILD_108.md)에서는 iPhone·iPad의 기록 화면에서 활동 기록·회고 선택 막대 아래에 보이던 분홍색 띠를 없앴다.
 
 [빌드 107](docs/releases/TESTFLIGHT_BUILD_107.md)에서 First Snow·Pink Frost·Polar Night를 추가했다.
 iPhone·iPad의 Pink Frost 칸반에서
@@ -34,7 +40,7 @@ iPhone·iPad에서 앱이 비활성 상태이거나 글을 입력하는 동안�
 [빌드 104](docs/releases/TESTFLIGHT_BUILD_104.md)에서는 앱 시작 시 날짜 검증과 이전 회고 사진 이관, 작업 진행 기록 조회의 반복 작업을 줄였다.
 [초기 로딩 측정 기록](docs/plans/active/STARTUP_LOADING_2026_12_15.md)에 합성 데이터 조건과 결과를 정리했다.
 
-12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107과 108은 TestFlight용이다.
+12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107~110은 TestFlight용이다.
 무료·한국 한정·수동 출시 설정을 유지한다.
 
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.

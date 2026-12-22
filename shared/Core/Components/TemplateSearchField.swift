@@ -13,9 +13,10 @@ public struct TemplateSearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(AppTheme.secondaryText)
 
-            TextField("템플릿 검색", text: $text)
+            TextField("템플릿·작업·분류 검색", text: $text)
                 .textFieldStyle(.plain)
                 .foregroundStyle(AppTheme.primaryText)
+                .accessibilityIdentifier("template-search")
 
             if !text.isEmpty {
                 Button {

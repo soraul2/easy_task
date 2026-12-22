@@ -70,6 +70,27 @@ func desktopBookmarkLayoutsPreserveSavedDefinitionAndDatedTask() throws {
     #expect(try db.fetchCount(FetchDescriptor<Task>()) == 2)
 }
 
+@Test @MainActor
+func desktopTemplateCategoriesFitBoardAndCalendarWithoutApplyingTasks() throws {
+    _ = NSApplication.shared
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = container.mainContext
+    let category = try #require(SavedTaskCategoryService.load(in: context).first { $0.path == "업무 › 회의" })
+    let routine = try TemplateEditingService.save(original: nil, name: "주간 회의",
+        drafts: [.init(title: "자료 정리", order: 100), .init(title: "회의록 공유", order: 200)],
+        isFavorite: true, category: .category(category.id), in: context)
+    let board = TemplateLibraryView(selectedDate: Date(), currentBoardTasks: []) { _ in
+        Issue.record("Unexpected template application")
+    }
+    let calendar = TemplateLibraryView { _, _ in Issue.record("Unexpected date selection") }
+    try measureSheet(board.frame(width: 920, height: 660), in: container)
+    try measureSheet(calendar.frame(width: 560, height: 680), in: container)
+    try measureSheet(board.environment(\.dynamicTypeSize, .accessibility5), in: container)
+    #expect(try TemplateEditingService.snapshot(id: routine.id, in: context).categoryID == category.id)
+    #expect(try SavedTaskLibraryService.load(in: context).isEmpty)
+    #expect(try context.fetchCount(FetchDescriptor<Task>()) == 0)
+}
+
 /// Compiled with the app's actual editor source in an isolated local package.
 /// No window, live app group, file panel or signed CloudKit container is used.
 @MainActor

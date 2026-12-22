@@ -5,8 +5,8 @@
 - CloudKit 컨테이너: `iCloud.com.soraul2.easytask`
 - 데이터베이스: private database
 - 앱 ID: iOS/macOS Release `com.soraul2.easytask`, macOS Debug `com.soraul2.easytask.macos`, Watch `com.soraul2.easytask.watchkitapp`
-- 현재 소스의 스키마는 `EasyTaskSchemaV12`다. 운영 스키마 변경과 실기기 검증은 대기 중이다.
-- 운영 스키마: V11 Production 배포 완료. 빠른 입력어의 Development 독립 저장소 왕복 검증 완료. 빠른 입력어·FocusSession 실기기 쌍 인수는 대기
+- `EasyTaskSchemaV12`에 필요한 추가 항목을 2026-12-21 Production에 반영했다.
+- Development에서 같은 Mac의 독립 저장소로 V11·V12 왕복을 검증했다. 운영 환경의 실제 기기 간 왕복은 확인이 필요하다.
 
 iOS·macOS·watchOS 앱은 각각의 로컬 SwiftData 복제본을 유지하고 같은 private CloudKit
 컨테이너를 통해 변경을 교환한다. 네트워크가 없어도 로컬 편집은 가능하다.
@@ -65,7 +65,7 @@ Console의 Development 환경에서 기존 V11 record type, `Task.reminderAt`,
 
 ### V12 저장한 작업 변경
 
-다음은 운영 반영 전 확인 항목이다. 로컬 테스트는 아래 서버 검증을 수행하지 않는다.
+서버를 사용하는 검증은 앱의 로컬 테스트와 별도로 진행한다.
 
 1. 기존 타입과 함께 `CD_SavedTaskCategory`와 `CD_SavedTaskRemoval`을 확인한다.
    `Task`의 `savedTaskId`, `savedLinkUpdatedAt`, `sourceTemplateItemId`와
@@ -76,8 +76,42 @@ Console의 Development 환경에서 기존 V11 record type, `Task.reminderAt`,
    같은 논리 ID의 물리 복제본이 수렴한 뒤 원본 수와 날짜별 카드 ID·내용을 비교한다.
 3. V11 앱은 새 목록 상태를 인식하지 못한다. 혼합 버전에서 해제한 작업이 구버전에 보일 수 있다.
    V11의 수정·삭제가 V12의 원본, 날짜별 연결과 기존 집중 기록을 손상시키지 않는지 확인한다.
-4. 서버 변경 목록에서 의도한 추가 필드와 인덱스만 확인한다. 기존 필드·보안 역할이나 `FocusSession`을 제거하지 않는다.
+4. 서버 변경 목록에서 의도한 유형·필드·인덱스만 추가되는지 확인한다. 기존 필드·보안 역할이나 `FocusSession`을 제거하지 않는다.
    Production 반영과 왕복을 확인한 뒤 V12를 쓰는 TestFlight 빌드를 준비한다.
+
+### V12 운영 반영 기록
+
+2026-12-21 17:17 KST에 Apple CloudKit Console에서 Production 배포 완료를 확인했다.
+배포 직전 다시 불러온 비교 결과는 최초 검토한 추가 항목과 일치했다.
+배포 후 운영의 전체 유형 목록과 아래 네 유형의 필드 105개 및 단일 필드 인덱스를 다시 대조했다.
+
+| 유형 | 필드 수 변경 | 추가 인덱스 |
+|---|---|---:|
+| `CD_Task` | 38 → 41 | 8 |
+| `CD_TaskTemplate` | 21 → 30 | 19 |
+| `CD_SavedTaskCategory` | 새 유형 20개 필드 | 30 |
+| `CD_SavedTaskRemoval` | 새 유형 14개 필드 | 17 |
+
+필드 수에는 CloudKit 시스템 필드가 포함된다. 기존 두 유형에 추가한 필드 12개 중 2개는
+`libraryRoleRaw`와 `listingStateRaw`의 대응 `_ckAsset`이다. 인덱스는 총 74개를 추가했다.
+서버 이력의 역할 변경 3건은 새 두 유형에 각각 `_creator` 쓰기, `_icloud` 생성, `_world` 읽기를
+부여한 내용이다. 배포 후 세 역할의 전체 권한을 대조해 기존 47개가 유지되고 새 유형에만 6개가
+추가됐음을 확인했다. 기존 필드와 `CD_FocusSession`은 그대로 유지했다.
+
+- Development에서 격리한 V12 저장소 두 개와 이전 빌드 109의 V11 코어로 등록·해제·재등록,
+  분류 이동·제거, 입력어 충돌 차단, 항목이 원본보다 먼저 도착하는 경우, 일반 템플릿 편집과
+  이전 집중 기록 보존을 확인했다. 첫 전송이 시간 초과해 같은 저장소에서 전송을 재개했다.
+- V11은 해제한 원본을 계속 표시한다. V11에서 수정한 원본의 연결과 분류, 날짜별 카드의 내용은
+  V12에 남았다. V11에서 따로 삭제한 원본의 카드는 연결 대기로 남아 중복 저장을 차단했다.
+  같은 보관함을 쓰는 모든 기기를 110 이상으로 업데이트한 뒤 편집·삭제하는 것이 안전하다.
+- 두 저장소가 오프라인에서 같은 카드를 각각 저장한 뒤 서버로 전송했다. 독립 저장소 두 개에서
+  물리 복제본 두 세트를 각각 가져와 같은 원본 하나로 표시됨을 확인했다. 해당 복제본만
+  메모리로 복사해 무결성 정리 후 활성 카드와 원본이 각 하나인지 확인했다.
+  첫 세 저장소에서 Core Data의 `.interim` 파일 복사 오류가 기록됐으나 가져오기는 성공했다.
+  새 네 번째 저장소에서는 오류 없이 같은 결과를 확인했다. 임시 파일 오류의 원인은 확정하지 않았다.
+- 위 두 검증에서 생성한 진단 ID만 정리했다. 다른 저장소 2개와 3개에서 각각 정리 결과를 확인했다.
+  총 24단계와 운영 스키마 대조 자료는 `.local/releases/build-110/cloud/`에 보관한다.
+  운영 데이터 쓰기, 실제 기기 간 동기화와 푸시 전달은 이 검증 범위에 포함하지 않았다.
 
 ### V11 빠른 입력어 배포 이력
 

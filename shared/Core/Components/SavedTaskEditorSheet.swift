@@ -7,8 +7,6 @@ struct SavedTaskEditorSheet: View {
     let entry: SavedTaskEntry?
     private let initialCategoryID: UUID?
     @State private var categoryID: UUID?
-    @State private var categories: [SavedTaskCategoryInfo] = []
-    @State private var choosingCategory = false
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -44,18 +42,9 @@ struct SavedTaskEditorSheet: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...4 : 1...1)
                         .accessibilityIdentifier("saved-task-title")
                         .focused($focusedField, equals: .title)
-                    Button { focusedField = nil; choosingCategory = true } label: {
-                        HStack {
-                            Label(categories.first { $0.id == categoryID }?.path ??
-                                  (categoryID == nil ? "미분류" : "분류 확인 중"), systemImage: "folder")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption)
-                        }
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("saved-task-category-picker")
-                    .accessibilityHint("이 작업의 분류를 선택합니다")
+                    LibraryCategoryPicker(selection: $categoryID) { focusedField = nil }
+                        .accessibilityIdentifier("saved-task-category-picker")
+                        .accessibilityHint("이 작업의 분류를 선택합니다")
                     TextField("메모", text: $draft.note, axis: .vertical)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...6 : 3...6)
                         .focused($focusedField, equals: .note)
@@ -78,7 +67,7 @@ struct SavedTaskEditorSheet: View {
                     Toggle("즐겨찾기", isOn: $favorite)
                 } footer: {
                     if entry?.isShared == true {
-                        Text("수정한 내용은 연결된 템플릿 항목에도 반영돼요. 이미 추가한 날짜별 작업은 그대로예요.")
+                        Text("수정한 내용과 분류는 연결된 템플릿에도 반영돼요. 이미 추가한 날짜별 작업은 그대로예요.")
                     } else if entry != nil {
                         Text("바꾼 내용은 다음에 추가하는 작업부터 적용돼요.")
                     }
@@ -122,10 +111,6 @@ struct SavedTaskEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .refreshVisibleData(key: "saved-task-editor", domains: .templates) {
-                categories = try SavedTaskCategoryService.load(in: context)
-            }
-            .sheet(isPresented: $choosingCategory) { SavedTaskCategoryChooser(selection: $categoryID) }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .top) {
                 if let failure {

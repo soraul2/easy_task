@@ -56,11 +56,6 @@ public struct SavedTaskLibrarySheet: View {
 
     private var dayKey: String { DayKey.key(for: selectedDate) }
 
-    private var selectedCategoryID: UUID? {
-        if case let .category(id) = filter { return id }
-        return nil
-    }
-
     private var entries: [SavedTaskEntry] {
         SavedTaskLibraryService.matching(allEntries, query: query, favoritesOnly: favoritesOnly,
                                          category: filter, hidden: hidden)
@@ -179,7 +174,7 @@ public struct SavedTaskLibrarySheet: View {
                 .accessibilityIdentifier("saved-task-manage")
                 if !hidden {
                     Button {
-                        editor = SavedTaskEditRequest(suggestedCategory: selectedCategoryID)
+                        editor = SavedTaskEditRequest(suggestedCategory: filter.categoryID)
                     } label: {
                         Label("새로 저장", systemImage: "plus")
                     }
@@ -238,7 +233,7 @@ public struct SavedTaskLibrarySheet: View {
     }
 
     private func filters(sidebar: Bool) -> some View {
-        SavedTaskLibraryFilters(categories: categories, sidebar: sidebar, selection: $filter,
+        LibraryCategoryFilters(categories: categories, sidebar: sidebar, selection: $filter,
                                 favoritesOnly: $favoritesOnly, onManage: { managing = true })
     }
 
@@ -460,7 +455,7 @@ public struct SavedTaskLibrarySheet: View {
             #endif
             let catalog = try SavedTaskLibraryService.loadCatalog(in: context, includeHidden: true)
             categories = catalog.categories
-            if let id = selectedCategoryID, !categories.contains(where: { $0.id == id }) { filter = .all }
+            if let id = filter.categoryID, !categories.contains(where: { $0.id == id && !$0.needsReview }) { filter = .all }
             allEntries = catalog.entries
             selectedIDs.formIntersection(allEntries.lazy.filter { $0.isHidden == hidden }.map(\.id))
             loadFailure = nil

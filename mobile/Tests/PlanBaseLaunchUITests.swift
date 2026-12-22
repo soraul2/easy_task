@@ -5901,13 +5901,197 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["template-target-date"].exists)
         XCTAssertFalse(app.textFields["template-draft-name"].exists)
         XCTAssertFalse(app.staticTexts["현재 보드 저장"].exists)
-        XCTAssertTrue(app.segmentedControls.buttons["전체보기"].isSelected)
+        XCTAssertTrue(app.buttons["template-filter-전체"].isSelected)
+        XCTAssertFalse(app.buttons["template-task-favorites"].isSelected)
         addReferenceScreenshot(named: "routine-library-first-entry")
         app.buttons["template-detail-아침 루틴"].tap()
         XCTAssertTrue(app.navigationBars["템플릿 상세"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["메일 확인"].exists)
         XCTAssertTrue(app.staticTexts["우선 작업 1개 정하기"].exists)
         addReferenceScreenshot(named: "routine-library-detail")
+    }
+
+    @MainActor
+    func testTemplateCategoryFilterCreationAndPlacement() {
+        let app = launchKanbanFlowApp()
+        openRoutineLibrary(app)
+        createRoutineDraft(app, name: "주간 준비", task: "자료 검토")
+        app.buttons["template-category-picker"].tap()
+        let meeting = app.buttons["saved-category-option-업무 › 회의"]
+        XCTAssertTrue(scrollToHittable(meeting, in: app))
+        meeting.tap()
+        let picker = app.buttons["template-category-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains("업무 › 회의"))
+        app.buttons["template-draft-save"].tap()
+        let first = app.buttons["template-detail-주간 준비"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.label.contains("업무 › 회의"))
+        app.buttons["template-filter-일상"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        app.buttons["template-filter-업무"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let filter = app.buttons["template-filter-회의"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        XCTAssertTrue(filter.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        addReferenceScreenshot(named: "template-category-meetings")
+        createRoutineDraft(app, name: "마감 준비", task: "자료 정리")
+        XCTAssertTrue(picker.label.contains("업무 › 회의"))
+        app.buttons["template-draft-save"].tap()
+        let apply = app.buttons["template-apply-마감 준비"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        XCTAssertTrue(filter.isSelected)
+        XCTAssertTrue(scrollToHittable(apply, in: app))
+        apply.tap()
+        XCTAssertTrue(app.buttons["자료 정리 작업 편집"].waitForExistence(timeout: 5))
+        openRoutineLibrary(app)
+        let search = app.textFields["template-search"]
+        search.tap()
+        search.typeText("회의")
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        app.buttons["template-editor-keyboard-dismiss"].tap()
+        app.buttons["template-task-favorites"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        app.buttons["전체 템플릿 보기"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["template-filter-전체"].isSelected)
+    }
+
+    @MainActor
+    func testBoardTemplateCategoryIsAvailableForCalendarPlacement() {
+        let app = launchKanbanFlowApp()
+        addKanbanFlowTask("발표 자료 검토", in: app)
+        openRoutineLibrary(app)
+        let fromBoard = app.buttons["template-create-from-board"]
+        XCTAssertTrue(scrollToHittable(fromBoard, in: app))
+        fromBoard.tap()
+        let name = app.textFields["template-draft-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("월요일 준비")
+        app.buttons["template-editor-keyboard-dismiss"].tap()
+        app.buttons["template-category-picker"].tap()
+        let meeting = app.buttons["saved-category-option-업무 › 회의"]
+        XCTAssertTrue(scrollToHittable(meeting, in: app))
+        meeting.tap()
+        app.buttons["template-draft-save"].tap()
+        let row = app.buttons["template-detail-월요일 준비"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        app.navigationBars["템플릿"].buttons["닫기"].tap()
+        tapRootDestination("캘린더", in: app)
+        app.buttons["캘린더 메뉴"].tap()
+        app.buttons["템플릿 배치"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        app.buttons["template-filter-업무"].tap()
+        app.buttons["template-filter-회의"].tap()
+        XCTAssertTrue(row.label.contains("업무 › 회의"))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["발표 자료 검토"].waitForExistence(timeout: 5))
+        app.buttons["이번에만 조정"].tap()
+        XCTAssertTrue(app.buttons["template-draft-save"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["template-category-picker"].exists)
+        app.buttons["template-draft-save"].tap()
+        XCTAssertTrue(app.navigationBars["날짜 선택"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testTemplateBulkClassificationSharesCatalogAndCopyKeepsCategory() {
+        let app = launchKanbanFlowApp()
+        openRoutineLibrary(app)
+        let names = ["출발 전", "도착 후"]
+        for name in names {
+            createRoutineDraft(app, name: name, task: "\(name) 확인")
+            app.buttons["template-draft-save"].tap()
+            XCTAssertTrue(app.buttons["template-detail-\(name)"].waitForExistence(timeout: 5))
+        }
+        app.buttons["template-manage"].tap()
+        app.buttons["여러 템플릿 분류"].tap()
+        let classify = app.buttons["template-bulk-classify"]
+        XCTAssertTrue(classify.waitForExistence(timeout: 5))
+        XCTAssertFalse(classify.isEnabled)
+        for name in names {
+            let row = app.buttons["\(name) 선택"]
+            XCTAssertTrue(scrollToHittable(row, in: app))
+            // A partially visible cell can be hittable while its center is under the bottom action.
+            if row.frame.maxY > classify.frame.minY { app.swipeUp(velocity: .slow) }
+            row.tap()
+            XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5), name)
+        }
+        XCTAssertTrue(classify.label.contains("2개"))
+        addReferenceScreenshot(named: "template-category-selected")
+        classify.tap()
+        app.buttons["saved-category-create"].tap()
+        let category = app.textFields["saved-category-name"]
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        category.tap()
+        category.typeText("여행")
+        app.buttons["saved-category-save"].tap()
+        for name in names {
+            let row = app.buttons["template-detail-\(name)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            XCTAssertTrue(row.label.contains("여행"), row.label)
+        }
+        addReferenceScreenshot(named: "template-category-bulk")
+        let manage = app.buttons["도착 후 관리"]
+        XCTAssertTrue(scrollToHittable(manage, in: app))
+        manage.tap()
+        app.buttons["복제"].tap()
+        let picker = app.buttons["template-category-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains("여행"))
+        picker.tap()
+        app.buttons["saved-category-option-미분류"].tap()
+        app.buttons["template-draft-save"].tap()
+        let copy = app.buttons["template-detail-도착 후 복사본"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.label.contains("미분류"))
+        XCTAssertTrue(app.buttons["template-detail-도착 후"].label.contains("여행"))
+        app.navigationBars["템플릿"].buttons["닫기"].tap()
+        app.buttons["saved-task-library-button"].tap()
+        app.buttons["saved-task-create"].tap()
+        app.buttons["saved-task-category-picker"].tap()
+        XCTAssertTrue(scrollToHittable(app.buttons["saved-category-option-여행"], in: app))
+    }
+
+    @MainActor
+    func testTemplateCategoryChangeAndRemovalKeepTheRoutine() {
+        let app = launchKanbanFlowApp()
+        openRoutineLibrary(app)
+        createRoutineDraft(app, name: "주간 공유", task: "보고서 작성")
+        app.buttons["template-draft-save"].tap()
+        let manage = app.buttons["주간 공유 관리"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.tap()
+        app.buttons["분류 변경"].tap()
+        let meeting = app.buttons["saved-category-option-업무 › 회의"]
+        XCTAssertTrue(scrollToHittable(meeting, in: app))
+        meeting.tap()
+        let row = app.buttons["template-detail-주간 공유"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("업무 › 회의"))
+        app.buttons["template-filter-업무"].tap()
+        app.buttons["template-filter-회의"].tap()
+        app.buttons["template-manage"].tap()
+        // On iPad the sidebar keeps a second "분류 관리" button visible behind the menu.
+        let manageCategories = app.collectionViews.buttons["분류 관리"]
+        XCTAssertTrue(manageCategories.waitForExistence(timeout: 5))
+        manageCategories.tap()
+        let categoryMenu = app.buttons["업무 › 회의 관리"]
+        XCTAssertTrue(scrollToHittable(categoryMenu, in: app))
+        categoryMenu.tap()
+        app.buttons["분류 삭제"].tap()
+        let remove = app.buttons["이동 후 삭제"]
+        XCTAssertTrue(remove.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        remove.tap()
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 5))
+        app.navigationBars["분류 관리"].buttons["완료"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("미분류"))
+        XCTAssertTrue(app.buttons["template-filter-전체"].isSelected)
+        row.tap()
+        XCTAssertTrue(app.staticTexts["보고서 작성"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -6106,7 +6290,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         app.buttons["캘린더 메뉴"].tap()
         app.buttons["템플릿 배치"].tap()
-        let search = app.textFields["템플릿 검색"]
+        let search = app.textFields["template-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("아침")

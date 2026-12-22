@@ -17,7 +17,7 @@ public struct SavedTaskEntry: Identifiable {
     public var categoryVersion: Date?
 
     public var categoryLabel: String {
-        categoryPath ?? (categoryID == nil ? "미분류" : "분류 확인 중")
+        SavedTaskCategoryInfo.label(id: categoryID, path: categoryPath)
     }
 }
 
@@ -76,11 +76,7 @@ public enum SavedTaskLibraryService {
         return entries.filter { entry in
             if let hidden, entry.isHidden != hidden { return false }
             if favoritesOnly && !entry.isFavorite { return false }
-            switch category {
-            case .all: break
-            case .unclassified: guard entry.categoryID == nil else { return false }
-            case .category(let id): guard entry.categoryID == id || entry.parentCategoryID == id else { return false }
-            }
+            guard category.includes(entry.categoryID, parentID: entry.parentCategoryID) else { return false }
             guard !search.isEmpty else { return true }
             let draft = entry.draft
             return draft.title.localizedStandardContains(search)
@@ -176,13 +172,7 @@ public enum SavedTaskLibraryService {
             }
             let draft = try normalized(draft)
             template.pinIfLegacy(item, at: Date())
-            switch category {
-            case .all: break
-            case .unclassified: template.assignCategory(nil, at: Date())
-            case .category(let id):
-                try SavedTaskCategoryService.ensure(id, in: context)
-                template.assignCategory(id, at: Date())
-            }
+            try SavedTaskCategoryService.apply(category, to: template, in: context)
             // Existing callers preserve the alias; the editor sends an empty string to clear it.
             if let quickEntryAlias {
                 template.quickEntryAlias = try validatedAlias(quickEntryAlias, excluding: id, in: context)
@@ -356,7 +346,6 @@ public enum SavedTaskLibraryService {
             if !source.isLibraryOnly {
                 source.pinIfLegacy(item, at: now)
                 source.setListing(.removed, at: now)
-                source.assignCategory(nil, at: now)
                 source.quickEntryAlias = nil
                 source.updatedAt = SavedTaskMetadata.nextDate(after: source.updatedAt, now: now)
                 return

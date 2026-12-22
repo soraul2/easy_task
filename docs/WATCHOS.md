@@ -3,7 +3,7 @@
 ## 범위
 
 `PlanBase-watchOS`는 watchOS 10부터 설치할 수 있다. watchOS 11 이상에서는 같은 Apple ID의
-private CloudKit 데이터베이스에서 V12 모델을 직접 연다. 현재 소스의 V12 변경은 운영 반영 전이다.
+private CloudKit 데이터베이스에서 V12 모델을 직접 연다. V12에 필요한 [CloudKit 운영 스키마](CLOUDKIT_SYNC.md)는 2026-12-21에 반영했다.
 watchOS 10(SE 1세대 포함)은 아래 iPhone 연동 모드를 사용한다. 이 호환 변경은
 [TestFlight 1.0 (90)](releases/TESTFLIGHT_BUILD_90.md)에 포함해 업로드했다.
 Apple 처리 시작까지 확인했으며 설치 가능 상태와 실제 SE 1 왕복은 확인 대기다.

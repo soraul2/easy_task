@@ -99,8 +99,9 @@ extension BackupCodec {
                 throw invalid("TaskTemplate.categoryUpdatedAt / listingUpdatedAt")
             }
             if source.libraryRoleRaw == nil || source.libraryRoleRaw == SavedTaskRole.routine.rawValue {
+                // Category references are validated above for both routines and saved items.
                 guard source.savedItemId == nil, source.listingStateRaw == nil, source.listingUpdatedAt == nil,
-                      source.createdFromTaskId == nil, source.categoryId == nil, source.categoryUpdatedAt == nil else {
+                      source.createdFromTaskId == nil else {
                     throw invalid("TaskTemplate.libraryRoleRaw")
                 }
                 if source.libraryRoleRaw == nil && children.count == 1 { valid.insert(source.id) }

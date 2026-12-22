@@ -11,6 +11,36 @@ private struct CategoryEdit: Identifiable {
     var parentID: UUID?
 }
 
+/// An editor only changes its draft. The owning sheet commits it with its content.
+struct LibraryCategoryPicker: View {
+    @Environment(\.modelContext) private var context
+    @Binding var selection: UUID?
+    let onOpen: () -> Void
+    @State private var categories: [SavedTaskCategoryInfo] = []
+    @State private var choosing = false
+
+    var body: some View {
+        Button {
+            onOpen()
+            choosing = true
+        } label: {
+            HStack {
+                let path = categories.first { $0.id == selection }?.path
+                Label(CategoryInfo.label(id: selection, path: path), systemImage: "folder")
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .refreshVisibleData(key: "category-picker", domains: .templates) {
+            categories = try CategoryService.load(in: context)
+        }
+        .sheet(isPresented: $choosing) { SavedTaskCategoryChooser(selection: $selection) }
+    }
+}
+
 struct SavedTaskCategoryChooser: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -19,23 +49,42 @@ struct SavedTaskCategoryChooser: View {
     @State private var failure: String?
     @State private var current: SavedTaskCategoryFilter = .all
     @State private var createdID: UUID?
-    private let sourceIDs: Set<UUID>
-    private let selection: Binding<UUID?>?
+    private enum Target {
+        case draft(Binding<UUID?>)
+        case savedTasks(Set<UUID>)
+        case templates([TemplateCategoryTarget])
+    }
+    private let target: Target
+    private var onAssigned: (() -> Void)?
 
     init(sourceIDs: Set<UUID>) {
-        self.sourceIDs = sourceIDs
-        selection = nil
+        target = .savedTasks(sourceIDs)
     }
 
     init(selection: Binding<UUID?>) {
-        sourceIDs = []
-        self.selection = selection
+        target = .draft(selection)
+    }
+
+    init(templates: [TemplateCategoryTarget], onAssigned: @escaping () -> Void) {
+        target = .templates(templates)
+        self.onAssigned = onAssigned
+    }
+
+    private var title: String {
+        switch target {
+        case .savedTasks(let ids) where ids.count > 1: "\(ids.count)개 작업 분류"
+        case .templates(let rows) where rows.count > 1: "템플릿 \(rows.count)개 분류"
+        default: "분류 선택"
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if let failure { Text(failure).foregroundStyle(.red) }
+                if case .templates = target {
+                    Text("저장한 작업과 연결된 템플릿은 분류도 함께 바뀌어요.")
+                        .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                }
                 option(nil)
                 ForEach(options.filter { $0.parentID == nil }) { parent in
                     Section {
@@ -46,7 +95,7 @@ struct SavedTaskCategoryChooser: View {
                     }
                 }
             }
-            .navigationTitle(sourceIDs.count > 1 ? "\(sourceIDs.count)개 작업 분류" : "분류 선택")
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -56,13 +105,21 @@ struct SavedTaskCategoryChooser: View {
             }
             .refreshVisibleData(key: "category-chooser", domains: .templates) {
                 options = try CategoryService.load(in: context)
-                if let selection {
+                switch target {
+                case .draft(let selection):
                     current = selection.wrappedValue.map(SavedTaskCategoryFilter.category) ?? .unclassified
-                } else if sourceIDs.count == 1, let id = sourceIDs.first {
+                case .savedTasks(let ids) where ids.count == 1:
+                    guard let id = ids.first else { return }
                     let source = try SavedTaskLibraryService.resolve(id, in: context, includeHidden: true).0
                     current = source.categoryId.map(SavedTaskCategoryFilter.category) ?? .unclassified
+                case .templates(let rows) where Set(rows.map(\.categoryID)).count == 1:
+                    current = rows.first?.categoryID.map(SavedTaskCategoryFilter.category) ?? .unclassified
+                default: current = .all
                 }
             }
+            .alert("분류를 변경하지 못했어요", isPresented: Binding(
+                get: { failure != nil }, set: { if !$0 { failure = nil } }
+            )) { Button("확인") {} } message: { Text(failure ?? "") }
             .sheet(item: $editor, onDismiss: {
                 // Let the form finish dismissing before closing its parent.
                 guard let createdID else { return }
@@ -97,8 +154,13 @@ struct SavedTaskCategoryChooser: View {
 
     private func choose(_ id: UUID?) {
         do {
-            if let selection { selection.wrappedValue = id }
-            else { try CategoryService.assign(id, to: sourceIDs, in: context) }
+            switch target {
+            case .draft(let selection): selection.wrappedValue = id
+            case .savedTasks(let ids): try CategoryService.assign(id, to: ids, in: context)
+            case .templates(let rows):
+                try CategoryService.assign(id, toTemplates: rows, in: context)
+                onAssigned?()
+            }
             dismiss()
         } catch { failure = error.localizedDescription }
     }
@@ -116,7 +178,7 @@ struct SavedTaskCategoryManager: View {
         NavigationStack {
             List {
                 Section {
-                    Text("분야 아래에 세부 분류를 한 단계 더 둘 수 있어요. 분류를 바꿔도 보드의 작업과 기록은 그대로 남아요.")
+                    Text("저장한 작업과 템플릿이 같은 분류 목록을 사용해요. 분야 아래에 세부 분류를 한 단계 더 둘 수 있어요.")
                         .font(.callout).foregroundStyle(AppTheme.secondaryText)
                 }
                 ForEach(categories.filter { $0.parentID == nil }) { parent in
@@ -280,15 +342,15 @@ private struct CategoryRemoval: View {
                 Section {
                     Text("‘\(item.name)’ 분류를 삭제할까요?").font(.headline)
                     if impact.count > 1 { Text("하위 분류 \(impact.count - 1)개도 함께 삭제돼요.") }
-                    if let sourceIDs { Text("저장 해제한 작업을 포함해 원본 \(sourceIDs.count)개를 옮겨요.") }
-                    Picker("작업 이동 위치", selection: $destination) {
+                    if let sourceIDs { Text("저장한 작업과 템플릿의 원본 \(sourceIDs.count)개를 옮겨요. 저장 해제한 작업도 포함돼요.") }
+                    Picker("이동할 분류", selection: $destination) {
                         Text("미분류").tag(UUID?.none)
                         ForEach(categories.filter { !impact.contains($0.id) && !$0.needsReview }) {
                             Text($0.path).tag(Optional($0.id))
                         }
                     }
                 } footer: {
-                    Text("작업 원본, 날짜별 카드와 완료 기록은 유지됩니다.")
+                    Text("템플릿과 저장한 작업은 삭제되지 않으며 날짜별 카드와 완료 기록은 그대로 남아요.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }

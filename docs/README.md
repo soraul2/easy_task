@@ -9,9 +9,11 @@
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| 빌드 109 이후 소스 | [책갈피와 저장한 작업 분류](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)를 구현했다. 집중·휴식 타이머는 제거하고 기존 기록은 보존한다. 공통 Debug 970개·Release 931개, 플랫폼 빌드 6개, iPad Pro 12.9형 5세대 시뮬레이터 3개와 플랫폼 간 백업 8개 조합을 확인했다. 실기기·CloudKit V12 검증과 배포는 남아 있다. |
+| 최신 업로드 | [TestFlight 1.0 (110)](releases/TESTFLIGHT_BUILD_110.md) · 12월 21일 iOS·내장 Watch 17:23:36, macOS 17:27:45 KST 업로드 완료. 두 플랫폼 모두 ‘지인’ 2명에게 테스트 중이며 저장한 한국어 안내를 재확인했다. |
+| 빌드 110 변경 | [책갈피로 저장한 작업과 분류](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)를 도입했다. 집중·휴식 타이머를 제거하고 과거 기록을 보존한다. 같은 보관함을 편집하기 전 모든 기기를 110 이상으로 업데이트한다. |
+| 빌드 110 검증 | 626개 파일을 고정해 공통 Debug 929개 통과·41개 생략, Release 921개 통과·10개 생략, 플랫폼 빌드 6개와 서명·배포본의 번들 6개씩을 확인했다. [CloudKit V12](CLOUDKIT_SYNC.md#v12-운영-반영-기록) 개발 서버 24단계와 운영 스키마 대조를 마쳤다. iPad Pro 12.9형 5세대 시뮬레이터 3개와 플랫폼 간 백업 8개 조합을 확인했고 실기기 왕복은 남아 있다. |
 | 안정성 개선 | [P0~P3 실행 결과](plans/active/PLANBASE_P0_P3_RESULTS.md)에 9개 항목의 변경과 검증을 정리했다. 실기기 확인 사항은 따로 남겼다. |
-| 최신 업로드 | [TestFlight 1.0 (109)](releases/TESTFLIGHT_BUILD_109.md) iPad 시작 중 날짜 비교 충돌 수정. 12월 21일 iOS·내장 Watch 13:06:31, Mac 13:06:42 KST 업로드 완료. 두 플랫폼 모두 기존 내부 그룹 2명에서 테스트 중이며 한국어 안내 저장·재조회를 확인했다. |
+| 빌드 109 배포 | [TestFlight 1.0 (109)](releases/TESTFLIGHT_BUILD_109.md) iPad 시작 중 날짜 비교 충돌 수정. 12월 21일 iOS·내장 Watch 13:06:31, Mac 13:06:42 KST 업로드 완료. 두 플랫폼 모두 기존 내부 그룹 2명에서 테스트 중이며 한국어 안내 저장·재조회를 확인했다. |
 | 빌드 109 검증 | 커밋 `bbd22fe`의 614개 파일 기준. 공통 Debug 910개·Release 902개, 플랫폼 빌드 6개 통과. 아카이브·배포본의 번들 6개씩 및 문제 날짜 함수 참조 부재 검증. 동일 수정 코드의 iPad 시뮬레이터 화면 1개 통과, 초기 베타 실기기 재실행 확인 대기. |
 | 빌드 108 배포 | [TestFlight 1.0 (108)](releases/TESTFLIGHT_BUILD_108.md) iPhone·iPad에서 활동 기록·회고 아래에 보이던 분홍색 띠 수정. 12월 18일 iOS·iPadOS·내장 Watch 20:11:58, macOS 20:12:29 KST 업로드 완료. 두 플랫폼 모두 기존 내부 그룹(2명)에서 테스트 중이며 한국어 안내를 저장했다. |
 | 빌드 108 검증 | 커밋 `2ea16af`의 610개 파일 기준. 공통 Debug 909개·Release 901개, 앱 내부 64개, iPhone 9개·iPad 7개 통과. 플랫폼 빌드 6개와 아카이브·배포본의 번들 6개씩 검증. 실기기 화면은 미확인 |
@@ -21,7 +23,7 @@
 | 빌드 105 검증 | 커밋 `4cc1d01`의 573개 파일로 전체 플랫폼 검사 통과. 공통 Debug 850개·Release 845개, iPhone 18개·iPad 2개 통과. iPhone 14 Pro 시뮬레이터에서 날짜 경계 포함 108회 검사 중 중복 생성 0건. 메모 생성 시 기존 화면 크기 경고가 남았고 실기기 종료 재발 여부는 확인 대기 |
 | 빌드 104 검증 | 커밋 `4fbf82c`의 571개 파일로 전체 플랫폼 검사 통과. 공통 Debug 842개 통과·42개 건너뜀, Release 837개 통과·10개 건너뜀. 시뮬레이터 UI 검사 iPhone 4개·iPad 2개 통과. 아카이브와 배포본의 번들 6개씩, IPA·PKG 검증 완료 |
 | 초기 로딩 최적화 | [시작 반복 작업 개선](plans/active/STARTUP_LOADING_2026_12_15.md)으로 날짜 검증 결과를 재사용하고 이전 회고 이미지 이관과 진행 기록 조회량을 줄였다. 합성 macOS 저장소에서 준비 시간 중앙값 6.29~8.56% 단축·저장 값 일치. 실기기 시작 속도는 미측정 |
-| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md)에 공개 정책과 지원, 한국어 소개, 스크린샷과 심사 기록을 정리했다. 12월 18일 iOS·macOS 모두 1.0 (106)으로 교체해 심사 제출. 수동 출시 설정 유지. 107·108·109는 TestFlight 전용 |
+| App Store 출시 준비 | [출시 준비 현황](app-store/LAUNCH_READINESS.md)에 공개 정책과 지원, 한국어 소개, 스크린샷과 심사 기록을 정리했다. 12월 18일 iOS·macOS 모두 1.0 (106)으로 교체해 심사 제출. 수동 출시 설정 유지. 107~110은 TestFlight 전용 |
 | CarPlay 디자인 후속 | [2026-12-15 작은 카드 개선](plans/active/CARPLAY_LIVE_ACTIVITY_CARD_2026_12_15.md): 테마 강조색·아이콘·오늘 완료 현황, 긴 제목 우선 적응형 배치. Watch Smart Stack에도 적용. build 103 업로드 완료, 실제 차량·Watch 표시 확인 대기 |
 | Dynamic Island 가독성 | [2026-12-15 폰트·배치 개선](plans/active/DYNAMIC_ISLAND_READABILITY_2026_12_15.md): 확장 제목 17pt·2줄, 기본 제목·시간 12pt, 최소·제한된 폭의 작은 시간 대신 상태 심볼. build 103 업로드 완료 |
 | 호환 변경 | [watchOS 10·SE 1세대 iPhone 연동 모드](WATCHOS.md): 구현·공통 테스트·전체 플랫폼 빌드 검증 완료. build 90 포함, 실제 SE 1 설치·iPhone 왕복은 확인 대기 |
@@ -50,7 +52,7 @@
 | build 92 배포 확인 | 2026-10-14 16:36:50 KST iOS 업로드 성공. 처리 완료·내부 지인 그룹 2명 연결·한국어 업데이트 공지 저장 완료 |
 | build 91 배포 확인 | 2026-10-13 iOS 20:04:51·macOS 20:04:53 KST 업로드 성공·Apple 패키지 처리 시작. 두 플랫폼 처리 완료·내부 지인 그룹 연결·한국어 업데이트 공지 저장 완료 |
 | build 90 배포 확인 | 2026-10-03 iOS 23:48:07·macOS 23:47:08 KST 업로드 성공·Apple 패키지 처리 시작. 설치 가능 상태·외부 테스트 심사·공개 출시는 확인 범위 밖 |
-| 데이터 계약 | `EasyTaskSchemaV12`, CloudKit Production V11, 캘린더 위젯 snapshot v5, 백업 패키지 V11과 JSON V3 |
+| 데이터 계약 | `EasyTaskSchemaV12`, CloudKit Production V12, 캘린더 위젯 snapshot v5, 백업 패키지 V11과 JSON V3 |
 | 최근 변경 | 앱 정보·개인정보처리방침·지원 진입점(build 102), 동시 편집 보호·메모 초안 복구·알림과 위젯 안정성 보완(build 101), SDK 27.2 전환(build 100), iPhone 입력 후처리 경합 개선·시작 로딩 연출(build 99), CarPlay·Watch Smart Stack 제목 전용 카드(build 98), 일정 추천 반복 조회·계산과 갱신 배치 개선(build 97), 메모·체크리스트 정리와 이전 필기 보존(build 96), Mac·iPhone·iPad·분할 창의 일정 모달 배치와 CloudKit 가져오기 후 이미지 검사 결과 재사용(build 95). macOS 작업 입력 상태 분리(build 93), 잠금화면 화살표 인증 설정 수정(build 92), 기존 시작·조회·입력어·삭제·캘린더 링크 개선과 SE 1 호환 모드 유지. 빌드 107에서 [겨울 테마 3개](THEMES.md)를 추가해 총 15개 테마를 제공한다. |
 | build 96 확인 | Debug 777통과·42skip / Release 772통과·10skip, 전체 게이트 exit 0. 고정 commit `f231ee8`·소스 525파일·양 플랫폼 signed archive 및 Production 6번들 검증. 첫 계약 오류 해결 후 동일 archive 재시도 두 플랫폼 exit 0 |
 | build 95 확인 | 공통 Debug 771통과·42skip / Release 766통과·10skip, 전체 플랫폼 게이트 exit 0. Mac 실제 격리 화면·iPhone/iPad Simulator UI와 분할 창 확인. 두 플랫폼 서명 archive·Production 패키지 6번들 및 커밋 `5391aa7` 일치 검증 |
@@ -102,7 +104,7 @@
 
 ### 작업·집중·기록과 데이터
 
-- [집중 모드 제거와 저장한 작업 개선 구현 계획](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md) — 카드 책갈피, 원본과 날짜별 작업 연결, 일상·업무 등 2단계 분류와 재사용, 기존 집중 기록·백업·동기화 보호. 소스 구현 후 출시 검증 중
+- [집중 모드 제거와 저장한 작업 개선 구현 계획](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md) — 카드 책갈피, 원본과 날짜별 작업 연결, 일상·업무 등 2단계 분류와 재사용, 기존 집중 기록·백업·동기화 보호. 빌드 110 내부 배포 완료, 실기기 인수 대기
 - [계획 Task → 오늘 일정 배치 UI·UX](plans/active/TASK_DAY_SCHEDULING_UX_2026_12_19.md): 버튼 기반 시각·길이 편집과 넓은 화면의 drag 보조, 새 시간 블록·좌표·접근성 검토. 독립 동작 예시 검사 완료, SwiftUI·영속 모델·실기기 구현은 미시작
 - [작업 시간 회고·저장 작업 구현 가능성](plans/active/TASK_TIME_REVIEW_FEASIBILITY_2026_12_19.md): 템플릿·저장한 작업·배치의 실제 중첩, 원본 연결·시간 확인 기록과 신규 스키마 필요성 검토. 기존 관련 검사 53개 통과·2개 생략, 메모리 재현. 새 기능 구현·이관·실기기 검증은 미시작
 - [회고 재설계 초기 계획](plans/active/REVIEW_REDESIGN_2026_12_19.md): 텍스트 진입, 질문 하나·입력 하나, 자동 저장·초안 복구. 시간 회고로 구체화한 후속 기획은 위 타당성 검토를 먼저 따름
@@ -157,6 +159,8 @@ CloudKit의 오프라인 충돌·재설치·재로그인·기기 간 왕복은 [
 
 | 기록 | 내용 |
 |---|---|
+| [TestFlight 1.0 (110)](releases/TESTFLIGHT_BUILD_110.md) | 2026-12-21 저장한 작업 책갈피·분류, 과거 집중 기록 보존과 타이머 제거. CloudKit V12 운영 반영 및 iOS·macOS 내부 테스트 확인 |
+| [TestFlight 1.0 (109)](releases/TESTFLIGHT_BUILD_109.md) | 2026-12-21 iPadOS 27.2 초기 베타에서 시작 중 날짜 비교 충돌 수정. 두 플랫폼 내부 배포 |
 | [TestFlight 1.0 (108)](releases/TESTFLIGHT_BUILD_108.md) | 2026-12-18 iPhone·iPad 기록 화면 배경 수정. iOS·macOS 내부 그룹 배포와 한국어 안내 확인 |
 | [TestFlight 1.0 (107)](releases/TESTFLIGHT_BUILD_107.md) | 2026-12-18 First Snow·Pink Frost·Polar Night 추가. iOS·macOS 내부 그룹 배포와 한국어 안내 확인 |
 | [TestFlight 1.0 (106)](releases/TESTFLIGHT_BUILD_106.md) | 2026-12-18 데이터 보존과 선택 복구, 백업·편집 안정성 개선. iOS·macOS 업로드 완료. 두 플랫폼 모두 기존 내부 그룹(2명)에서 `테스트 중`이며 한국어 안내를 저장했다. |

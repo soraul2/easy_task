@@ -9,6 +9,7 @@ struct TemplateEditorRequest: Identifiable {
     var name: String
     var drafts: [TemplateTaskDraft]
     var favorite: Bool = false
+    var categoryID: UUID?
     var adjustment = false
 }
 
@@ -22,20 +23,21 @@ private enum TemplateRoutineField: Hashable {
 @available(watchOS 11, *)
 struct TemplateRoutineEditor: View {
     let request: TemplateEditorRequest
-    var onSaved: (String) -> Void
+    var onSaved: (String, UUID?) -> Void
     var onAdjusted: ([TemplateTaskDraft]) -> Void
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var drafts: [TemplateTaskDraft]
     @State private var favorite: Bool
+    @State private var categoryID: UUID?
     @State private var failure: String?
     @State private var showsDiscard = false
     @State private var confirmRemoval = false
     @State private var saveAsCopy = false
     @FocusState private var focusedField: TemplateRoutineField?
 
-    init(request: TemplateEditorRequest, onSaved: @escaping (String) -> Void,
+    init(request: TemplateEditorRequest, onSaved: @escaping (String, UUID?) -> Void,
          onAdjusted: @escaping ([TemplateTaskDraft]) -> Void) {
         self.request = request
         self.onSaved = onSaved
@@ -43,10 +45,11 @@ struct TemplateRoutineEditor: View {
         _name = State(initialValue: request.name)
         _drafts = State(initialValue: request.drafts)
         _favorite = State(initialValue: request.favorite)
+        _categoryID = State(initialValue: request.categoryID)
     }
 
     private var hasChanges: Bool {
-        name != request.name || drafts != request.drafts || favorite != request.favorite
+        name != request.name || drafts != request.drafts || favorite != request.favorite || categoryID != request.categoryID
     }
 
     private var isValid: Bool {
@@ -82,11 +85,14 @@ struct TemplateRoutineEditor: View {
                         TextField("템플릿 이름", text: $name)
                             .focused($focusedField, equals: .name)
                             .accessibilityIdentifier("template-draft-name")
+                        LibraryCategoryPicker(selection: $categoryID) { focusedField = nil }
+                            .accessibilityIdentifier("template-category-picker")
+                            .accessibilityHint("이 템플릿의 분류를 선택합니다")
                         Toggle("즐겨찾기", isOn: $favorite)
                     }
                 } footer: {
                     if request.original?.savedItemID != nil && !request.adjustment {
-                        Text("보관함과 연결된 항목을 수정하면 저장한 작업에도 반영돼요.")
+                        Text("분류를 바꾸거나 보관함과 연결된 항목을 수정하면 저장한 작업에도 반영돼요.")
                     }
                 }
                 Section {
@@ -169,12 +175,12 @@ struct TemplateRoutineEditor: View {
 
     private func commit(allowRemoval: Bool) {
         guard isValid else { return }
-        let ordered = drafts.enumerated().map { index, draft in
-            var draft = draft
-            draft.order = Double(index + 1) * 100
-            return draft
-        }
         if request.adjustment {
+            let ordered = drafts.enumerated().map { index, draft in
+                var draft = draft
+                draft.order = Double(index + 1) * 100
+                return draft
+            }
             onAdjusted(ordered)
             dismiss()
             return
@@ -187,9 +193,14 @@ struct TemplateRoutineEditor: View {
                 throw CocoaError(.fileWriteUnknown)
             }
             #endif
-            _ = try TemplateEditingService.save(original: saveAsCopy ? nil : request.original,
-                name: name, drafts: ordered, isFavorite: favorite, allowRemovingSavedItem: allowRemoval, in: context)
-            onSaved("‘\(name.trimmingCharacters(in: .whitespacesAndNewlines))’ 템플릿을 저장했어요")
+            let original = saveAsCopy ? nil : request.original
+            let category: SavedTaskCategoryFilter = categoryID == original?.categoryID
+                ? .all : categoryID.map(SavedTaskCategoryFilter.category) ?? .unclassified
+            // Compare the original positions before the service normalizes edited content.
+            let saved = try TemplateEditingService.save(original: original,
+                name: name, drafts: drafts, isFavorite: favorite, category: category,
+                allowRemovingSavedItem: allowRemoval, in: context)
+            onSaved("‘\(saved.name)’ 템플릿을 저장했어요", saved.categoryId)
             dismiss()
         } catch {
             failure = error.localizedDescription + "\n작성한 이름과 작업은 그대로 유지됩니다."

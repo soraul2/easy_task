@@ -64,7 +64,12 @@ extension DataIntegrityService {
             }
         }
         for source in templates where isActive(source) {
-            if removed.contains(source.id) { continue }
+            if removed.contains(source.id) {
+                if !source.isLibraryOnly, source.categoryId.map(categoriesByID.contains) == false {
+                    throw BackupPackageError.pendingReferences
+                }
+                continue
+            }
             if source.listing == .removed || source.categoryId.map(categoriesByID.contains) == false {
                 throw BackupPackageError.pendingReferences
             }
@@ -116,7 +121,6 @@ extension DataIntegrityService {
                    let item = source.libraryItem(in: children[source.id] ?? [], includeHidden: true) {
                     source.pinIfLegacy(item, at: removalDate)
                     source.setListing(.removed, at: removalDate)
-                    source.assignCategory(nil, at: removalDate)
                     if source.quickEntryAlias != nil {
                         source.quickEntryAlias = nil
                         source.updatedAt = SavedTaskMetadata.nextDate(after: source.updatedAt, now: removalDate)

@@ -10,6 +10,8 @@ public struct TemplateContentSnapshot: Equatable, Identifiable {
     public var updatedAt: Date
     public var itemUpdates: [UUID: Date]
     public var savedItemID: UUID? = nil
+    public var categoryID: UUID? = nil
+    public var categoryVersion: Date? = nil
 }
 
 /// Editing a saved routine never changes tasks or placement history already on a board.
@@ -38,7 +40,8 @@ public enum TemplateEditingService {
     @discardableResult
     public static func save(
         original: TemplateContentSnapshot?, name: String, drafts: [TemplateTaskDraft],
-        isFavorite: Bool, allowRemovingSavedItem: Bool = false, in context: ModelContext
+        isFavorite: Bool, category: SavedTaskCategoryFilter = .all,
+        allowRemovingSavedItem: Bool = false, in context: ModelContext
     ) throws -> TaskTemplate {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw Failure.emptyName }
@@ -46,6 +49,8 @@ public enum TemplateEditingService {
         guard Set(drafts.map(\.id)).count == drafts.count,
               drafts.allSatisfy({ !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                   TaskEstimateRules.isValid($0.estimatedMinutes) }) else { throw Failure.invalidTask }
+        let onlyCategoryChanged = category != .all && original?.name == name &&
+            original?.drafts == drafts && original?.isFavorite == isFavorite
         let drafts = drafts.enumerated().map { index, value in
             var value = value
             value.order = Double(index + 1) * 100
@@ -57,10 +62,13 @@ public enum TemplateEditingService {
                 guard let template = TemplateService.saveTemplate(named: name, from: drafts, in: context)
                 else { throw Failure.emptyTasks }
                 template.isFavorite = isFavorite
+                try SavedTaskCategoryService.apply(category, to: template, in: context)
                 return template
             }
             let (template, items) = try resolve(id: original.id, in: context)
             guard snapshot(template: template, items: items) == original else { throw Failure.changed }
+            try SavedTaskCategoryService.apply(category, to: template, in: context)
+            if onlyCategoryChanged { return template }
             let now = Date()
             let retainedIDs = Set(drafts.map(\.id))
             let templateID = template.id
@@ -70,7 +78,6 @@ public enum TemplateEditingService {
                     guard allowRemovingSavedItem else { throw Failure.changed }
                     try SavedTaskMetadata.markRemoved(id: templateID, in: context, now: now)
                     template.setListing(.removed, at: now)
-                    template.assignCategory(nil, at: now)
                     template.quickEntryAlias = nil
                 }
             } else if template.libraryRoleRaw == nil {
@@ -151,7 +158,8 @@ public enum TemplateEditingService {
         TemplateContentSnapshot(id: template.id, name: template.name,
             drafts: items.map(TemplateTaskDraft.init(item:)), isFavorite: template.isFavorite,
             updatedAt: template.updatedAt, itemUpdates: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.updatedAt) }),
-            savedItemID: template.libraryItem(in: items, includeHidden: true)?.id)
+            savedItemID: template.libraryItem(in: items, includeHidden: true)?.id,
+            categoryID: template.categoryId, categoryVersion: template.categoryUpdatedAt)
     }
 
     private static func representatives<Record: IntegrityRecord>(_ records: [Record]) -> [Record] {

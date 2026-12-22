@@ -11,6 +11,10 @@ public struct SavedTaskCategoryInfo: Identifiable, Equatable, Sendable {
     public let needsReview: Bool
     public let modifiedAt: Date?
 
+    static func label(id: UUID?, path: String?) -> String {
+        path ?? (id == nil ? "미분류" : "분류 확인 중")
+    }
+
     public var systemImage: String {
         switch name {
         case "일상": "house"
@@ -24,6 +28,33 @@ public struct SavedTaskCategoryInfo: Identifiable, Equatable, Sendable {
 
 public enum SavedTaskCategoryFilter: Hashable, Sendable {
     case all, unclassified, category(UUID)
+
+    var categoryID: UUID? {
+        if case let .category(id) = self { return id }
+        return nil
+    }
+
+    func includes(_ id: UUID?, parentID: UUID?) -> Bool {
+        switch self {
+        case .all: true
+        case .unclassified: id == nil
+        case .category(let selected): id == selected || parentID == selected
+        }
+    }
+}
+
+/// Keep the category version shown at selection time, even across a sync refresh.
+@available(watchOS 11, *)
+struct TemplateCategoryTarget: Identifiable, Equatable {
+    let id: UUID
+    let categoryID: UUID?
+    let categoryVersion: Date?
+
+    init(_ template: TaskTemplate) {
+        id = template.id
+        categoryID = template.categoryId
+        categoryVersion = template.categoryUpdatedAt
+    }
 }
 
 @MainActor
@@ -130,6 +161,13 @@ public enum SavedTaskCategoryService {
         try catalog.materialize(id, in: context)
     }
 
+    /// In an editor, .all preserves the current assignment and .unclassified clears it.
+    static func apply(_ change: SavedTaskCategoryFilter, to template: TaskTemplate, in context: ModelContext) throws {
+        guard change != .all else { return }
+        try ensure(change.categoryID, in: context)
+        template.assignCategory(change.categoryID, at: Date())
+    }
+
     public static func impact(of id: UUID, in categories: [SavedTaskCategoryInfo]) -> Set<UUID> {
         Set(categories.filter { $0.parentID == id && !$0.needsReview }.map(\.id)).union([id])
     }
@@ -191,14 +229,15 @@ public enum SavedTaskCategoryService {
         let templates = try SavedTaskLibraryService.fetchPages(FetchDescriptor<TaskTemplate>(
             predicate: #Predicate { $0.supersededAt == nil && $0.categoryId != nil },
             sortBy: [SortDescriptor(\TaskTemplate.instanceID)]), in: context).filter {
-                $0.listing != .removed && $0.categoryId.map(categoryIDs.contains) == true
+                $0.categoryId.map(categoryIDs.contains) == true
             }
-        guard !templates.isEmpty else { return [] }
+        guard templates.contains(where: \.isLibraryOnly) else { return templates }
         let markers = try SavedTaskLibraryService.fetchPages(FetchDescriptor<SavedTaskRemoval>(
             predicate: #Predicate { $0.supersededAt == nil },
             sortBy: [SortDescriptor(\SavedTaskRemoval.instanceID)]), in: context)
         let removed = Set(markers.map(\.id))
-        return templates.filter { !removed.contains($0.id) }
+        // Removing a saved item does not remove its shared routine.
+        return templates.filter { !$0.isLibraryOnly || ($0.listing != .removed && !removed.contains($0.id)) }
     }
 
     static func affectedSourceIDs(in context: ModelContext, categoryIDs: Set<UUID>) throws -> Set<UUID> {
@@ -243,6 +282,30 @@ public enum SavedTaskCategoryService {
                 template.pinIfLegacy(item, at: now)
                 template.assignCategory(categoryID, at: now)
             }
+        }
+    }
+
+    static func assign(_ categoryID: UUID?, toTemplates targets: [TemplateCategoryTarget],
+                       in context: ModelContext) throws {
+        guard !targets.isEmpty else { return }
+        try PersistenceCommandService.perform(in: context) {
+            let ids = targets.map(\.id)
+            var current: [UUID: TaskTemplate] = [:]
+            for start in stride(from: 0, to: ids.count, by: 180) {
+                let batch = Array(ids[start..<min(ids.count, start + 180)])
+                let rows = try SavedTaskLibraryService.fetchPages(FetchDescriptor<TaskTemplate>(
+                    predicate: #Predicate { $0.supersededAt == nil && batch.contains($0.id) },
+                    sortBy: [SortDescriptor(\TaskTemplate.instanceID)]), in: context)
+                for row in SavedTaskMetadata.representatives(rows) where !row.isLibraryOnly {
+                    current[row.id] = row
+                }
+            }
+            guard current.count == targets.count, targets.allSatisfy({ target in
+                current[target.id].map(TemplateCategoryTarget.init) == target
+            }) else { throw Failure.changed }
+            try ensure(categoryID, in: context)
+            let now = Date()
+            for row in current.values { row.assignCategory(categoryID, at: now) }
         }
     }
 }

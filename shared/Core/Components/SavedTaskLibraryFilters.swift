@@ -1,13 +1,14 @@
 #if os(iOS) || os(macOS)
 import SwiftUI
 
-struct SavedTaskLibraryFilters: View {
+struct LibraryCategoryFilters: View {
     typealias Filter = SavedTaskCategoryFilter
     @Environment(\.dynamicTypeSize) private var typeSize
     let categories: [SavedTaskCategoryInfo]
     let sidebar: Bool
     @Binding var selection: Filter
     @Binding var favoritesOnly: Bool
+    var identifierPrefix: String = "saved"
     let onManage: () -> Void
 
     private var parents: [SavedTaskCategoryInfo] { categories.filter { $0.parentID == nil } }
@@ -22,6 +23,7 @@ struct SavedTaskLibraryFilters: View {
     }
 
     var body: some View {
+        let selectedParent = root
         if sidebar {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -31,8 +33,9 @@ struct SavedTaskLibraryFilters: View {
                         .foregroundStyle(AppTheme.secondaryText).padding(.leading, 10)
                     chip("전체", symbol: "square.grid.2x2", filter: .all)
                     ForEach(parents) { parent in
-                        chip(parent.name, symbol: parent.systemImage, filter: .category(parent.id))
-                        if root == parent.id {
+                        chip(parent.name, symbol: parent.systemImage, filter: .category(parent.id),
+                             parent: selectedParent == parent.id)
+                        if selectedParent == parent.id {
                             ForEach(children) { child in
                                 chip(child.name, symbol: "arrow.turn.down.right", filter: .category(child.id))
                                     .padding(.leading, 14)
@@ -75,15 +78,14 @@ struct SavedTaskLibraryFilters: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) {
-                            favorites
-                            chip("전체", symbol: "square.grid.2x2", filter: .all)
-                            ForEach(parents) { parent in
-                                chip(parent.name, symbol: parent.systemImage, filter: .category(parent.id))
-                            }
-                            chip("미분류", symbol: "tray", filter: .unclassified)
+                    favorites
+                    strip(showing: selectedParent.map(Filter.category) ?? selection) {
+                        chip("전체", symbol: "square.grid.2x2", filter: .all)
+                        ForEach(parents) { parent in
+                            chip(parent.name, symbol: parent.systemImage, filter: .category(parent.id),
+                                 parent: selectedParent == parent.id)
                         }
+                        chip("미분류", symbol: "tray", filter: .unclassified)
                     }
                     Menu {
                         categoryOptions
@@ -93,17 +95,25 @@ struct SavedTaskLibraryFilters: View {
                     }
                     .accessibilityLabel("전체 분류")
                 }
-                if !children.isEmpty, let parent = parents.first(where: { $0.id == root }) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            chip("\(parent.name) 전체", symbol: nil, filter: .category(parent.id))
-                            ForEach(children) { item in
-                                chip(item.name, symbol: nil, filter: .category(item.id))
-                            }
+                if !children.isEmpty, let parent = parents.first(where: { $0.id == selectedParent }) {
+                    strip(showing: selection) {
+                        chip("\(parent.name) 전체", symbol: nil, filter: .category(parent.id))
+                        ForEach(children) { item in
+                            chip(item.name, symbol: nil, filter: .category(item.id))
                         }
                     }
                 }
             }
+        }
+    }
+
+    private func strip<Content: View>(showing filter: Filter, @ViewBuilder content: () -> Content) -> some View {
+        let row = HStack(spacing: 6, content: content)
+        return ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) { row }
+                .onChange(of: filter, initial: true) { _, value in
+                    reader.scrollTo(value, anchor: .center)
+                }
         }
     }
 
@@ -133,30 +143,31 @@ struct SavedTaskLibraryFilters: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("즐겨찾기")
-        .accessibilityIdentifier("saved-task-favorites")
+        .accessibilityIdentifier("\(identifierPrefix)-task-favorites")
         .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
     }
 
-    private func chip(_ title: String, symbol: String?, filter: Filter) -> some View {
+    private func chip(_ title: String, symbol: String?, filter: Filter, parent: Bool = false) -> some View {
         let selected = selection == filter
         return Button { selection = filter } label: {
-            label(title, symbol: symbol, selected: selected)
+            label(title, symbol: symbol, selected: selected, parent: parent)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("saved-filter-\(title)")
+        .accessibilityIdentifier("\(identifierPrefix)-filter-\(title)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .id(filter)
     }
 
-    private func label(_ title: String, symbol: String?, selected: Bool) -> some View {
+    private func label(_ title: String, symbol: String?, selected: Bool, parent: Bool = false) -> some View {
         HStack(spacing: 6) {
             if let symbol { Image(systemName: symbol).frame(minWidth: 18) }
             if !title.isEmpty { Text(title).lineLimit(sidebar ? 2 : 1) }
             if sidebar { Spacer(minLength: 0) }
             if selected && !title.isEmpty { Image(systemName: "checkmark").font(.caption.bold()) }
         }
-        .font(.subheadline.weight(selected ? .semibold : .regular))
-        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-        .padding(.horizontal, 10)
+        .font(.subheadline.weight(selected || parent ? .semibold : .regular))
+        .foregroundStyle(selected || parent ? AppTheme.accent : AppTheme.primaryText)
+        .padding(.horizontal, sidebar ? 10 : 8)
         .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
         .frame(minHeight: 38)
         .background(selected ? AppTheme.accent.opacity(0.14) : sidebar ? Color.clear : AppTheme.input,
