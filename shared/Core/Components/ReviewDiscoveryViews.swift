@@ -32,8 +32,7 @@ public struct ReviewDiscoveryPeriodControls: View {
                 ForEach(ArchivePeriod.allCases) { Text($0.title).tag($0) }
             }
             if filter.period == .custom {
-                DatePicker("시작", selection: $filter.customStartDate, displayedComponents: .date)
-                DatePicker("종료", selection: $filter.customEndDate, displayedComponents: .date)
+                PlanDayRangeFields(start: $filter.customStartDate, end: $filter.customEndDate)
             }
             if filter.hasActiveCriteria {
                 Button("검색 조건 초기화") { filter.reset() }

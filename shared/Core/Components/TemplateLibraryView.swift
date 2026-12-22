@@ -75,7 +75,7 @@ public struct TemplateLibraryView: View {
             .background(AppTheme.background)
             .safeAreaInset(edge: .bottom) {
                 if selecting {
-                    Button("선택한 템플릿 \(selected.count)개 분류 변경", systemImage: "folder") {
+                    Button("선택한 작업 묶음 \(selected.count)개 분류 변경", systemImage: "folder") {
                         assignment = TemplateCategoryAssignment(targets: Array(selected.values))
                     }
                     .buttonStyle(PlanBaseButtonStyle(.primary))
@@ -84,7 +84,7 @@ public struct TemplateLibraryView: View {
                     .padding().frame(maxWidth: .infinity).background(AppTheme.panel)
                 }
             }
-            .navigationTitle("템플릿")
+            .navigationTitle("작업 묶음")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
@@ -94,13 +94,16 @@ public struct TemplateLibraryView: View {
             }
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
+                ToolbarItemGroup(placement: .cancellationAction) {
+                    Button("닫기") { dismiss() }
+                    FeatureHelpButton(selectedDate == nil ? .calendarTemplates : .boardTemplates)
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     if selecting {
                         Button("취소", action: endSelection)
                     } else {
                         Menu {
-                            Button("여러 템플릿 분류", systemImage: "checkmark.circle") {
+                            Button("여러 작업 묶음 분류", systemImage: "checkmark.circle") {
                                 notice = nil
                                 selecting = true
                             }
@@ -120,7 +123,7 @@ public struct TemplateLibraryView: View {
                 if let template = routines.first(where: { $0.id == id }) {
                     detail(template)
                 } else {
-                    ContentUnavailableView("템플릿을 찾을 수 없어요", systemImage: "square.on.square")
+                    ContentUnavailableView("작업 묶음을 찾을 수 없어요", systemImage: "square.on.square")
                 }
             }
         }
@@ -133,7 +136,7 @@ public struct TemplateLibraryView: View {
         .sheet(item: $assignment, onDismiss: reloadCategories) { request in
             SavedTaskCategoryChooser(templates: request.targets) {
                 endSelection()
-                notice = "템플릿 \(request.targets.count)개의 분류를 저장했어요"
+                notice = "작업 묶음 \(request.targets.count)개의 분류를 저장했어요"
             }
         }
         .sheet(item: $editor, onDismiss: {
@@ -170,7 +173,7 @@ public struct TemplateLibraryView: View {
         } message: { request in
             Text("\(selectedDate.map(DayKey.display) ?? "")에 같은 제목의 작업이 \(request.summary.duplicateCount)개 있어요. 기존 작업은 유지됩니다.")
         }
-        .alert("템플릿을 삭제할까요?", isPresented: Binding(
+        .alert("작업 묶음을 삭제할까요?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), presenting: pendingDelete) { value in
             if value.savedItemID != nil {
@@ -181,7 +184,7 @@ public struct TemplateLibraryView: View {
             }
             Button("취소", role: .cancel) {}
         } message: { value in
-            Text("‘\(value.name)’ 템플릿을 삭제해도 보드에 추가한 작업은 유지됩니다." +
+            Text("‘\(value.name)’ 작업 묶음을 삭제해도 보드에 추가한 작업은 유지됩니다." +
                  (value.savedItemID != nil ? " 보관함과 연결된 원본을 남길 수 있어요." : ""))
         }
         .alert("처리하지 못했어요", isPresented: Binding(
@@ -205,7 +208,7 @@ public struct TemplateLibraryView: View {
     }
 
     private func reloadCategories() {
-        do { try loadCategories() } catch { failure = error.localizedDescription }
+        do { try loadCategories() } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 
     private func endSelection() {
@@ -229,17 +232,16 @@ public struct TemplateLibraryView: View {
             Section {
                 if !selecting {
                     if let selectedDate {
-                        Label("\(DayKey.display(selectedDate))에 추가", systemImage: "calendar")
-                            .font(.headline)
+                        LibraryTargetDateLabel(selectedDate: selectedDate)
                             .accessibilityIdentifier("template-target-date")
                     } else {
-                        Label("템플릿을 고른 뒤 날짜를 선택하세요", systemImage: "calendar")
+                        Label("작업 묶음을 고른 뒤 날짜를 선택하세요", systemImage: "calendar")
                             .font(.headline)
                     }
                 }
                 if !routines.isEmpty {
                     TemplateSearchField(text: $searchText)
-                        .accessibilityHint("템플릿 이름, 작업 제목, 분류로 검색합니다")
+                        .accessibilityHint("묶음 이름, 입력어, 작업 제목, 분류로 검색합니다")
                         #if os(iOS)
                         .focused($searchFocused)
                         #endif
@@ -254,7 +256,7 @@ public struct TemplateLibraryView: View {
             .listRowBackground(AppTheme.panel)
             if routines.isEmpty {
                 Section {
-                    ContentUnavailableView("첫 템플릿을 만들어 보세요", systemImage: "square.on.square",
+                    ContentUnavailableView("첫 작업 묶음을 만들어 보세요", systemImage: "square.on.square",
                         description: Text("아침 준비나 운동처럼 자주 하는 작업을 묶어 저장하세요."))
                     Button("직접 만들기", action: createEmpty)
                         .accessibilityIdentifier("template-create-empty")
@@ -269,20 +271,20 @@ public struct TemplateLibraryView: View {
                         ContentUnavailableView("검색 결과가 없어요", systemImage: "magnifyingglass",
                             description: Text("검색어나 선택한 분류를 바꿔 보세요."))
                     } else if favoritesOnly {
-                        ContentUnavailableView("즐겨찾기한 템플릿이 없어요", systemImage: "star")
+                        ContentUnavailableView("즐겨찾기한 작업 묶음이 없어요", systemImage: "star")
                     } else {
-                        ContentUnavailableView("이 분류에 템플릿이 없어요", systemImage: "folder",
-                            description: Text("새 템플릿을 만들거나 기존 템플릿의 분류를 변경하세요."))
+                        ContentUnavailableView("이 분류에 작업 묶음이 없어요", systemImage: "folder",
+                            description: Text("새 작업 묶음을 만들거나 기존 작업 묶음의 분류를 변경하세요."))
                         if !selecting { Button("직접 만들기", action: createEmpty) }
                     }
-                    Button("전체 템플릿 보기") {
+                    Button("전체 작업 묶음 보기") {
                         searchText = ""
                         favoritesOnly = false
                         categoryFilter = .all
                     }
                 }
             } else {
-                Section("저장한 템플릿 \(visible.count)개") {
+                Section("저장한 작업 묶음 \(visible.count)개") {
                     ForEach(visible, id: \.id) { template in
                         let category = template.categoryId.flatMap { index[$0] }
                         let label = SavedTaskCategoryInfo.label(id: template.categoryId, path: category?.path)
@@ -326,6 +328,9 @@ public struct TemplateLibraryView: View {
             HStack {
                 if template.isFavorite { Image(systemName: "star.fill").foregroundStyle(AppTheme.accent) }
                 Text(template.name).font(.headline).lineLimit(2)
+            }
+            if let alias = template.routineAlias {
+                Text("/\(alias)").font(.caption.monospaced()).foregroundStyle(AppTheme.accent)
             }
             Label("\(category) · 작업 \(drafts.count)개" + estimatedSummary(drafts), systemImage: "folder")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -386,6 +391,9 @@ public struct TemplateLibraryView: View {
         return List {
             Section {
                 Text(template.name).font(.title2.bold())
+                if let alias = template.routineAlias {
+                    Text("빠른 입력어 /\(alias)").foregroundStyle(AppTheme.accent)
+                }
                 let category = categories.first { $0.id == template.categoryId }
                 Label(SavedTaskCategoryInfo.label(id: template.categoryId, path: category?.path), systemImage: "folder")
                     .foregroundStyle(AppTheme.secondaryText)
@@ -396,7 +404,7 @@ public struct TemplateLibraryView: View {
                         .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                 }
                 if let selectedDate {
-                    Label("\(DayKey.display(selectedDate))에 추가", systemImage: "calendar")
+                    LibraryTargetDateLabel(selectedDate: selectedDate)
                 }
             }
             ForEach(drafts) { draft in
@@ -418,7 +426,7 @@ public struct TemplateLibraryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(AppTheme.background)
-        .navigationTitle("템플릿 상세")
+        .navigationTitle("작업 묶음 상세")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu { managementActions(template) } label: { Label("관리", systemImage: "ellipsis") }
@@ -441,7 +449,7 @@ public struct TemplateLibraryView: View {
     }
 
     @ViewBuilder private func managementActions(_ template: TaskTemplate) -> some View {
-        Button("템플릿 편집", systemImage: "pencil") { openEditor(template.id) }
+        Button("작업 묶음 편집", systemImage: "pencil") { openEditor(template.id) }
         Button("분류 변경", systemImage: "folder") {
             assignment = TemplateCategoryAssignment(targets: [TemplateCategoryTarget(template)])
         }
@@ -452,12 +460,12 @@ public struct TemplateLibraryView: View {
                     template.isFavorite.toggle()
                     template.updatedAt = Date()
                 }
-            } catch { failure = error.localizedDescription }
+            } catch { failure = SavedTaskLibraryService.message(for: error) }
         }
         Divider()
         Button("삭제", systemImage: "trash", role: .destructive) {
             do { pendingDelete = try TemplateEditingService.snapshot(id: template.id, in: context) }
-            catch { failure = error.localizedDescription }
+            catch { failure = SavedTaskLibraryService.message(for: error) }
         }
     }
 
@@ -480,7 +488,7 @@ public struct TemplateLibraryView: View {
             let checklist = try TaskChecklistService.items(for: sourceTasks.map(\.id), in: context)
             editor = TemplateEditorRequest(name: "", drafts: TemplateService.drafts(from: sourceTasks, checklistItems: checklist),
                                            categoryID: categoryFilter.categoryID)
-        } catch { failure = "현재 보드의 작업을 불러오지 못했어요. " + error.localizedDescription }
+        } catch { failure = SavedTaskLibraryService.message(for: error, fallback: "현재 보드의 작업을 불러오지 못했어요.") }
     }
 
     private func openEditor(_ id: UUID, copy: Bool = false, adjustment: Bool = false) {
@@ -489,7 +497,7 @@ public struct TemplateLibraryView: View {
             editor = TemplateEditorRequest(original: copy ? nil : value,
                 name: value.name + (copy ? " 복사본" : ""), drafts: value.drafts,
                 favorite: copy ? false : value.isFavorite, categoryID: value.categoryID, adjustment: adjustment)
-        } catch { failure = error.localizedDescription }
+        } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 
     private func requestApply(id: UUID, drafts: [TemplateTaskDraft]? = nil) {
@@ -509,7 +517,7 @@ public struct TemplateLibraryView: View {
             let request = RoutineApplyRequest(id: id, name: value.name, drafts: drafts, summary: summary)
             if summary.duplicateCount > 0 { pendingApply = request }
             else { apply(request, skipDuplicates: true) }
-        } catch { failure = error.localizedDescription }
+        } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 
     private func apply(_ request: RoutineApplyRequest, skipDuplicates: Bool) {
@@ -525,10 +533,10 @@ public struct TemplateLibraryView: View {
                 return TemplateService.applyTemplate(template, drafts: request.drafts,
                     selectedDates: [selectedDate], existingTasks: tasks, in: context, skipDuplicateTitles: skipDuplicates)
             }
-            guard count > 0 else { notice = "같은 제목의 작업이 모두 있어요. 다시 추가하려면 템플릿의 추가 버튼을 누르세요."; return }
-            onApplied("\(DayKey.display(selectedDate))에 ‘\(request.name)’ 작업 \(count)개를 추가했어요")
+            guard count > 0 else { notice = "같은 제목의 작업이 모두 있어요. 다시 추가하려면 작업 묶음의 추가 버튼을 누르세요."; return }
+            onApplied("\(DayKey.display(selectedDate))요일에 ‘\(request.name)’ 작업 \(count)개를 추가했어요")
             dismiss()
-        } catch { failure = error.localizedDescription }
+        } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 
     private func delete(_ snapshot: TemplateContentSnapshot, keepingSaved: Bool) {
@@ -537,8 +545,8 @@ public struct TemplateLibraryView: View {
             try TemplateEditingService.delete(id: id, keepingSaved: keepingSaved, expected: snapshot, in: context)
             pendingDelete = nil
             path.removeAll { $0 == id }
-            notice = "템플릿을 삭제했어요"
-        } catch { failure = error.localizedDescription }
+            notice = "작업 묶음을 삭제했어요"
+        } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 }
 

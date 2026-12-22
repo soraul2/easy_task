@@ -5,6 +5,7 @@ import SwiftUI
 struct MobileArchiveFilterSheet: View {
     @Binding var filter: ArchiveFilter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -56,18 +57,10 @@ struct MobileArchiveFilterSheet: View {
                             Text(period.title).tag(period)
                         }
                     }
+                    .accessibilityIdentifier("archive-period-picker")
 
                     if filter.period == .custom {
-                        DatePicker(
-                            "시작",
-                            selection: $filter.customStartDate,
-                            displayedComponents: .date
-                        )
-                        DatePicker(
-                            "종료",
-                            selection: $filter.customEndDate,
-                            displayedComponents: .date
-                        )
+                        PlanDayRangeFields(start: $filter.customStartDate, end: $filter.customEndDate)
                     }
                 }
                 .listRowBackground(AppTheme.panel)
@@ -103,7 +96,8 @@ struct MobileArchiveFilterSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(filter.period == .custom || dynamicTypeSize.isAccessibilitySize
+                             ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(AppTheme.background)
     }

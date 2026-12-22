@@ -43,8 +43,9 @@ private struct DesktopBoardQuickAdd: View {
     let selectedDate: Date
     let focusRequestID: UUID?
     let onAdd: (String) -> Bool
-    let onAddedSavedTask: (String) -> Void
+    let onQuickEntry: (String) -> Void
     let onOpenSavedTasks: () -> Void
+    let onOpenTemplates: () -> Void
 
     var body: some View {
         VStack(spacing: 8) {
@@ -59,7 +60,7 @@ private struct DesktopBoardQuickAdd: View {
                     .onKeyPress(.downArrow) { quickEntry.moveSelection(by: 1) ? .handled : .ignored }
                     .onKeyPress(.upArrow) { quickEntry.moveSelection(by: -1) ? .handled : .ignored }
                     .onKeyPress(.escape) { quickEntry.dismiss() ? .handled : .ignored }
-                    .accessibilityHint("/를 입력하면 저장한 작업을 찾아 추가할 수 있어요.")
+                    .accessibilityHint("/로 저장한 작업과 작업 묶음을 찾아보세요.")
                 Button(action: submit) {
                     Image(systemName: "plus")
                 }
@@ -81,9 +82,12 @@ private struct DesktopBoardQuickAdd: View {
                         lineWidth: isTitleFocused ? 2 : 1.25
                     )
             }
-            SavedTaskQuickEntrySuggestions(controller: quickEntry, onAdd: addSavedTask) {
+            SavedTaskQuickEntrySuggestions(controller: quickEntry, selectedDate: selectedDate, onAdd: submitShortcut) {
                 isTitleFocused = false
                 onOpenSavedTasks()
+            } onManageRoutines: {
+                isTitleFocused = false
+                onOpenTemplates()
             }
         }
         .onChange(of: title) { _, value in quickEntry.update(value, in: modelContext) }
@@ -104,16 +108,16 @@ private struct DesktopBoardQuickAdd: View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
         if SavedTaskShortcutRules.query(in: trimmedTitle) != nil {
-            addSavedTask(nil)
+            submitShortcut(nil)
         } else if onAdd(trimmedTitle) {
             title = ""
         }
     }
 
-    private func addSavedTask(_ id: UUID?) {
-        guard let task = quickEntry.add(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
+    private func submitShortcut(_ id: UUID?) {
+        guard let result = quickEntry.submit(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
         title = ""
-        onAddedSavedTask(task.title)
+        onQuickEntry(result.notice)
         isTitleFocused = true
     }
 }
@@ -198,8 +202,9 @@ struct BoardView: View {
                         selectedDate: selectedDate,
                         focusRequestID: quickAddFocusRequestID,
                         onAdd: addQuickTask,
-                        onAddedSavedTask: { savedTaskNotice = "‘\($0)’ 추가했어요" },
-                        onOpenSavedTasks: { presentedSheet = .savedTasks }
+                        onQuickEntry: { savedTaskNotice = $0 },
+                        onOpenSavedTasks: { presentedSheet = .savedTasks },
+                        onOpenTemplates: { presentedSheet = .templates }
                     )
                     if let carryoverSession {
                         CarryoverArrivalBanner(session: carryoverSession) { presentedSheet = .carryover }
@@ -280,7 +285,7 @@ struct BoardView: View {
         } message: { pending in
             Text(
                 "\"\(pending.title)\" 작업을 완료하면 " +
-                    "\(pending.reminderAt.formatted(date: .abbreviated, time: .shortened)) 알림이 중지됩니다. " +
+                    "\(DayKey.displayWithTime(pending.reminderAt)) 알림이 중지됩니다. " +
                     "알림 설정 기록은 계속 유지됩니다."
             )
         }
@@ -365,19 +370,27 @@ struct BoardView: View {
                     .frame(width: PlanBaseControlMetrics.minimumTargetSize,
                            height: PlanBaseControlMetrics.minimumTargetSize)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .foregroundStyle(AppTheme.accent)
             .accessibilityLabel("이전 날짜")
             .help("이전 날짜")
 
-            Text(DayKey.display(selectedDate))
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(AppTheme.primaryText)
-                .frame(minWidth: 210, alignment: .leading)
+            PlanDayButton("보드 날짜", selection: $selectedDate) {
+                HStack(spacing: 6) {
+                    Text(DayKey.display(selectedDate))
+                        .font(.system(size: 26, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(AppTheme.primaryText)
+                    Image(systemName: "chevron.down")
+                        .font(.headline).foregroundStyle(AppTheme.accent)
+                }
+                .frame(minWidth: 210, minHeight: 34, alignment: .leading)
+            }
+            .accessibilityIdentifier("board-date-title")
 
             Button("오늘") {
                 selectedDate = DayKey.startOfDay(for: Date())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PlanBaseButtonStyle(.secondary))
 
             Button {
                 selectedDate = DayKey.addingDays(1, to: selectedDate)
@@ -386,7 +399,8 @@ struct BoardView: View {
                     .frame(width: PlanBaseControlMetrics.minimumTargetSize,
                            height: PlanBaseControlMetrics.minimumTargetSize)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .foregroundStyle(AppTheme.accent)
             .accessibilityLabel("다음 날짜")
             .help("다음 날짜")
 
@@ -425,14 +439,14 @@ struct BoardView: View {
             Button {
                 presentedSheet = .templates
             } label: {
-                Label("템플릿", systemImage: "square.on.square")
+                Label("작업 묶음", systemImage: "square.on.square")
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(height: 34)
                     .calendarToolbarButtonBackground()
             }
             .buttonStyle(.plain)
-            .help("템플릿 적용 또는 현재 보드 저장")
+            .help("작업 묶음 적용 또는 현재 보드 저장")
         }
     }
 

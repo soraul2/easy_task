@@ -48,8 +48,8 @@ enum CalendarWidgetMonthSelectionStore {
 }
 
 struct ChangeCalendarWidgetMonthIntent: AppIntent {
-    static let title: LocalizedStringResource = "캘린더 위젯 월 이동"
-    static let description = IntentDescription("PlanBase 캘린더 위젯의 표시 월을 이동합니다.")
+    static let title: LocalizedStringResource = "달력 위젯 월 이동"
+    static let description = IntentDescription("PlanBase 달력 위젯의 표시 월을 이동합니다.")
     static let isDiscoverable = false
     static let openAppWhenRun = false
 
@@ -71,7 +71,7 @@ struct ChangeCalendarWidgetMonthIntent: AppIntent {
 
 struct ResetCalendarWidgetMonthIntent: AppIntent {
     static let title: LocalizedStringResource = "이번 달 보기"
-    static let description = IntentDescription("PlanBase 캘린더 위젯을 이번 달로 되돌립니다.")
+    static let description = IntentDescription("PlanBase 달력 위젯을 이번 달로 되돌립니다.")
     static let isDiscoverable = false
     static let openAppWhenRun = false
 

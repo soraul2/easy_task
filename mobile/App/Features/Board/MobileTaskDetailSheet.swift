@@ -87,7 +87,8 @@ struct MobileTaskDetailSheet: View {
                             .focused($focusedField, equals: .title)
                             .accessibilityLabel("제목")
                             .accessibilityIdentifier("task-detail-title")
-                        DatePicker("보드 날짜", selection: $plannedDate, displayedComponents: .date)
+                        PlanDayField("보드 날짜", selection: $plannedDate)
+                            .accessibilityIdentifier("task-detail-board-date")
                         Picker("상태", selection: $status) {
                             ForEach(TaskStatus.allCases) { status in
                                 Text(status.title).tag(status)
@@ -385,7 +386,7 @@ struct MobileTaskDetailSheet: View {
             Button("취소", role: .cancel) {}
         } message: { pending in
             Text(
-                "\(pending.title) 작업을 완료하면 " + "\(pending.reminderAt.formatted(date: .abbreviated, time: .shortened)) "
+                "\(pending.title) 작업을 완료하면 " + "\(DayKey.displayWithTime(pending.reminderAt)) "
                     + "알림이 중지됩니다. 알림 설정 기록은 계속 유지됩니다."
             )
         }

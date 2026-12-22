@@ -10,7 +10,7 @@ struct PlanBaseCalendarWidget: Widget {
         ) { entry in
             PlanBaseCalendarWidgetView(entry: entry)
         }
-        .configurationDisplayName("PlanBase 캘린더")
+        .configurationDisplayName("PlanBase 달력")
         .description(widgetDescription)
         .supportedFamilies([
             .systemSmall,

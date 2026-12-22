@@ -94,6 +94,7 @@ struct MobileCarryoverSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("닫기") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) { FeatureHelpButton(.carryover) }
             }
         }
         .task(id: session.snapshotRevision) { session.didDisplayInbox() }

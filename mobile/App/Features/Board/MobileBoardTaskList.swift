@@ -197,7 +197,7 @@ private struct MobileTaskRow: View {
         guard let reminderAt = TaskReminderRules.normalizedDate(task.reminderAt) else {
             return nil
         }
-        let formatted = reminderAt.formatted(date: .abbreviated, time: .shortened)
+        let formatted = DayKey.displayWithTime(reminderAt)
         if status == .done {
             return ("설정했던 알림 · \(formatted)", "bell.slash.fill")
         }

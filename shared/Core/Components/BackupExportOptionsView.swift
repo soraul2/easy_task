@@ -60,7 +60,7 @@ public struct BackupExportOptionsView: View {
         NavigationStack {
             Form {
                 Section("백업 범위") {
-                    Text("작업과 체크리스트, 저장한 작업과 분류, 일정, 템플릿, 메모와 필기, 회고와 활동 기록을 담습니다.")
+                    Text("작업과 체크리스트, 저장한 작업과 분류, 일정, 작업 묶음, 메모와 필기, 회고와 활동 기록을 담습니다.")
                     Text("저장 위치와 공유 대상을 확인하세요. 보호를 끄면 파일을 받은 사람이 내용을 읽을 수 있습니다.")
                         .accessibilityIdentifier("backup-sharing-warning")
                     if let estimate {

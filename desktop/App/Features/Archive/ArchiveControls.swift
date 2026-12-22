@@ -156,11 +156,9 @@ private struct ArchiveFilterPopover: View {
             }
 
             if period == .custom {
-                HStack(spacing: 12) {
-                    DatePicker("시작", selection: $startDate, displayedComponents: .date)
-                    DatePicker("종료", selection: $endDate, displayedComponents: .date)
+                VStack(alignment: .leading, spacing: 8) {
+                    PlanDayRangeFields(start: $startDate, end: $endDate)
                 }
-                .datePickerStyle(.compact)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText)
             }

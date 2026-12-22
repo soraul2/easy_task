@@ -25,7 +25,9 @@ public final class SavedTaskQuickEntryController {
     }
 
     public init() {
-        loadLibrary = { try SavedTaskLibraryService.load(in: $0) }
+        loadLibrary = {
+            try SavedTaskLibraryService.loadCatalog(in: $0, includeHidden: false, includeRoutineShortcuts: true).entries
+        }
         observeLocaleChanges()
     }
 
@@ -53,7 +55,9 @@ public final class SavedTaskQuickEntryController {
         do {
             try reloadLibrary(in: context)
             if !suggestions.contains(where: { $0.id == highlightedID }) { highlightedID = nil }
-        } catch { failure = error.localizedDescription }
+        } catch {
+            failure = SavedTaskLibraryService.message(for: error, fallback: "빠른 입력 목록을 불러오지 못했어요. 다시 시도해 주세요.")
+        }
     }
 
     /// Only a completed import can introduce remote library changes. Local
@@ -82,26 +86,44 @@ public final class SavedTaskQuickEntryController {
 
     /// Resolve again at submission so changed/deleted aliases never create a stale or unrelated task.
     public func add(input text: String, selectedID: UUID? = nil, on date: Date, in context: ModelContext) -> Task? {
+        guard case .task(let task) = submit(input: text, selectedID: selectedID, allowsRoutines: false,
+                                            on: date, in: context) else { return nil }
+        return task
+    }
+
+    public func submit(input text: String, selectedID: UUID? = nil, allowsRoutines: Bool = true,
+                       on date: Date, in context: ModelContext) -> BoardQuickEntryResult? {
         // Submission resolves the current matching records independently of the
         // display cache. Successful submission does not rebuild the full list.
-        _ = updateInput(text)
+        let changed = updateInput(text)
         do {
-            guard SavedTaskShortcutRules.query(in: text) != nil else {
+            guard let query = SavedTaskShortcutRules.query(in: text) else {
                 throw SavedTaskShortcutRules.Failure.selectionRequired
             }
             let selected = selectedID ?? highlightedID
-            let expectedItem = selected.flatMap { id in suggestions.first { $0.id == id }?.draft.id }
-            let task = try SavedTaskLibraryService.add(input: text, selectedID: selected,
-                expectedItemID: expectedItem, on: date, in: context)
+            let expected: SavedTaskEntry?
+            if let selected {
+                expected = suggestions.first { $0.id == selected }
+            } else if !changed, libraryContext === context, !query.isEmpty,
+                      let first = suggestions.first, preparedAliasKeys[first.id] == query {
+                // If an alias was reassigned while the picker was visible,
+                // never silently replace the displayed task with a whole routine.
+                expected = first
+            } else {
+                expected = nil
+            }
+            let result = try SavedTaskLibraryService.submit(input: text, selectedID: selected,
+                expectedSourceID: expected?.id, expectedItemID: expected?.draft.id,
+                allowsRoutines: allowsRoutines, on: date, in: context)
             update("", in: context)
-            return task
+            return result
         } catch {
             // Keep the current choices visible on failure, but retain the
             // original submission error if refreshing the display also fails.
             if SavedTaskShortcutRules.query(in: text) != nil {
                 try? reloadLibrary(in: context)
             }
-            failure = error.localizedDescription
+            failure = SavedTaskLibraryService.message(for: error, fallback: "작업을 추가하지 못했어요. 입력을 확인하고 다시 시도해 주세요.")
             isPresented = true
             return nil
         }

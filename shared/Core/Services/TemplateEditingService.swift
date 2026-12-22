@@ -12,6 +12,8 @@ public struct TemplateContentSnapshot: Equatable, Identifiable {
     public var savedItemID: UUID? = nil
     public var categoryID: UUID? = nil
     public var categoryVersion: Date? = nil
+    public var quickEntryAlias: String? = nil
+    public var canSetRoutineAlias = true
 }
 
 /// Editing a saved routine never changes tasks or placement history already on a board.
@@ -23,9 +25,9 @@ public enum TemplateEditingService {
 
         public var errorDescription: String? {
             switch self {
-            case .unavailable: "이 루틴이 삭제되었어요. 목록에서 다시 확인해 주세요."
-            case .changed: "다른 곳에서 루틴이 변경됐어요. 작성 내용은 유지됩니다. 새 루틴으로 저장하거나 최신 내용을 다시 열어 주세요."
-            case .emptyName: "루틴 이름을 입력해 주세요."
+            case .unavailable: "이 작업 묶음이 삭제되었어요. 목록에서 다시 확인해 주세요."
+            case .changed: "다른 곳에서 작업 묶음이 변경됐어요. 작성 내용은 유지됩니다. 새 작업 묶음으로 저장하거나 최신 내용을 다시 열어 주세요."
+            case .emptyName: "작업 묶음 이름을 입력해 주세요."
             case .emptyTasks: "작업을 하나 이상 추가해 주세요."
             case .invalidTask: "모든 작업의 제목과 예상 시간을 확인해 주세요."
             }
@@ -41,7 +43,7 @@ public enum TemplateEditingService {
     public static func save(
         original: TemplateContentSnapshot?, name: String, drafts: [TemplateTaskDraft],
         isFavorite: Bool, category: SavedTaskCategoryFilter = .all,
-        allowRemovingSavedItem: Bool = false, in context: ModelContext
+        quickEntryAlias: String? = nil, allowRemovingSavedItem: Bool = false, in context: ModelContext
     ) throws -> TaskTemplate {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw Failure.emptyName }
@@ -49,8 +51,7 @@ public enum TemplateEditingService {
         guard Set(drafts.map(\.id)).count == drafts.count,
               drafts.allSatisfy({ !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                   TaskEstimateRules.isValid($0.estimatedMinutes) }) else { throw Failure.invalidTask }
-        let onlyCategoryChanged = category != .all && original?.name == name &&
-            original?.drafts == drafts && original?.isFavorite == isFavorite
+        let contentUnchanged = original?.name == name && original?.drafts == drafts && original?.isFavorite == isFavorite
         let drafts = drafts.enumerated().map { index, value in
             var value = value
             value.order = Double(index + 1) * 100
@@ -59,17 +60,28 @@ public enum TemplateEditingService {
 
         return try PersistenceCommandService.perform(in: context) {
             guard let original else {
+                let alias = try SavedTaskLibraryService.validatedAlias(quickEntryAlias, excluding: nil, in: context)
                 guard let template = TemplateService.saveTemplate(named: name, from: drafts, in: context)
                 else { throw Failure.emptyTasks }
+                template.quickEntryAlias = alias
                 template.isFavorite = isFavorite
                 try SavedTaskCategoryService.apply(category, to: template, in: context)
                 return template
             }
             let (template, items) = try resolve(id: original.id, in: context)
             guard snapshot(template: template, items: items) == original else { throw Failure.changed }
+            // nil keeps the current shortcut. An empty editor field clears it.
+            let now = SavedTaskMetadata.nextDate(after: template.updatedAt, now: Date())
+            if let quickEntryAlias, try SavedTaskShortcutRules.normalizedAlias(quickEntryAlias) != original.quickEntryAlias {
+                guard original.canSetRoutineAlias, try !SavedTaskMetadata.removed(template.id, in: context)
+                else { throw Failure.changed }
+                template.quickEntryAlias = try SavedTaskLibraryService.validatedAlias(
+                    quickEntryAlias, excluding: original.id, in: context)
+                template.libraryRoleRaw = SavedTaskRole.routine.rawValue
+                template.updatedAt = now
+            }
             try SavedTaskCategoryService.apply(category, to: template, in: context)
-            if onlyCategoryChanged { return template }
-            let now = Date()
+            if contentUnchanged { return template }
             let retainedIDs = Set(drafts.map(\.id))
             let templateID = template.id
             if let pinned = template.libraryItem(in: items, includeHidden: true) {
@@ -159,7 +171,10 @@ public enum TemplateEditingService {
             drafts: items.map(TemplateTaskDraft.init(item:)), isFavorite: template.isFavorite,
             updatedAt: template.updatedAt, itemUpdates: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.updatedAt) }),
             savedItemID: template.libraryItem(in: items, includeHidden: true)?.id,
-            categoryID: template.categoryId, categoryVersion: template.categoryUpdatedAt)
+            categoryID: template.categoryId, categoryVersion: template.categoryUpdatedAt,
+            quickEntryAlias: template.routineAlias,
+            canSetRoutineAlias: template.libraryRoleRaw == SavedTaskRole.routine.rawValue ||
+                (template.libraryRoleRaw == nil && items.count > 1))
     }
 
     private static func representatives<Record: IntegrityRecord>(_ records: [Record]) -> [Record] {

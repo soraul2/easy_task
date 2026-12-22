@@ -45,6 +45,14 @@ enum SavedTaskListing: String {
 extension TaskTemplate {
     var isLibraryOnly: Bool { libraryRoleRaw == SavedTaskRole.library.rawValue }
 
+    // A shared original's alias always belongs to its pinned saved task.
+    // Only an explicitly designated routine can apply several tasks at once.
+    var routineAlias: String? {
+        guard libraryRoleRaw == SavedTaskRole.routine.rawValue,
+              listingStateRaw == nil, savedItemId == nil else { return nil }
+        return SavedTaskShortcutRules.aliasKey(quickEntryAlias)
+    }
+
     var listing: SavedTaskListing? {
         if let listingStateRaw { return SavedTaskListing(rawValue: listingStateRaw) }
         return libraryRoleRaw == nil ? .listed : nil

@@ -562,14 +562,10 @@ private struct MobileEventDateRangeEditor: View {
 
     private var startDateField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("시작")
+            Text("시작일")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(AppTheme.secondaryText)
-            DatePicker("시작", selection: $startDate, displayedComponents: .date)
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-                .frame(minHeight: PlanBaseControlMetrics.minimumTargetSize)
+            PlanDayField("시작일", selection: $startDate, showsTitle: false)
                 .accessibilityIdentifier("event-start-date")
                 .onChange(of: startDate) {
                     if endDate < startDate { endDate = startDate }
@@ -580,14 +576,10 @@ private struct MobileEventDateRangeEditor: View {
 
     private var endDateField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("종료")
+            Text("종료일")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(AppTheme.secondaryText)
-            DatePicker("종료", selection: $endDate, displayedComponents: .date)
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-                .frame(minHeight: PlanBaseControlMetrics.minimumTargetSize)
+            PlanDayField("종료일", selection: $endDate, showsTitle: false)
                 .accessibilityIdentifier("event-end-date")
                 .onChange(of: endDate) {
                     if endDate < startDate { startDate = endDate }

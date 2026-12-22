@@ -646,7 +646,7 @@ struct PlanBaseCalendarLockScreenWidget: Widget {
             PlanBaseCalendarLockScreenWidgetView(entry: entry)
         }
         .configurationDisplayName("PlanBase 오늘 일정")
-        .description("오늘 캘린더 일정과 기간, 전체 일정 수를 확인합니다.")
+        .description("오늘 달력 일정과 기간, 전체 일정 수를 확인합니다.")
         .supportedFamilies([
             .accessoryInline,
             .accessoryCircular,

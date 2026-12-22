@@ -15,7 +15,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .board: "칸반보드"
-        case .calendar: "캘린더"
+        case .calendar: "달력"
         case .archive: "기록"
         case .memo: "메모"
         }

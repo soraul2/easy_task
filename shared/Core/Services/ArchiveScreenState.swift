@@ -15,12 +15,20 @@ public final class ArchiveScreenState {
     public var filter = ArchiveFilter(contentMode: .dailyActivity)
     public var querySession: ArchiveQuerySession?
     public var activitySession: ActivityOverviewSession?
+    /// Start each window expanded. Remember a manual collapse when switching tabs.
+    public var showsActivityOverview = true
     public var selectedActivityDayKey: String?
     public var expandedTaskDays: Set<String> = []
     public var expandedReviewDays: Set<String> = []
     public var scrollDayKey: String?
 
-    public init() {}
+    public init() {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-archive-collapsed") {
+            showsActivityOverview = false
+        }
+#endif
+    }
 }
 
 @available(watchOS 11, *)

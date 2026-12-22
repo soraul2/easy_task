@@ -10,7 +10,7 @@ public struct TemplateScopePicker: View {
     }
 
     public var body: some View {
-        Picker("템플릿 보기", selection: $scope) {
+        Picker("작업 묶음 보기", selection: $scope) {
             ForEach(TemplateListScope.allCases) { scope in
                 Text(scope.title).tag(scope)
             }
@@ -20,7 +20,7 @@ public struct TemplateScopePicker: View {
 #else
         .planBaseAdaptiveSegmentedPicker()
         .labelsHidden()
-        .accessibilityLabel("템플릿 보기")
+        .accessibilityLabel("작업 묶음 보기")
         .frame(minHeight: PlanBaseControlMetrics.minimumTargetSize)
 #endif
         .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 220)

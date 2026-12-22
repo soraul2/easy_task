@@ -15,9 +15,27 @@ public struct SavedTaskEntry: Identifiable {
     public var version: Date?
     public var listingVersion: Date?
     public var categoryVersion: Date?
+    // Present only in the board's combined quick-entry results.
+    public var routineItemCount: Int?
 
     public var categoryLabel: String {
         SavedTaskCategoryInfo.label(id: categoryID, path: categoryPath)
+    }
+}
+
+@available(watchOS 11, *)
+public enum BoardQuickEntryResult {
+    case task(Task)
+    case routine(name: String, added: Int, skipped: Int)
+
+    public var notice: String {
+        switch self {
+        case .task(let task):
+            return "‘\(task.title)’ 추가했어요"
+        case .routine(let name, let added, let skipped):
+            if added == 0 { return "‘\(name)’의 작업이 모두 이 날짜에 있어요" }
+            return "‘\(name)’ 작업 \(added)개 추가" + (skipped > 0 ? " · 같은 제목 \(skipped)개 제외" : "")
+        }
     }
 }
 
@@ -38,18 +56,40 @@ public enum SavedTaskLibraryService {
         }
     }
 
+    /// Keep actionable validation messages. System storage errors may be in
+    /// the device's language and may include an internal file or store path.
+    static func message(for error: any Error, fallback: String = "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.") -> String {
+        switch error {
+        case let error as CocoaError where error.code == .fileWriteOutOfSpace:
+            return "기기 저장 공간이 부족해요. 공간을 확보한 뒤 다시 시도해 주세요."
+        case is CocoaError:
+            return fallback
+        case let localized as any LocalizedError:
+            return localized.errorDescription ?? fallback
+        default:
+            return fallback
+        }
+    }
+
     public static func entries(
         templates: [TaskTemplate], items: [TaskTemplateItem], query: String = "",
         favoritesOnly: Bool = false, includeHidden: Bool = false,
-        categories: [SavedTaskCategoryInfo] = [], removed: Set<UUID> = []
+        categories: [SavedTaskCategoryInfo] = [], removed: Set<UUID> = [],
+        includeRoutineShortcuts: Bool = false
     ) -> [SavedTaskEntry] {
         let paths = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let grouped = Dictionary(grouping: SavedTaskMetadata.representatives(items), by: \.templateId)
         let values: [SavedTaskEntry] = SavedTaskMetadata.representatives(templates).compactMap { template in
-            guard !removed.contains(template.id),
-                  let item = template.libraryItem(in: grouped[template.id] ?? [], includeHidden: includeHidden)
-            else { return nil }
+            guard !removed.contains(template.id) else { return nil }
+            let children = grouped[template.id] ?? []
             let category = template.categoryId.flatMap { paths[$0] }
+            if includeRoutineShortcuts, let alias = template.routineAlias, !children.isEmpty {
+                return SavedTaskEntry(id: template.id, draft: .init(id: template.id, title: template.name, order: 0),
+                    isFavorite: template.isFavorite, quickEntryAlias: alias,
+                    categoryID: template.categoryId, parentCategoryID: category?.parentID, categoryPath: category?.path,
+                    version: template.updatedAt, routineItemCount: children.count)
+            }
+            guard let item = template.libraryItem(in: children, includeHidden: includeHidden) else { return nil }
             return SavedTaskEntry(id: template.id, draft: TemplateTaskDraft(item: item),
                 isFavorite: template.isFavorite, quickEntryAlias: template.quickEntryAlias,
                 categoryID: template.categoryId, parentCategoryID: category?.parentID,
@@ -100,7 +140,7 @@ public enum SavedTaskLibraryService {
         try loadCatalog(in: context, includeHidden: includeHidden).entries
     }
 
-    static func loadCatalog(in context: ModelContext, includeHidden: Bool)
+    static func loadCatalog(in context: ModelContext, includeHidden: Bool, includeRoutineShortcuts: Bool = false)
         throws -> (entries: [SavedTaskEntry], categories: [SavedTaskCategoryInfo]) {
         let performanceInterval = PlanBasePerformanceTrace.begin("SavedTaskLibraryLoad")
         defer { PlanBasePerformanceTrace.end("SavedTaskLibraryLoad", performanceInterval) }
@@ -117,7 +157,8 @@ public enum SavedTaskLibraryService {
             sortBy: [SortDescriptor(\SavedTaskRemoval.instanceID)]), in: context)
         let categories = try SavedTaskCategoryService.load(in: context)
         let values = entries(templates: templates, items: items, includeHidden: includeHidden,
-                             categories: categories, removed: Set(removed.map(\.id)))
+                             categories: categories, removed: Set(removed.map(\.id)),
+                             includeRoutineShortcuts: includeRoutineShortcuts)
         return (values, categories)
     }
 
@@ -202,7 +243,7 @@ public enum SavedTaskLibraryService {
     static func validatedAlias(_ value: String?, excluding id: UUID?, in context: ModelContext) throws -> String? {
         guard let alias = try SavedTaskShortcutRules.normalizedAlias(value) else { return nil }
         for template in try templates(matchingAlias: alias, in: context) where template.id != id {
-            if try shortcutItem(template: template, in: context) != nil {
+            if try shortcutRecord(template: template, in: context) != nil {
                 throw SavedTaskShortcutRules.Failure.duplicateAlias(alias)
             }
         }
@@ -225,26 +266,72 @@ public enum SavedTaskLibraryService {
     @discardableResult
     public static func add(input: String, selectedID: UUID? = nil, expectedItemID: UUID? = nil,
                            on date: Date, in context: ModelContext) throws -> Task {
-        guard SavedTaskShortcutRules.query(in: input) != nil else {
-            throw SavedTaskShortcutRules.Failure.selectionRequired
+        guard case let .task(task) = try submit(input: input, selectedID: selectedID,
+            expectedItemID: expectedItemID, allowsRoutines: false, on: date, in: context)
+        else { throw Failure.unavailable }
+        return task
+    }
+
+    private enum ShortcutRecord {
+        case saved(TaskTemplateItem)
+        case routine(TaskTemplate, [TaskTemplateItem])
+
+        var id: UUID {
+            switch self {
+            case .saved(let item): item.templateId
+            case .routine(let template, _): template.id
+            }
         }
-        // Invalid shortcuts must not establish a save checkpoint for unrelated
-        // dirty edits. Once preflight succeeds, pending edits retain the normal
-        // command checkpoint and rollback behavior.
+
+        var selectionID: UUID {
+            switch self {
+            case .saved(let item): item.id
+            case .routine(let template, _): template.id
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .saved(let item): item.title
+            case .routine(let template, _): template.name
+            }
+        }
+    }
+
+    static func submit(input: String, selectedID: UUID?, expectedSourceID: UUID? = nil,
+                       expectedItemID: UUID?, allowsRoutines: Bool,
+                       on date: Date, in context: ModelContext) throws -> BoardQuickEntryResult {
+        // Invalid shortcuts must not checkpoint unrelated edits. Pre-saving a
+        // valid command can deliver observers, so recheck identity afterwards.
         let record = try submissionRecord(input: input, selectedID: selectedID, in: context)
-        let itemID = record.item.id
-        guard expectedItemID == nil || expectedItemID == itemID else { throw Failure.changed }
+        let sourceID = record.id
+        let selectionID = record.selectionID
+        guard expectedSourceID == nil || expectedSourceID == sourceID,
+              expectedItemID == nil || expectedItemID == selectionID else { throw Failure.changed }
+        if case .routine = record, !allowsRoutines { throw Failure.unavailable }
         let hadPendingChanges = context.hasChanges
         return try PersistenceCommandService.perform(in: context) {
-            // Pre-saving pending edits can deliver save observers. Resolve the
-            // shortcut again in that case before using the current full draft.
             let current = hadPendingChanges
                 ? try submissionRecord(input: input, selectedID: selectedID, in: context) : record
-            let (template, item) = try resolve(current.id, in: context)
-            guard item.id == itemID, current.id == record.id,
-                  item.instanceID == current.item.instanceID else { throw Failure.unavailable }
-            template.pinIfLegacy(item, at: Date())
-            return try insertTask(from: current.item, on: date, in: context)
+            guard current.id == sourceID, current.selectionID == selectionID else { throw Failure.unavailable }
+            switch current {
+            case .saved(let currentItem):
+                let (template, item) = try resolve(sourceID, in: context)
+                guard item.id == selectionID, item.instanceID == currentItem.instanceID else { throw Failure.unavailable }
+                template.pinIfLegacy(item, at: Date())
+                return .task(try insertTask(from: currentItem, on: date, in: context))
+            case .routine(let template, let items):
+                guard allowsRoutines else { throw Failure.unavailable }
+                let drafts = try items.map { try normalized(TemplateTaskDraft(item: $0)) }
+                let key = DayKey.key(for: date)
+                let tasks = try BoundedQueryService.tasks(from: key, through: key, in: context)
+                let summary = TemplateApplicationRules.summary(drafts: drafts, dates: [date], tasks: tasks)
+                let added = TemplateService.applyTemplate(template, drafts: drafts, selectedDates: [date],
+                    existingTasks: tasks, in: context, skipDuplicateTitles: true)
+                // A failed source re-read must not be reported as a duplicate.
+                guard added == summary.newCount else { throw Failure.changed }
+                return .routine(name: template.name, added: added, skipped: summary.duplicateCount)
+            }
         }
     }
 
@@ -253,7 +340,7 @@ public enum SavedTaskLibraryService {
     }
 
     private static func submissionRecord(input: String, selectedID: UUID?, in context: ModelContext) throws
-        -> (id: UUID, item: TaskTemplateItem) {
+        -> ShortcutRecord {
         let interval = PlanBasePerformanceTrace.begin("SavedTaskSubmissionResolve")
         defer { PlanBasePerformanceTrace.end("SavedTaskSubmissionResolve", interval) }
         guard let query = SavedTaskShortcutRules.query(in: input) else {
@@ -263,25 +350,23 @@ public enum SavedTaskLibraryService {
             let templates = try context.fetch(
                 FetchDescriptor<TaskTemplate>(predicate: #Predicate { $0.id == selectedID }))
             guard let template = SavedTaskMetadata.representatives(templates).first,
-                  let item = try shortcutItem(template: template, in: context) else {
+                  let record = try shortcutRecord(template: template, in: context) else {
                 throw Failure.unavailable
             }
-            // Suggestion matching only uses title and alias. The full draft is
-            // materialized once, after the current selection is validated.
             let entry = SavedTaskEntry(id: selectedID,
-                draft: TemplateTaskDraft(title: item.title, order: item.order),
+                draft: TemplateTaskDraft(title: record.title, order: 0),
                 isFavorite: template.isFavorite, quickEntryAlias: template.quickEntryAlias)
             guard !SavedTaskShortcutRules.suggestions([entry], input: input).isEmpty else {
                 throw Failure.unavailable
             }
-            return (selectedID, item)
+            return record
         }
         guard !query.isEmpty else { throw SavedTaskShortcutRules.Failure.selectionRequired }
-        var match: (id: UUID, item: TaskTemplateItem)?
+        var match: ShortcutRecord?
         for template in try templates(matchingAlias: query, in: context) {
-            guard let item = try shortcutItem(template: template, in: context) else { continue }
+            guard let record = try shortcutRecord(template: template, in: context) else { continue }
             guard match == nil else { throw SavedTaskShortcutRules.Failure.ambiguousAlias }
-            match = (template.id, item)
+            match = record
         }
         guard let match else { throw SavedTaskShortcutRules.Failure.unknownAlias }
         return match
@@ -294,21 +379,28 @@ public enum SavedTaskLibraryService {
             predicate: #Predicate { $0.supersededAt == nil },
             sortBy: [SortDescriptor(\TaskTemplate.instanceID)]), in: context)
         return SavedTaskMetadata.representatives(rows).filter {
-            $0.listing == .listed && SavedTaskShortcutRules.aliasKey($0.quickEntryAlias) == alias
+            let key = $0.listing == .listed ? SavedTaskShortcutRules.aliasKey($0.quickEntryAlias) : $0.routineAlias
+            return key == alias
         }
     }
 
     /// Match the library's global child representative rule, including copies
     /// whose templateId was changed before convergence. Filtering by parent
     /// alone could resurrect an old physical copy under its previous parent.
-    private static func shortcutItem(template: TaskTemplate, in context: ModelContext) throws -> TaskTemplateItem? {
+    private static func shortcutRecord(template: TaskTemplate, in context: ModelContext) throws -> ShortcutRecord? {
         let templateID = template.id
-        guard template.listing == .listed, try !SavedTaskMetadata.removed(templateID, in: context) else { return nil }
+        guard template.listing == .listed || template.routineAlias != nil,
+              try !SavedTaskMetadata.removed(templateID, in: context) else { return nil }
         let seeds = try context.fetch(FetchDescriptor<TaskTemplateItem>(
             predicate: #Predicate { $0.supersededAt == nil && $0.templateId == templateID }))
         let children = try SavedTaskMetadata.currentItems(from: seeds, in: context)
             .filter { $0.templateId == templateID }
-        return template.libraryItem(in: children)
+        if template.routineAlias != nil, !children.isEmpty {
+            return .routine(template, children.sorted {
+                $0.order == $1.order ? $0.id.uuidString < $1.id.uuidString : $0.order < $1.order
+            })
+        }
+        return template.libraryItem(in: children).map(ShortcutRecord.saved)
     }
 
     private static func insertTask(from item: TaskTemplateItem, on date: Date,

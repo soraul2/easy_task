@@ -286,7 +286,7 @@ public enum TemplateService {
         var placements: [TemplatePlacement] = []
         var nextOrderByDayKey: [String: Double] = [:]
         var knownTitlesByDayKey: [String: Set<String>] = [:]
-        let templateName = normalizedOptionalText(template.name) ?? "템플릿"
+        let templateName = normalizedOptionalText(template.name) ?? "작업 묶음"
 
         for date in orderedDates {
             let dayKey = DayKey.key(for: date)

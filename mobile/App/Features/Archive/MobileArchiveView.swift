@@ -21,7 +21,6 @@ struct MobileArchiveView: View {
     @State private var readingPosition = MobileReviewPosition()
     @State private var isVisible = false
     @Environment(\.planBaseContentIsActive) private var isActive
-    @AppStorage("planbase.archiveShowsOverview") private var showsOverview = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -69,7 +68,7 @@ struct MobileArchiveView: View {
                 if let activitySession = state.activitySession {
                     MobileArchiveActivityOverview(
                         session: activitySession,
-                        isExpanded: $showsOverview,
+                        isExpanded: $state.showsActivityOverview,
                         selectedDayKey: $state.selectedActivityDayKey,
                         onOpenDay: openDay
                     )
@@ -265,12 +264,6 @@ struct MobileArchiveView: View {
                 state.querySession = ArchiveQuerySession(context: modelContext)
                 state.activitySession = ActivityOverviewSession(context: modelContext)
                 state.querySession?.apply(state.filter, debounceSearch: false)
-                if uiTestingShowsActivity {
-                    showsOverview = true
-                }
-                if ProcessInfo.processInfo.arguments.contains("--ui-testing-archive-collapsed") {
-                    showsOverview = false
-                }
             } else {
                 state.querySession?.refreshIfNeeded()
             }
@@ -428,16 +421,6 @@ struct MobileArchiveView: View {
             : TaskActivityRules.compactWeekCount
     }
 
-    private var uiTestingShowsActivity: Bool {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "--ui-testing-archive-mode") else {
-            return false
-        }
-        let valueIndex = arguments.index(after: index)
-        guard arguments.indices.contains(valueIndex) else { return false }
-        return arguments[valueIndex] == "activity"
-    }
-
     private var emptyState: some View {
         VStack(spacing: 14) {
             ContentUnavailableView(
@@ -484,6 +467,7 @@ struct MobileArchivePaneHeader: ViewModifier {
 
 private struct MobileArchiveActivityOverview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var session: ActivityOverviewSession
     @Binding var isExpanded: Bool
     @Binding var selectedDayKey: String?
@@ -492,14 +476,16 @@ private struct MobileArchiveActivityOverview: View {
     @State private var themePreferences = ThemePreferenceStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 6 : 12) {
             Button {
                 withAnimation(reduceMotion ? nil : .snappy) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "flame.fill")
-                        .foregroundStyle(AppTheme.doneForeground)
-                        .accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Image(systemName: "flame.fill")
+                            .foregroundStyle(AppTheme.doneForeground)
+                            .accessibilityHidden(true)
+                    }
                     Text(overviewTitle)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppTheme.primaryText)
@@ -537,7 +523,8 @@ private struct MobileArchiveActivityOverview: View {
                     .buttonStyle(.bordered)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 10 : 16)
         .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
@@ -549,19 +536,16 @@ private struct MobileArchiveActivityOverview: View {
 
     private var overviewTitle: String {
         if session.overview.range != nil {
-            return "완료 활동 · \(session.overview.currentStreak)일 연속"
+            let separator = dynamicTypeSize.isAccessibilitySize ? "\n" : " · "
+            return "완료 활동\(separator)\(session.overview.currentStreak)일 연속"
         }
         return session.isLoading ? "완료 활동 · 불러오는 중" : "완료 활동"
     }
 
     private var graph: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(session.overview.todayState.message)
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.secondaryText)
-            Text("최근 1년 최고 \(session.overview.bestStreakInLastYear)일")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.primaryText)
+            // At accessibility sizes the summary can push the entire heatmap off screen.
+            if !dynamicTypeSize.isAccessibilitySize { activitySummary }
 
             ActivityHeatmapView(
                 overview: session.overview,
@@ -577,6 +561,8 @@ private struct MobileArchiveActivityOverview: View {
 
             activityLegend
 
+            if dynamicTypeSize.isAccessibilitySize { activitySummary }
+
             if let selectedDayKey,
                 let day = session.overview.days.first(where: { $0.dayKey == selectedDayKey })
             {
@@ -590,11 +576,18 @@ private struct MobileArchiveActivityOverview: View {
         .accessibilityIdentifier("activity-graph")
     }
 
+    @ViewBuilder private var activitySummary: some View {
+        Text(session.overview.todayState.message)
+            .font(.subheadline)
+            .foregroundStyle(AppTheme.secondaryText)
+        Text("최근 1년 최고 \(session.overview.bestStreakInLastYear)일")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppTheme.primaryText)
+    }
+
     private var activityLegend: some View {
-        HStack(spacing: 5) {
+        let scale = HStack(spacing: 5) {
             Text("적음")
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondaryText)
             ForEach(ActivityIntensityLevel.allCases, id: \.rawValue) { level in
                 ActivityHeatmapMarkSample(
                     level: level,
@@ -604,15 +597,27 @@ private struct MobileArchiveActivityOverview: View {
                 )
             }
             Text("많음")
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondaryText)
-            Spacer(minLength: 8)
+        }
+        return Group {
             if let weekCount = session.overview.range?.weekCount {
-                Text("최근 \(weekCount)주")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(AppTheme.secondaryText)
+                let period = Text("최근 \(weekCount)주").fontWeight(.semibold)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        scale
+                        Spacer(minLength: 8)
+                        period
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        scale
+                        period
+                    }
+                }
+            } else {
+                scale
             }
         }
+        .font(.caption2)
+        .foregroundStyle(AppTheme.secondaryText)
         .accessibilityHidden(true)
     }
 

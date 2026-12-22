@@ -109,6 +109,10 @@ public enum DayKey {
         return formatter.string(from: date)
     }
 
+    public static func displayWithTime(_ date: Date) -> String {
+        date.formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: "ko_KR")))
+    }
+
     public static func monthTitle(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ko_KR")

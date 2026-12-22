@@ -98,22 +98,22 @@ struct TaskDetailSheet: View {
                         }
 
                     DetailFieldLabel("보드 날짜")
-                    DatePicker("보드 날짜", selection: $plannedDate, displayedComponents: .date)
-                        .labelsHidden()
+                    PlanDayField("보드 날짜", selection: $plannedDate, showsTitle: false)
+                        .accessibilityIdentifier("task-detail-board-date")
 
                     if let reminderAt = task.reminderAt {
                         DetailFieldLabel(reminderFieldTitle(for: reminderAt))
                         VStack(alignment: .leading, spacing: 6) {
                             Label(
-                                reminderAt.formatted(date: .abbreviated, time: .shortened),
+                                DayKey.displayWithTime(reminderAt),
                                 systemImage: reminderSystemImage(for: reminderAt)
                             )
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(AppTheme.primaryText)
 
                             Text(
-                                "알림은 iPhone에서 설정·실행됩니다. " +
-                                    "Mac에서는 동기화된 시각만 표시합니다."
+                                "알림은 아이폰에서 설정하고 받을 수 있어요. " +
+                                    "맥에서는 동기화된 시각을 확인할 수 있어요."
                             )
                             .font(.caption)
                             .foregroundStyle(AppTheme.secondaryText)
@@ -252,8 +252,8 @@ struct TaskDetailSheet: View {
         } message: { pending in
             Text(
                 "\"\(pending.title)\" 작업을 완료하면 " +
-                    "\(pending.reminderAt.formatted(date: .abbreviated, time: .shortened)) " +
-                    "iPhone 예약 알림이 중지됩니다. " +
+                    "\(DayKey.displayWithTime(pending.reminderAt)) " +
+                    "아이폰에 예약한 알림이 중지됩니다. " +
                     "알림 설정 기록은 계속 유지됩니다."
             )
         }
@@ -271,7 +271,7 @@ struct TaskDetailSheet: View {
                 Text("작업 상세 편집")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(AppTheme.primaryText)
-                Text("\(task.plannedDayKey)에 배치된 작업")
+                Text("\(DayKey.display(plannedDate))요일 보드")
                     .font(.callout)
                     .foregroundStyle(AppTheme.secondaryText)
             }

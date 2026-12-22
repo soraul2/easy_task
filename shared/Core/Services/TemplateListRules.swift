@@ -50,6 +50,7 @@ public enum TemplateListRules {
                 guard category.includes(template.categoryId, parentID: info?.parentID) else { return false }
                 if trimmedQuery.isEmpty { return true }
                 return template.name.localizedCaseInsensitiveContains(trimmedQuery)
+                    || template.routineAlias.map { ("/" + $0).localizedCaseInsensitiveContains(trimmedQuery) } == true
                     || matchingTemplateIDs.contains(template.id)
                     || SavedTaskCategoryInfo.label(id: template.categoryId, path: info?.path)
                         .localizedCaseInsensitiveContains(trimmedQuery)

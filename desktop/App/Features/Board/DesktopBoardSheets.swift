@@ -31,6 +31,8 @@ struct CarryoverSheet: View {
 
                 Spacer()
 
+                FeatureHelpButton(.carryover)
+
                 if !tasks.isEmpty {
                     Button {
                         requestCompleteAll()
@@ -176,7 +178,7 @@ struct CarryoverTaskRow: View {
                 Text(task.title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
-                Text(task.plannedDayKey)
+                Text(DayKey.date(from: task.plannedDayKey).map(DayKey.display) ?? task.plannedDayKey)
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
             }

@@ -53,10 +53,10 @@ public enum SeedService {
         let afterTomorrow = DayKey.addingDays(2, to: today)
 
         let planningEvent = CalendarEvent(
-            title: "TodoApp MVP 설계",
+            title: "할 일 앱 기본 기능 설계",
             startAt: today,
             endAt: afterTomorrow,
-            note: "칸반, 캘린더, 보관함 흐름 확인",
+            note: "칸반, 달력, 기록 화면 이동 확인",
             color: "blue"
         )
         context.insert(planningEvent)
@@ -101,10 +101,10 @@ public enum SeedService {
         insertActivityFixture(for: doneTask, occurredAt: today, context: context)
 
         context.insert(CalendarEvent(
-            title: "다음 릴리즈 아이디어 정리",
+            title: "다음 버전 아이디어 정리",
             startAt: tomorrow,
             endAt: afterTomorrow,
-            note: "기간 일정이 캘린더에 띠처럼 보이는지 확인",
+            note: "기간 일정이 달력에 띠처럼 보이는지 확인",
             color: "green"
         ))
     }
@@ -131,14 +131,14 @@ public enum SeedService {
             )
             insertArchivedSampleTask(
                 title: "샘플: 결제 오류 재현 로그 확인",
-                note: "검색 키워드: payment webhook, 특수 이슈",
+                note: "결제 알림이 도착하지 않은 사례와 특이 사항을 확인하기",
                 day: threeDaysAgo,
                 order: 200,
                 estimatedMinutes: 45,
                 context: context
             )
             insertArchivedSampleTask(
-                title: "샘플: 캘린더 띠 일정 색상 조정",
+                title: "샘플: 달력의 기간 일정 색상 조정",
                 note: "기간 일정이 이어진 막대로 보이는지 확인",
                 day: twoDaysAgo,
                 order: 100,
@@ -162,16 +162,16 @@ public enum SeedService {
             title: "샘플: 고객 미팅 정리",
             weather: "맑음",
             mood: "차분함",
-            content: "고객 미팅 자료와 결제 오류 로그를 정리했다. 나중에 고객사 또는 payment 키워드로 찾을 수 있어야 한다.",
+            content: "고객 미팅 자료와 결제 오류 기록을 정리했다. ‘고객사’나 ‘결제’로 다시 찾을 수 있게 했다.",
             existingReviews: reviews,
             context: context
         )
         ensureSampleReview(
             day: twoDaysAgo,
-            title: "샘플: 캘린더 UI 점검",
+            title: "샘플: 달력 화면 점검",
             weather: "흐림",
             mood: "집중",
-            content: "캘린더 띠 일정 색상과 기간 표시를 확인했다. UI 조화와 가독성을 추가로 점검했다.",
+            content: "달력의 기간 일정 색상과 표시 방법을 확인했다. 화면이 조화롭고 읽기 쉬운지도 점검했다.",
             existingReviews: reviews,
             context: context
         )
@@ -180,7 +180,7 @@ public enum SeedService {
             title: "샘플: 운동 기록 정리",
             weather: "비",
             mood: "개운함",
-            content: "운동 기록을 정리하고 다음 루틴 템플릿에 반영할 항목을 확인했다.",
+            content: "운동 기록을 정리하고 다음 작업 묶음에 반영할 항목을 확인했다.",
             existingReviews: reviews,
             context: context
         )
@@ -199,7 +199,7 @@ public enum SeedService {
                     review.weather = review.weather.isEmpty ? "맑음" : review.weather
                     review.mood = review.mood.isEmpty ? "차분함" : review.mood
                 } else if migratedContent.contains("캘린더") {
-                    review.title = "샘플: 캘린더 UI 점검"
+                    review.title = "샘플: 달력 화면 점검"
                     review.weather = review.weather.isEmpty ? "흐림" : review.weather
                     review.mood = review.mood.isEmpty ? "집중" : review.mood
                 } else if migratedContent.contains("운동") {
@@ -227,7 +227,7 @@ public enum SeedService {
             task.title == "샘플: 캘린더 띠 이벤트 색상 조정" &&
             task.note == "기간 이벤트가 이어진 막대로 보이는지 확인"
         {
-            task.title = "샘플: 캘린더 띠 일정 색상 조정"
+            task.title = "샘플: 달력의 기간 일정 색상 조정"
             task.note = "기간 일정이 이어진 막대로 보이는지 확인"
             task.updatedAt = now
         }
@@ -236,15 +236,16 @@ public enum SeedService {
             event.title == "다음 릴리즈 아이디어 정리" &&
             event.note == "기간 이벤트가 캘린더에 띠처럼 보이는지 확인"
         {
-            event.note = "기간 일정이 캘린더에 띠처럼 보이는지 확인"
+            event.note = "기간 일정이 달력에 띠처럼 보이는지 확인"
             event.updatedAt = now
         }
 
         for review in reviews where
-            review.title == "샘플: 캘린더 UI 점검" &&
+            (review.title == "샘플: 캘린더 UI 점검" || review.title == "샘플: 달력 화면 점검") &&
             review.content == "캘린더 띠 이벤트 색상과 기간 표시를 확인했다. UI 조화와 가독성을 추가로 점검했다."
         {
-            review.content = "캘린더 띠 일정 색상과 기간 표시를 확인했다. UI 조화와 가독성을 추가로 점검했다."
+            review.title = "샘플: 달력 화면 점검"
+            review.content = "달력의 기간 일정 색상과 표시 방법을 확인했다. 화면이 조화롭고 읽기 쉬운지도 점검했다."
             review.updatedAt = now
         }
     }
@@ -303,6 +304,7 @@ public enum SeedService {
             "샘플: 결제 오류 재현 로그 확인": 45,
             "샘플: 캘린더 띠 이벤트 색상 조정": 30,
             "샘플: 캘린더 띠 일정 색상 조정": 30,
+            "샘플: 달력의 기간 일정 색상 조정": 30,
             "샘플: 운동 기록 정리": 50
         ]
 
@@ -389,7 +391,7 @@ public enum SeedService {
             items: [
                 "이번 주 완료 작업 확인",
                 "다음 주 일정 훑기",
-                "반복 작업 템플릿 보정"
+                "반복할 작업 묶음 다듬기"
             ],
             existingTemplates: templates,
             context: context

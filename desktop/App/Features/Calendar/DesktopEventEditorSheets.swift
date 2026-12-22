@@ -766,7 +766,7 @@ struct EventDateRangeEditor: View {
 
     private var startDateField: some View {
         dateField("시작일") {
-            DatePicker("시작", selection: $startDate, displayedComponents: .date)
+            PlanDayField("시작일", selection: $startDate, showsTitle: false)
                 .onChange(of: startDate) {
                     if let selectedPreset {
                         applyPreset(selectedPreset)
@@ -779,7 +779,7 @@ struct EventDateRangeEditor: View {
 
     private var endDateField: some View {
         dateField("종료일") {
-            DatePicker("종료", selection: $endDate, displayedComponents: .date)
+            PlanDayField("종료일", selection: $endDate, showsTitle: false)
                 .onChange(of: endDate) {
                     if endDate < startDate {
                         startDate = endDate
@@ -796,8 +796,6 @@ struct EventDateRangeEditor: View {
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
             picker()
-                .labelsHidden()
-                .datePickerStyle(.field)
                 .controlSize(.large)
                 .fixedSize()
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)

@@ -135,7 +135,7 @@ private extension TaskNotificationReport {
         if issues.values.contains(.denied) { return "설정 > 앱 > PlanBase > 알림에서 허용한 뒤 다시 시도해 주세요." }
         if issues.count == 1, case let .previousRemains(date) = issues.values.first {
             if let date {
-                return "이전 알림이 남아 있어 \(date.formatted(date: .abbreviated, time: .shortened))에 울릴 수 있습니다."
+                return "이전 알림이 남아 있어 \(DayKey.displayWithTime(date))에 울릴 수 있습니다."
             }
             return "이전 알림이 남아 있어 원래 시각에 울릴 수 있습니다."
         }

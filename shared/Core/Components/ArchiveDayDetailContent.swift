@@ -135,10 +135,8 @@ public struct ArchiveDayDetailContent: View {
     }
 
     private var datePicker: some View {
-        DatePicker("기록 날짜", selection: $date, displayedComponents: .date)
-            .labelsHidden()
-            .datePickerStyle(.compact)
-            .environment(\.locale, Locale(identifier: "ko_KR"))
+        PlanDayField("기록 날짜", selection: $date, showsTitle: false)
+            .accessibilityIdentifier("archive-day-date")
     }
 
     private var previousDayButton: some View {

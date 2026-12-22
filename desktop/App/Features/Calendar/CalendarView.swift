@@ -568,7 +568,7 @@ struct CalendarView: View {
             placementNotice = "‘\(snapshot.name)’ 작업 \(count)개를 \(placementDayKeys.count)일에 추가했어요"
             cancelPlacement()
         } catch {
-            calendarMessage = "템플릿을 배치하지 못했어요."
+            calendarMessage = "작업 묶음을 배치하지 못했어요."
         }
     }
 

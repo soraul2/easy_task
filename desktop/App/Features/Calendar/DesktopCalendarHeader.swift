@@ -101,7 +101,7 @@ struct DesktopCalendarHeader: View {
                     .calendarToolbarButtonBackground()
             } else {
                 Label(
-                    isPlacementMode ? "배치 종료" : "템플릿 배치",
+                    isPlacementMode ? "배치 종료" : "작업 묶음 배치",
                     systemImage: isPlacementMode ? "xmark.circle" : "square.grid.3x3"
                 )
                 .font(.system(size: 13, weight: .semibold))
@@ -111,8 +111,8 @@ struct DesktopCalendarHeader: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isPlacementMode ? "템플릿 배치 종료" : "템플릿 배치")
-        .help(isPlacementMode ? "템플릿 배치 종료" : "템플릿을 날짜에 배치")
+        .accessibilityLabel(isPlacementMode ? "작업 묶음 배치 종료" : "작업 묶음 배치")
+        .help(isPlacementMode ? "작업 묶음 배치 종료" : "작업 묶음을 날짜에 배치")
     }
 
     private func dayDetailsButton(compact: Bool) -> some View {
@@ -155,6 +155,6 @@ struct DesktopCalendarHeader: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(DayKey.display(selectedDate)) 일정 추가")
-        .help("\(DayKey.display(selectedDate))에 일정 추가")
+        .help("\(DayKey.display(selectedDate))요일에 일정 추가")
     }
 }

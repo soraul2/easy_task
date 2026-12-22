@@ -146,7 +146,7 @@ private struct DesktopCalendarDayInspector: View {
             }
         }
         .alert(
-            "템플릿 배치를 삭제할까요?",
+            "작업 묶음 배치를 삭제할까요?",
             isPresented: $showingPlacementDeleteConfirmation,
             presenting: pendingDeletePlacement
         ) { placement in
@@ -191,7 +191,7 @@ private struct DesktopCalendarDayInspector: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(DayKey.display(date))
                     .font(.title2.weight(.bold))
-                Text("일정, 템플릿 배치, 작업을 한곳에서 확인합니다.")
+                Text("일정, 작업 묶음 배치, 작업을 한곳에서 확인합니다.")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
             }
@@ -293,7 +293,7 @@ private struct DesktopCalendarDayInspector: View {
 
     private var placementSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("템플릿 배치", systemImage: "square.grid.3x3")
+            sectionHeader("작업 묶음 배치", systemImage: "square.grid.3x3")
 
             if templatePlacements.isEmpty {
                 emptyRow("배치 없음")
@@ -472,7 +472,7 @@ private struct DesktopCalendarDayInspector: View {
             pendingDeletePlacement = placement
             showingPlacementDeleteConfirmation = true
         } catch {
-            notice = "템플릿 배치 정보를 불러오지 못했어요."
+            notice = "작업 묶음 배치 정보를 불러오지 못했어요."
         }
     }
 
@@ -509,7 +509,7 @@ private struct DesktopCalendarDayInspector: View {
                 ? "\"\(placementName)\" 배치와 연결 작업 \(affectedCount)개를 삭제했어요."
                 : "\"\(placementName)\" 배치 연결을 작업 \(affectedCount)개에서 해제했어요."
         } catch {
-            notice = "템플릿 배치를 삭제하지 못했어요."
+            notice = "작업 묶음 배치를 삭제하지 못했어요."
         }
     }
 }
@@ -574,8 +574,8 @@ private struct DesktopTemplatePlacementSummaryQueryHost: View {
                            height: PlanBaseControlMetrics.minimumTargetSize)
             }
             .buttonStyle(.borderless)
-            .help("템플릿 배치 삭제")
-            .accessibilityLabel("\(placement.templateName) 템플릿 배치 삭제")
+            .help("작업 묶음 배치 삭제")
+            .accessibilityLabel("\(placement.templateName) 작업 묶음 배치 삭제")
         }
         .padding(12)
         .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 9))

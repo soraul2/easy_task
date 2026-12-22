@@ -12,7 +12,6 @@ struct ArchiveView: View {
     @State private var selectedTask: TaskRecordSelection?
     @State private var selectedReviewDay: ArchiveDaySelection?
     @State private var isVisible = false
-    @AppStorage("planbase.archiveShowsOverview") private var showsOverview = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
     @State private var message: String?
@@ -74,7 +73,7 @@ struct ArchiveView: View {
                     if let activitySession = state.activitySession {
                         ArchiveActivityOverview(
                             session: activitySession,
-                            isExpanded: $showsOverview,
+                            isExpanded: $state.showsActivityOverview,
                             selectedDayKey: $state.selectedActivityDayKey,
                             onOpenDay: openDay
                         )
@@ -159,12 +158,6 @@ struct ArchiveView: View {
                 state.querySession = ArchiveQuerySession(context: modelContext)
                 state.activitySession = ActivityOverviewSession(context: modelContext)
                 state.querySession?.apply(state.filter, debounceSearch: false)
-                if uiTestingShowsActivity {
-                    showsOverview = true
-                }
-                if ProcessInfo.processInfo.arguments.contains("--ui-testing-archive-collapsed") {
-                    showsOverview = false
-                }
             } else {
                 state.querySession?.refreshPreservingDepth()
             }
@@ -375,16 +368,6 @@ struct ArchiveView: View {
             && oldFilter.dateBasis == newFilter.dateBasis
             && oldFilter.customStartDate == newFilter.customStartDate
             && oldFilter.customEndDate == newFilter.customEndDate
-    }
-
-    private var uiTestingShowsActivity: Bool {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "--ui-testing-archive-mode") else {
-            return false
-        }
-        let valueIndex = arguments.index(after: index)
-        guard arguments.indices.contains(valueIndex) else { return false }
-        return arguments[valueIndex] == "activity"
     }
 
     private func runBackup(options: BackupExportOptions?) {

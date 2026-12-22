@@ -60,7 +60,7 @@ private struct CloudKitSyncStatusSheet: View {
                     if let lastSuccessfulSyncAt = monitor.lastSuccessfulSyncAt {
                         LabeledContent(
                             "마지막 성공",
-                            value: lastSuccessfulSyncAt.formatted(date: .abbreviated, time: .shortened)
+                            value: DayKey.displayWithTime(lastSuccessfulSyncAt)
                         )
                     } else {
                         LabeledContent("마지막 성공", value: "확인 전")

@@ -79,7 +79,7 @@ public struct CalendarEventRecommendationContent: View {
                         candidate(recommendation).id(recommendation.id)
                     }
                     #if os(macOS)
-                    Text("↑↓로 선택 · Return으로 입력 · Esc로 닫기")
+                    Text("↑↓ 선택 · ↵ 입력 · ⎋ 닫기")
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     #endif
                 default:

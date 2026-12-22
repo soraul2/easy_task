@@ -155,7 +155,7 @@ struct MonthDayCell: View {
                 .buttonStyle(.plain)
                 .padding(7)
                 .accessibilityLabel("\(DayKey.display(date)) 일정 추가")
-                .help("\(DayKey.display(date))에 일정 추가")
+                .help("\(DayKey.display(date))요일에 일정 추가")
                 .transition(.opacity)
             }
 

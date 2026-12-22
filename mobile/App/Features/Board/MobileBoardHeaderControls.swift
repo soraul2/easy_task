@@ -7,29 +7,22 @@ import SwiftUI
 struct BoardHeader: View {
     @Binding var selectedDate: Date
     var isTodayBoard: Bool
-    var selectedDayKey: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 12) {
-                    dateSummary
-                    HStack(spacing: 12) {
+                stackedDate
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
                         previousDayButton
-                        Spacer(minLength: 8)
+                        dateSummary
+                        Spacer(minLength: 0)
                         todayButton
-                        Spacer(minLength: 8)
                         nextDayButton
                     }
-                }
-            } else {
-                HStack(spacing: 10) {
-                    previousDayButton
-                    dateSummary
-                    Spacer()
-                    todayButton
-                    nextDayButton
+                    stackedDate
                 }
             }
         }
@@ -37,19 +30,43 @@ struct BoardHeader: View {
         .padding(.top, 10)
     }
 
-    private var dateSummary: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(DayKey.display(selectedDate))
-                .font(.headline)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.85)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("board-date-title")
-            Text(isTodayBoard ? "오늘의 계획" : "이 날짜의 계획")
-                .font(.caption)
-                .foregroundStyle(AppTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+    private var stackedDate: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            dateSummary
+            HStack(spacing: 12) {
+                previousDayButton
+                Spacer(minLength: 8)
+                todayButton
+                Spacer(minLength: 8)
+                nextDayButton
+            }
         }
+    }
+
+    private var dateSummary: some View {
+        PlanDayButton("보드 날짜", selection: $selectedDate) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(DayKey.display(selectedDate))
+                        .font(.headline).monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(AppTheme.accent)
+                }
+                Text(isTodayBoard ? "오늘의 계획" : "이 날짜의 계획")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+        }
+        .accessibilityIdentifier("board-date-title")
+        .accessibilityLabel("\(DayKey.display(selectedDate))요일")
+        .accessibilityHint("달력에서 보드 날짜를 고릅니다")
+        .accessibilityValue(isTodayBoard ? "오늘" : "")
     }
 
     private var previousDayButton: some View {
@@ -151,7 +168,7 @@ struct BoardQuickAdd: View {
     let focusRequestID: UUID?
     let revealInput: () -> Void
     var onAdd: (String) -> Bool
-    var onAddedSavedTask: (String) -> Void
+    var onQuickEntry: (String) -> Void
     var onOpenSavedTasks: () -> Void
     var onOpenTemplates: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -183,9 +200,12 @@ struct BoardQuickAdd: View {
             }
             .padding(.horizontal, 16)
 
-            SavedTaskQuickEntrySuggestions(controller: quickEntry, onAdd: addSavedTask) {
+            SavedTaskQuickEntrySuggestions(controller: quickEntry, selectedDate: selectedDate, onAdd: submitShortcut) {
                 isTitleFocused = false
                 onOpenSavedTasks()
+            } onManageRoutines: {
+                isTitleFocused = false
+                onOpenTemplates()
             }
             .padding(.horizontal, 16)
 
@@ -240,12 +260,12 @@ struct BoardQuickAdd: View {
             isTitleFocused = false
             onOpenTemplates()
         } label: {
-            Label("템플릿", systemImage: "square.on.square")
+            Label("작업 묶음", systemImage: "square.on.square")
                 .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("template-library-button")
-        .accessibilityLabel("템플릿")
+        .accessibilityLabel("작업 묶음")
         .buttonStyle(PlanBaseButtonStyle(.secondary))
     }
 
@@ -265,7 +285,7 @@ struct BoardQuickAdd: View {
         .onKeyPress(.upArrow) { quickEntry.moveSelection(by: -1) ? .handled : .ignored }
         .onKeyPress(.escape) { quickEntry.dismiss() ? .handled : .ignored }
         .accessibilityLabel("해당 날짜에 할 일 입력")
-        .accessibilityHint("/를 입력하면 저장한 작업을 찾아 추가할 수 있어요.")
+        .accessibilityHint("/로 저장한 작업과 작업 묶음을 찾아보세요.")
     }
 
     private func submit() {
@@ -274,17 +294,17 @@ struct BoardQuickAdd: View {
         guard canAdd else { return }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if SavedTaskShortcutRules.query(in: trimmedTitle) != nil {
-            addSavedTask(nil)
+            submitShortcut(nil)
         } else if onAdd(trimmedTitle) {
             title = ""
             isTitleFocused = false
         }
     }
 
-    private func addSavedTask(_ id: UUID?) {
-        guard let task = quickEntry.add(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
+    private func submitShortcut(_ id: UUID?) {
+        guard let result = quickEntry.submit(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
         title = ""
-        onAddedSavedTask(task.title)
+        onQuickEntry(result.notice)
         isTitleFocused = false
     }
 }

@@ -54,7 +54,6 @@ struct MobileCalendarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var navigationDate: Date?
     var onOpenBoardDate: (Date) -> Void
-    var onShowTheme: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var modelContext
     @State private var pendingTemplateItemCount = 0
@@ -104,7 +103,6 @@ struct MobileCalendarView: View {
                     visibleMonth: $visibleMonth,
                     selectedDate: $selectedDate,
                     showsActions: placementTemplate == nil,
-                    onShowTheme: onShowTheme,
                     onShowTemplates: { sheet = .templates },
                     onAddEvent: { sheet = .addEvent(selectedDate) }
                 )
@@ -184,7 +182,7 @@ struct MobileCalendarView: View {
             } message: {
                 Text("선택한 \(placementDayKeys.count)일에 같은 제목의 작업이 \(placementSummary.duplicateCount)개 있어요. 기존 작업은 유지됩니다.")
             }
-            .alert("템플릿을 삭제할까요?", isPresented: $showingPlacementTemplateDeleteConfirmation, presenting: pendingPlacementTemplateDeletion) { template in
+            .alert("작업 묶음을 삭제할까요?", isPresented: $showingPlacementTemplateDeleteConfirmation, presenting: pendingPlacementTemplateDeletion) { template in
                 Button("취소", role: .cancel) {
                     pendingPlacementTemplateDeletion = nil
                 }
@@ -192,7 +190,7 @@ struct MobileCalendarView: View {
                     deletePlacementTemplate(template)
                 }
             } message: { template in
-                Text("\"\(template.name)\" 템플릿과 저장된 작업 \(pendingTemplateItemCount)개를 삭제합니다. 이미 보드에 추가된 작업은 삭제되지 않습니다.")
+                Text("\"\(template.name)\" 작업 묶음과 저장된 작업 \(pendingTemplateItemCount)개를 삭제합니다. 이미 보드에 추가된 작업은 삭제되지 않습니다.")
             }
         } detail: {
             MobileCalendarDayQueryHost(
@@ -440,9 +438,9 @@ struct MobileCalendarView: View {
 
             let selectedDayCount = placementDayKeys.count
             cancelTemplatePlacement()
-            showCalendarNotice("\"\(placementTemplate.name)\" 템플릿으로 \(createdCount)개 작업을 \(selectedDayCount)일에 배치했어요")
+            showCalendarNotice("\"\(placementTemplate.name)\" 작업 묶음으로 \(createdCount)개 작업을 \(selectedDayCount)일에 배치했어요")
         } catch {
-            placementMessage = "템플릿을 적용하지 못했어요"
+            placementMessage = "작업 묶음을 적용하지 못했어요"
         }
     }
 
@@ -460,7 +458,7 @@ struct MobileCalendarView: View {
             pendingPlacementTemplateDeletion = template
             showingPlacementTemplateDeleteConfirmation = true
         } catch {
-            placementMessage = "템플릿을 불러오지 못했어요"
+            placementMessage = "작업 묶음을 불러오지 못했어요"
         }
     }
 
@@ -475,9 +473,9 @@ struct MobileCalendarView: View {
                 )
             }
             cancelTemplatePlacement()
-            showCalendarNotice("\"\(templateName)\" 템플릿과 작업 \(deletedItemCount)개를 삭제했어요")
+            showCalendarNotice("\"\(templateName)\" 작업 묶음과 작업 \(deletedItemCount)개를 삭제했어요")
         } catch {
-            placementMessage = "템플릿을 삭제하지 못했어요"
+            placementMessage = "작업 묶음을 삭제하지 못했어요"
         }
     }
 

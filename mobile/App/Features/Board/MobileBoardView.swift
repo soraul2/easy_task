@@ -221,7 +221,7 @@ struct MobileBoardView: View {
             } message: { pending in
                 Text(
                     "\(pending.title) 작업을 완료하면 " +
-                        "\(pending.reminderAt.formatted(date: .abbreviated, time: .shortened)) " +
+                        "\(DayKey.displayWithTime(pending.reminderAt)) " +
                         "알림이 중지됩니다. 알림 설정 기록은 계속 유지됩니다."
                 )
             }
@@ -367,8 +367,7 @@ struct MobileBoardView: View {
     private func boardControls(tasks: [TodoTask], showsColumns: Bool, proxy: ScrollViewProxy) -> some View {
         BoardHeader(
             selectedDate: $selectedDate,
-            isTodayBoard: isTodayBoard,
-            selectedDayKey: selectedDayKey
+            isTodayBoard: isTodayBoard
         )
         BoardEventStrip(events: dayEvents.filter { $0.modelContext != nil })
         BoardQuickAdd(
@@ -376,9 +375,9 @@ struct MobileBoardView: View {
             focusRequestID: quickAddFocusRequestID,
             revealInput: { proxy.scrollTo(BoardAnchor.quickAdd, anchor: .top) },
             onAdd: addQuickTask,
-            onAddedSavedTask: { title in
+            onQuickEntry: { notice in
                 selectedStatus = .todo
-                showBoardNotice("‘\(title)’ 추가했어요")
+                showBoardNotice(notice)
             },
             onOpenSavedTasks: { presentedSheet = .savedTasks },
             onOpenTemplates: { presentedSheet = .templates }

@@ -55,6 +55,7 @@ public struct SavedTaskLibrarySheet: View {
     }
 
     private var dayKey: String { DayKey.key(for: selectedDate) }
+    private var libraryTitle: String { hidden ? "저장 해제한 작업" : "저장한 작업" }
 
     private var entries: [SavedTaskEntry] {
         SavedTaskLibraryService.matching(allEntries, query: query, favoritesOnly: favoritesOnly,
@@ -78,7 +79,7 @@ public struct SavedTaskLibrarySheet: View {
                 }
             }
             .background(AppTheme.background)
-            .navigationTitle(hidden ? "저장 해제한 작업" : "저장한 작업")
+            .navigationTitle(libraryTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
@@ -108,12 +109,12 @@ public struct SavedTaskLibrarySheet: View {
             }) { assignment in
                 SavedTaskCategoryChooser(sourceIDs: assignment.sourceIDs)
             }
-            .alert("이 입력어는 다른 작업이 사용 중이에요", isPresented: Binding(
+            .alert("이미 사용 중인 입력어예요", isPresented: Binding(
                 get: { conflict != nil }, set: { if !$0 { conflict = nil } }), presenting: conflict) { entry in
                 Button("입력어 없이 등록") { restore(entry, clearingAlias: true) }
                 Button("취소", role: .cancel) {}
-            } message: { _ in
-                Text("기존 작업의 입력어는 유지돼요. 다시 등록한 작업은 편집에서 다른 입력어를 지정할 수 있어요.")
+            } message: { entry in
+                Text(SavedTaskShortcutRules.restoreConflictMessage(entry.quickEntryAlias))
             }
             .alert(
                 "저장한 작업을 삭제할까요?",
@@ -128,7 +129,7 @@ public struct SavedTaskLibrarySheet: View {
                 }
             } message: { entry in
                 Text(entry.isShared
-                     ? "‘\(entry.draft.title)’의 저장 연결을 영구 삭제해요. 템플릿과 날짜별 작업은 남아요."
+                     ? "‘\(entry.draft.title)’의 저장 연결을 영구 삭제해요. 작업 묶음과 날짜별 작업은 남아요."
                      : "‘\(entry.draft.title)’ 원본과 입력어를 삭제해요. 날짜별 작업과 기록은 그대로 남아요.")
             }
             .alert(
@@ -152,10 +153,29 @@ public struct SavedTaskLibrarySheet: View {
     }
 
     @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(hidden ? "돌아가기" : "닫기") {
+        #if os(iOS)
+        // The default inline title truncates between four controls on small phones.
+        ToolbarItem(placement: .principal) {
+            Text(libraryTitle)
+                .font(.headline)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .accessibilityAddTraits(.isHeader)
+        }
+        #endif
+        ToolbarItemGroup(placement: .cancellationAction) {
+            Button {
                 if hidden { hidden = false } else { dismiss() }
+            } label: {
+                #if os(iOS)
+                Label(hidden ? "돌아가기" : "닫기", systemImage: hidden ? "chevron.left" : "xmark")
+                    .labelStyle(.iconOnly)
+                #else
+                Text(hidden ? "돌아가기" : "닫기")
+                #endif
             }
+            FeatureHelpButton(.savedTasks)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if selecting {
@@ -197,7 +217,8 @@ public struct SavedTaskLibrarySheet: View {
                 Label("다시 등록하면 연결된 카드에도 저장 표시가 돌아와요.", systemImage: "bookmark.slash")
                     .font(.subheadline)
             } else {
-                targetDateLabel
+                LibraryTargetDateLabel(selectedDate: selectedDate)
+                    .accessibilityIdentifier("saved-task-target-date")
             }
             if let notice {
                 Label(notice, systemImage: "checkmark.circle.fill")
@@ -209,27 +230,6 @@ public struct SavedTaskLibrarySheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(AppTheme.panel)
-    }
-
-    private var targetDateLabel: some View {
-        let date = DayKey.display(selectedDate)
-        let title = "\(date)요일에 추가"
-        return ViewThatFits(in: .horizontal) {
-            Label(title, systemImage: "calendar").fixedSize()
-            // Keep the numeric day together, including on an SE at AX5.
-            let parts = date.split(separator: " ", maxSplits: 1)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(String(parts.first ?? "")).lineLimit(1).minimumScaleFactor(0.65)
-                Label("\(parts.dropFirst().first ?? "")요일에 추가", systemImage: "calendar")
-                    .font(.subheadline)
-                    .lineLimit(1).minimumScaleFactor(0.65)
-            }
-        }
-        .font(.headline)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("saved-task-target-date")
     }
 
     private func filters(sidebar: Bool) -> some View {
@@ -273,7 +273,8 @@ public struct SavedTaskLibrarySheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                            TextField("제목·입력어·메모·분류 검색", text: $query)
+                            TextField("제목·입력어·메모·분류 검색", text: $query,
+                                      prompt: Text("제목·입력어·메모·분류 검색").foregroundStyle(AppTheme.secondaryText))
                                 .textFieldStyle(.plain)
                                 .focused($isSearchFocused)
                                 .accessibilityIdentifier("saved-task-search")
@@ -439,7 +440,7 @@ public struct SavedTaskLibrarySheet: View {
             notice = "‘\(entry.draft.title)’ 다시 등록했어요"
             reload()
         } catch SavedTaskShortcutRules.Failure.duplicateAlias { conflict = entry }
-        catch { failure = error.localizedDescription }
+        catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 
     private func reload() {
@@ -478,7 +479,7 @@ public struct SavedTaskLibrarySheet: View {
     }
 
     private func perform(_ action: () throws -> Void) {
-        do { try action() } catch { failure = error.localizedDescription }
+        do { try action() } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 }
 #endif

@@ -70,7 +70,7 @@ public final class SavedTaskBoardActions {
             do {
                 bookmarks[id] = try SavedTaskLibraryService.bookmark(taskID: id, in: context)
                 if bookmarks[id]?.state == .pending { prompt = .error(SavedTaskLibraryService.Failure.pending.localizedDescription) }
-            } catch { prompt = .error(error.localizedDescription) }
+            } catch { prompt = .error(SavedTaskLibraryService.message(for: error)) }
         case .saved where !UserDefaults.standard.bool(forKey: Self.explainedKey):
             prompt = .unlist(request)
         case .removed: prompt = .replace(request)
@@ -115,7 +115,7 @@ public final class SavedTaskBoardActions {
                 prompt = .error(SavedTaskLibraryService.Failure.changed.localizedDescription)
             }
         } catch {
-            prompt = .retry(request, error.localizedDescription)
+            prompt = .retry(request, SavedTaskLibraryService.message(for: error, fallback: "잠시 후 다시 시도해 주세요."))
         }
     }
 
@@ -127,7 +127,7 @@ public final class SavedTaskBoardActions {
             notice = nil
         } catch SavedTaskShortcutRules.Failure.duplicateAlias(let alias) {
             prompt = .alias(id, version, alias)
-        } catch { prompt = .error(error.localizedDescription) }
+        } catch { prompt = .error(SavedTaskLibraryService.message(for: error)) }
     }
 }
 
@@ -263,7 +263,7 @@ private struct SavedTaskBoardModifier: ViewModifier {
         case .unlist: "연결된 모든 카드에서 저장 표시가 사라져요. 날짜별 작업과 기록은 남고, 관리에서 다시 등록할 수 있어요."
         case .replace: "이 카드의 현재 내용으로 새 원본을 만들 수 있어요. 다른 카드의 연결은 바뀌지 않아요."
         case let .retry(request, reason): "‘\(request.title)’ 작업은 그대로 남아 있어요. \(reason)"
-        case .alias(_, _, let alias): "다른 작업의 ‘/\(alias)’ 입력어를 유지하고 이 작업은 입력어 없이 다시 등록할 수 있어요."
+        case .alias(_, _, let alias): SavedTaskShortcutRules.restoreConflictMessage(alias)
         case .error(let reason): reason
         }
     }
@@ -353,7 +353,7 @@ private struct SavedTaskOriginalEditor: View {
                 entry = SavedTaskLibraryService.entries(templates: [template], items: [item],
                     categories: try SavedTaskCategoryService.load(in: context)).first
                 if entry == nil { error = "저장한 작업을 찾을 수 없어요" }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = SavedTaskLibraryService.message(for: error) }
         }
     }
 }
@@ -402,7 +402,7 @@ private struct SavedTaskLinkSheet: View {
                     do {
                         try SavedTaskLibraryService.link(taskID: taskID, to: entry.id, expected: entry, in: context)
                         dismiss()
-                    } catch { self.error = error.localizedDescription }
+                    } catch { self.error = SavedTaskLibraryService.message(for: error) }
                 }
                 Button("취소", role: .cancel) {}
             } message: { entry in

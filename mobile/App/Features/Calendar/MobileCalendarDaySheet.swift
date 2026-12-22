@@ -87,7 +87,7 @@ private struct MobileCalendarDaySheet: View {
                     }
                 }
                 .listRowBackground(AppTheme.panel)
-                Section("템플릿 배치") {
+                Section("작업 묶음 배치") {
                     if templatePlacements.isEmpty {
                         Text("배치 없음")
                             .foregroundStyle(AppTheme.secondaryText)
@@ -173,7 +173,7 @@ private struct MobileCalendarDaySheet: View {
                 Text("삭제한 일정은 되돌릴 수 없습니다.")
             }
         }
-        .alert("템플릿 배치를 삭제할까요?", isPresented: $showingPlacementDeleteConfirmation, presenting: pendingDeletePlacement) { placement in
+        .alert("작업 묶음 배치를 삭제할까요?", isPresented: $showingPlacementDeleteConfirmation, presenting: pendingDeletePlacement) { placement in
             Button("취소", role: .cancel) {
                 pendingDeletePlacement = nil
                 pendingPlacementDeleteSummary = nil
@@ -342,7 +342,7 @@ private struct MobileCalendarDaySheet: View {
             pendingDeletePlacement = placement
             showingPlacementDeleteConfirmation = true
         } catch {
-            showDayNotice("템플릿 배치 정보를 불러오지 못했어요", tone: .error)
+            showDayNotice("작업 묶음 배치 정보를 불러오지 못했어요", tone: .error)
         }
     }
 
@@ -396,7 +396,7 @@ private struct MobileCalendarDaySheet: View {
                 showDayNotice("\"\(placementName)\" 배치 연결을 작업 \(affectedCount)개에서 해제했어요")
             }
         } catch {
-            showDayNotice("템플릿 배치를 삭제하지 못했어요", tone: .error)
+            showDayNotice("작업 묶음 배치를 삭제하지 못했어요", tone: .error)
         }
     }
 
@@ -491,7 +491,7 @@ private struct MobileTemplatePlacementSummaryRow: View {
                     Button(role: .destructive) {
                         onDelete()
                     } label: {
-                        Label("템플릿 배치 삭제", systemImage: "trash")
+                        Label("작업 묶음 배치 삭제", systemImage: "trash")
                             .font(.body.weight(.semibold))
                             .frame(
                                 maxWidth: .infinity,
@@ -530,7 +530,7 @@ private struct MobileTemplatePlacementSummaryRow: View {
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(AppTheme.secondaryText)
-                    .accessibilityLabel("템플릿 배치 삭제")
+                    .accessibilityLabel("작업 묶음 배치 삭제")
                     .accessibilityIdentifier("calendar-template-placement-delete")
                 }
             }

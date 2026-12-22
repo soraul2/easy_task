@@ -6,7 +6,6 @@ struct CalendarHeader: View {
     @Binding var visibleMonth: Date
     @Binding var selectedDate: Date
     var showsActions: Bool
-    var onShowTheme: () -> Void
     var onShowTemplates: () -> Void
     var onAddEvent: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -94,25 +93,14 @@ struct CalendarHeader: View {
                 .accessibilityHint("이번 달로 이동합니다")
             }
 
-            Menu {
-                Button {
-                    onShowTheme()
-                } label: {
-                    Label("테마 선택", systemImage: "paintpalette")
-                }
-
-                Button {
-                    onShowTemplates()
-                } label: {
-                    Label("템플릿 배치", systemImage: "square.grid.3x3")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
+            Button(action: onShowTemplates) {
+                Image(systemName: "square.grid.3x3")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("캘린더 메뉴")
+            .buttonStyle(.plain)
+            .accessibilityLabel("작업 묶음 배치")
 
             Button {
                 onAddEvent()
@@ -269,7 +257,7 @@ struct MobileMonthDayCell: View {
         if let specialDay = specialDays.first { parts.append(specialDay.name) }
         if eventCount > 0 { parts.append("일정 \(eventCount)개") }
         if hiddenEventCount > 0 { parts.append("숨겨진 일정 \(hiddenEventCount)개") }
-        if templatePlacementCount > 0 { parts.append("템플릿 배치 \(templatePlacementCount)개") }
+        if templatePlacementCount > 0 { parts.append("작업 묶음 배치 \(templatePlacementCount)개") }
         return parts.joined(separator: ", ")
     }
 
@@ -314,7 +302,7 @@ struct MobileMonthDayCell: View {
                     .padding(.vertical, 2)
                     .background(AppTheme.selectedTab, in: Capsule())
                     .fixedSize()
-                    .accessibilityLabel("템플릿 배치 \(templatePlacementCount)개")
+                    .accessibilityLabel("작업 묶음 배치 \(templatePlacementCount)개")
                         .padding(.top, 2)
                 }
             }

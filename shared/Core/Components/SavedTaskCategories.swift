@@ -73,7 +73,7 @@ struct SavedTaskCategoryChooser: View {
     private var title: String {
         switch target {
         case .savedTasks(let ids) where ids.count > 1: "\(ids.count)개 작업 분류"
-        case .templates(let rows) where rows.count > 1: "템플릿 \(rows.count)개 분류"
+        case .templates(let rows) where rows.count > 1: "작업 묶음 \(rows.count)개 분류"
         default: "분류 선택"
         }
     }
@@ -82,7 +82,7 @@ struct SavedTaskCategoryChooser: View {
         NavigationStack {
             List {
                 if case .templates = target {
-                    Text("저장한 작업과 연결된 템플릿은 분류도 함께 바뀌어요.")
+                    Text("저장한 작업과 연결된 작업 묶음은 분류도 함께 바뀌어요.")
                         .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                 }
                 option(nil)
@@ -162,7 +162,7 @@ struct SavedTaskCategoryChooser: View {
                 onAssigned?()
             }
             dismiss()
-        } catch { failure = error.localizedDescription }
+        } catch { failure = SavedTaskLibraryService.message(for: error) }
     }
 }
 
@@ -178,7 +178,7 @@ struct SavedTaskCategoryManager: View {
         NavigationStack {
             List {
                 Section {
-                    Text("저장한 작업과 템플릿이 같은 분류 목록을 사용해요. 분야 아래에 세부 분류를 한 단계 더 둘 수 있어요.")
+                    Text("저장한 작업과 작업 묶음이 같은 분류 목록을 사용해요. 분야 아래에 세부 분류를 한 단계 더 둘 수 있어요.")
                         .font(.callout).foregroundStyle(AppTheme.secondaryText)
                 }
                 ForEach(categories.filter { $0.parentID == nil }) { parent in
@@ -260,12 +260,12 @@ struct SavedTaskCategoryManager: View {
         do {
             try CategoryService.move(item, by: amount, in: context)
             try load()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = SavedTaskLibraryService.message(for: error) }
     }
 
     private func load() throws { categories = try CategoryService.load(in: context) }
     private func reload() {
-        do { try load() } catch { self.error = error.localizedDescription }
+        do { try load() } catch { self.error = SavedTaskLibraryService.message(for: error) }
     }
 }
 
@@ -315,7 +315,7 @@ private struct CategoryForm: View {
                             let id = try CategoryService.save(original: edit.original, name: name, parentID: parentID, in: context)
                             onSave(id)
                             dismiss()
-                        } catch { failure = error.localizedDescription }
+                        } catch { failure = SavedTaskLibraryService.message(for: error) }
                     }
                     .accessibilityIdentifier("saved-category-save")
                 }
@@ -342,7 +342,7 @@ private struct CategoryRemoval: View {
                 Section {
                     Text("‘\(item.name)’ 분류를 삭제할까요?").font(.headline)
                     if impact.count > 1 { Text("하위 분류 \(impact.count - 1)개도 함께 삭제돼요.") }
-                    if let sourceIDs { Text("저장한 작업과 템플릿의 원본 \(sourceIDs.count)개를 옮겨요. 저장 해제한 작업도 포함돼요.") }
+                    if let sourceIDs { Text("저장한 작업과 작업 묶음의 원본 \(sourceIDs.count)개를 옮겨요. 저장 해제한 작업도 포함돼요.") }
                     Picker("이동할 분류", selection: $destination) {
                         Text("미분류").tag(UUID?.none)
                         ForEach(categories.filter { !impact.contains($0.id) && !$0.needsReview }) {
@@ -350,7 +350,7 @@ private struct CategoryRemoval: View {
                         }
                     }
                 } footer: {
-                    Text("템플릿과 저장한 작업은 삭제되지 않으며 날짜별 카드와 완료 기록은 그대로 남아요.")
+                    Text("작업 묶음과 저장한 작업은 삭제되지 않으며 날짜별 카드와 완료 기록은 그대로 남아요.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -364,13 +364,13 @@ private struct CategoryRemoval: View {
                             try CategoryService.remove(item, movingTo: destination, expectedIDs: impact,
                                                        expectedSourceIDs: sourceIDs, in: context)
                             dismiss()
-                        } catch { self.error = error.localizedDescription }
+                        } catch { self.error = SavedTaskLibraryService.message(for: error) }
                     }.disabled(sourceIDs == nil)
                 }
             }
             .task {
                 do { sourceIDs = try CategoryService.affectedSourceIDs(in: context, categoryIDs: impact) }
-                catch { self.error = error.localizedDescription }
+                catch { self.error = SavedTaskLibraryService.message(for: error) }
             }
         }
         .categorySheetStyle()

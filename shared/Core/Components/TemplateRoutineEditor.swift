@@ -16,22 +16,30 @@ struct TemplateEditorRequest: Identifiable {
 // Each list row hosts its fields independently. Retain focus by draft
 // identity when rows are added, removed or reordered.
 private enum TemplateRoutineField: Hashable {
-    case name
+    case name, alias
     case title(UUID), note(UUID), checklist(UUID), estimate(UUID), tags(UUID)
 }
 
 @available(watchOS 11, *)
 struct TemplateRoutineEditor: View {
+    private struct SaveFailure: Identifiable {
+        let id = UUID()
+        let message: String
+        let canSaveCopy: Bool
+    }
+
     let request: TemplateEditorRequest
     var onSaved: (String, UUID?) -> Void
     var onAdjusted: ([TemplateTaskDraft]) -> Void
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var name: String
     @State private var drafts: [TemplateTaskDraft]
     @State private var favorite: Bool
     @State private var categoryID: UUID?
-    @State private var failure: String?
+    @State private var quickEntryAlias: String
+    @State private var failure: SaveFailure?
     @State private var showsDiscard = false
     @State private var confirmRemoval = false
     @State private var saveAsCopy = false
@@ -46,10 +54,12 @@ struct TemplateRoutineEditor: View {
         _drafts = State(initialValue: request.drafts)
         _favorite = State(initialValue: request.favorite)
         _categoryID = State(initialValue: request.categoryID)
+        _quickEntryAlias = State(initialValue: request.original?.quickEntryAlias ?? "")
     }
 
     private var hasChanges: Bool {
-        name != request.name || drafts != request.drafts || favorite != request.favorite || categoryID != request.categoryID
+        name != request.name || drafts != request.drafts || favorite != request.favorite ||
+            categoryID != request.categoryID || quickEntryAlias != (request.original?.quickEntryAlias ?? "")
     }
 
     private var isValid: Bool {
@@ -60,86 +70,11 @@ struct TemplateRoutineEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let failure {
-                    Section {
-                        Label(failure, systemImage: "exclamationmark.triangle")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("template-editor-error")
-                        Button("다시 시도", action: save)
-                            .accessibilityIdentifier("template-save-retry")
-                        if request.original != nil && !request.adjustment {
-                            Button("새 템플릿으로 저장") {
-                                saveAsCopy = true
-                                save()
-                            }
-                        }
+            ScrollViewReader { proxy in
+                editorList
+                    .onChange(of: failure?.id) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .top) }
                     }
-                }
-                Section {
-                    if request.adjustment {
-                        Text(name).font(.headline)
-                        Text("이번에 추가할 작업만 조정합니다. 저장된 템플릿은 그대로 유지돼요.")
-                            .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                    } else {
-                        TextField("템플릿 이름", text: $name)
-                            .focused($focusedField, equals: .name)
-                            .accessibilityIdentifier("template-draft-name")
-                        LibraryCategoryPicker(selection: $categoryID) { focusedField = nil }
-                            .accessibilityIdentifier("template-category-picker")
-                            .accessibilityHint("이 템플릿의 분류를 선택합니다")
-                        Toggle("즐겨찾기", isOn: $favorite)
-                    }
-                } footer: {
-                    if request.original?.savedItemID != nil && !request.adjustment {
-                        Text("분류를 바꾸거나 보관함과 연결된 항목을 수정하면 저장한 작업에도 반영돼요.")
-                    }
-                }
-                Section {
-                    ForEach($drafts) { $draft in
-                        TemplateRoutineDraftRow(draft: $draft, focusedField: $focusedField,
-                            canMoveUp: drafts.first?.id != draft.id,
-                            canMoveDown: drafts.last?.id != draft.id,
-                            onMove: { offset in move(draft.id, by: offset) },
-                            onRemove: { drafts.removeAll { $0.id == draft.id } })
-                    }
-                    Button {
-                        drafts.append(TemplateTaskDraft(title: "", order: Double(drafts.count + 1) * 100))
-                    } label: {
-                        Label("작업 추가", systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("template-editor-add-task")
-                } header: {
-                    Text("작업 \(drafts.count)개")
-                } footer: {
-                    Text(request.adjustment
-                         ? "추가되는 작업과 체크리스트는 미완료 상태로 시작해요."
-                         : "수정한 템플릿은 다음에 추가할 때부터 사용돼요. 이미 보드에 추가한 작업은 유지됩니다.")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
-            .foregroundStyle(AppTheme.primaryText)
-            .navigationTitle(request.adjustment ? "이번에만 조정" : request.original == nil ? "템플릿 만들기" : "템플릿 편집")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
-            .planBaseKeyboardActions(isPresented: focusedField != nil) {
-                Button("키보드 닫기") { focusedField = nil }
-                    .accessibilityIdentifier("template-editor-keyboard-dismiss")
-            }
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("취소") {
-                        if hasChanges { showsDiscard = true } else { dismiss() }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(request.adjustment ? "계속" : "저장", action: save)
-                        .disabled(!isValid)
-                        .accessibilityIdentifier("template-draft-save")
-                }
             }
         }
         .alert("저장한 원본도 삭제할까요?", isPresented: $confirmRemoval) {
@@ -156,6 +91,122 @@ struct TemplateRoutineEditor: View {
         #else
         .presentationDetents([.large])
         #endif
+    }
+
+    private var editorList: some View {
+        List {
+            if let failure {
+                Section {
+                    Label(failure.message, systemImage: "exclamationmark.triangle")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("template-editor-error")
+                        .id(failure.id)
+                    Button("다시 시도", action: save)
+                        .accessibilityIdentifier("template-save-retry")
+                    if failure.canSaveCopy {
+                        Button(quickEntryAlias.isEmpty ? "새 작업 묶음으로 저장" : "입력어 없이 새 작업 묶음으로 저장") {
+                            saveAsCopy = true
+                            save()
+                        }
+                    }
+                }
+            }
+            Section {
+                if request.adjustment {
+                    Text(name).font(.headline)
+                    Text("이번에 추가할 작업만 조정합니다. 저장된 작업 묶음은 그대로 유지돼요.")
+                        .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                } else {
+                    TextField("작업 묶음 이름", text: $name)
+                        .focused($focusedField, equals: .name)
+                        .accessibilityIdentifier("template-draft-name")
+                    LibraryCategoryPicker(selection: $categoryID) { focusedField = nil }
+                        .accessibilityIdentifier("template-category-picker")
+                        .accessibilityHint("이 작업 묶음의 분류를 선택합니다")
+                    Toggle("즐겨찾기", isOn: $favorite)
+                    if request.original?.canSetRoutineAlias != false { aliasField }
+                }
+            } footer: {
+                if !request.adjustment {
+                    if request.original?.canSetRoutineAlias == false {
+                        if request.original?.savedItemID != nil {
+                            Text("분류를 바꾸거나 보관함과 연결된 항목을 수정하면 저장한 작업에도 반영돼요.")
+                        }
+                        Text("묶음 전체에 빠른 입력어를 쓰려면 복제한 뒤 설정해 주세요.")
+                    } else if focusedField == .alias {
+                        Text("문자·숫자·밑줄·하이픈 1~24자를 쓸 수 있어요. 입력어를 비우면 해제돼요.")
+                    } else if failure == nil, let alias = SavedTaskShortcutRules.aliasKey(quickEntryAlias) {
+                        Text("저장하면 ‘/\(alias)’ 입력으로 묶음을 추가할 수 있어요. 같은 날짜에 이미 있는 제목은 건너뛰어요.")
+                    }
+                }
+            }
+            Section {
+                ForEach($drafts) { $draft in
+                    TemplateRoutineDraftRow(draft: $draft, focusedField: $focusedField,
+                        canMoveUp: drafts.first?.id != draft.id,
+                        canMoveDown: drafts.last?.id != draft.id,
+                        onMove: { offset in move(draft.id, by: offset) },
+                        onRemove: { drafts.removeAll { $0.id == draft.id } })
+                }
+                Button {
+                    drafts.append(TemplateTaskDraft(title: "", order: Double(drafts.count + 1) * 100))
+                } label: {
+                    Label("작업 추가", systemImage: "plus")
+                }
+                .accessibilityIdentifier("template-editor-add-task")
+            } header: {
+                Text("작업 \(drafts.count)개")
+            } footer: {
+                Text(request.adjustment
+                     ? "추가되는 작업과 체크리스트는 미완료 상태로 시작해요."
+                     : "수정한 작업 묶음은 다음에 추가할 때부터 사용돼요. 이미 보드에 추가한 작업은 유지됩니다.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(AppTheme.background)
+        .foregroundStyle(AppTheme.primaryText)
+        .navigationTitle(request.adjustment ? "이번에만 조정" : request.original == nil ? "작업 묶음 만들기" : "작업 묶음 편집")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .planBaseKeyboardActions(isPresented: focusedField != nil) {
+            Button("키보드 닫기") { focusedField = nil }
+                .accessibilityIdentifier("template-editor-keyboard-dismiss")
+        }
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("취소") {
+                    if hasChanges { showsDiscard = true } else { dismiss() }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(request.adjustment ? "계속" : "저장", action: save)
+                    .disabled(!isValid)
+                    .accessibilityIdentifier("template-draft-save")
+            }
+        }
+    }
+
+    private var aliasField: some View {
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+        return layout {
+            Text("빠른 입력어").accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("/").foregroundStyle(AppTheme.secondaryText).accessibilityHidden(true)
+                TextField("예: 아침 (선택)", text: $quickEntryAlias)
+                    .focused($focusedField, equals: .alias)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .accessibilityLabel("빠른 입력어")
+                    .accessibilityHint("선택 사항입니다. 보드에서 입력어 앞에 슬래시를 붙여 묶음을 추가합니다.")
+                    .accessibilityIdentifier("template-draft-alias")
+            }
+        }
     }
 
     private func move(_ id: UUID, by offset: Int) {
@@ -197,13 +248,18 @@ struct TemplateRoutineEditor: View {
             let category: SavedTaskCategoryFilter = categoryID == original?.categoryID
                 ? .all : categoryID.map(SavedTaskCategoryFilter.category) ?? .unclassified
             // Compare the original positions before the service normalizes edited content.
+            let alias = saveAsCopy || original?.canSetRoutineAlias == false ? nil : quickEntryAlias
             let saved = try TemplateEditingService.save(original: original,
                 name: name, drafts: drafts, isFavorite: favorite, category: category,
-                allowRemovingSavedItem: allowRemoval, in: context)
-            onSaved("‘\(saved.name)’ 템플릿을 저장했어요", saved.categoryId)
+                quickEntryAlias: alias, allowRemovingSavedItem: allowRemoval, in: context)
+            onSaved("‘\(saved.name)’ 작업 묶음을 저장했어요", saved.categoryId)
             dismiss()
         } catch {
-            failure = error.localizedDescription + "\n작성한 이름과 작업은 그대로 유지됩니다."
+            saveAsCopy = false
+            focusedField = nil
+            let message = SavedTaskLibraryService.message(for: error, fallback: "작업 묶음을 저장하지 못했어요.")
+            failure = SaveFailure(message: message + "\n작성한 내용은 그대로 유지됩니다.",
+                                  canSaveCopy: request.original != nil && !(error is SavedTaskShortcutRules.Failure))
         }
     }
 }

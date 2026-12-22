@@ -17,7 +17,7 @@ private enum MobileTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .board: "칸반"
-        case .calendar: "캘린더"
+        case .calendar: "달력"
         case .archive: "기록"
         case .memo: "메모"
         }
@@ -137,8 +137,7 @@ struct MobileAppRootView: View {
                 onOpenBoardDate: { date in
                     selectedBoardDate = date
                     selectedTab = .board
-                },
-                onShowTheme: { showingThemePicker = true }
+                }
             )
             .tabItem {
                 Label(MobileTab.calendar.title, systemImage: MobileTab.calendar.symbol)

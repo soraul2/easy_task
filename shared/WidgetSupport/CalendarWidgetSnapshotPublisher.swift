@@ -242,7 +242,7 @@ struct CalendarWidgetSnapshotPublisher: View {
                     return
                 } catch {
                     if let onFailure { onFailure(error) }
-                    else { print("캘린더 위젯 데이터를 갱신하지 못했습니다.") }
+                    else { print("달력 위젯 데이터를 갱신하지 못했습니다.") }
                 }
                 if !Swift.Task.isCancelled { requests.finish(revision) }
             }

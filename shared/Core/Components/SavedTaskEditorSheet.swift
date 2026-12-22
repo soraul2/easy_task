@@ -67,7 +67,7 @@ struct SavedTaskEditorSheet: View {
                     Toggle("즐겨찾기", isOn: $favorite)
                 } footer: {
                     if entry?.isShared == true {
-                        Text("수정한 내용과 분류는 연결된 템플릿에도 반영돼요. 이미 추가한 날짜별 작업은 그대로예요.")
+                        Text("수정한 내용과 분류는 연결된 작업 묶음에도 반영돼요. 이미 추가한 날짜별 작업은 그대로예요.")
                     } else if entry != nil {
                         Text("바꾼 내용은 다음에 추가하는 작업부터 적용돼요.")
                     }
@@ -75,7 +75,7 @@ struct SavedTaskEditorSheet: View {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("/").foregroundStyle(AppTheme.secondaryText)
-                        TextField("예: 운동, weekly", text: $quickEntryAlias)
+                        TextField("예: 운동, 주간회의", text: $quickEntryAlias)
                             .focused($focusedField, equals: .alias)
                             .autocorrectionDisabled()
                             #if os(iOS)
@@ -196,7 +196,7 @@ struct SavedTaskEditorSheet: View {
             dismiss()
         } catch {
             focusedField = nil
-            failure = error.localizedDescription
+            failure = SavedTaskLibraryService.message(for: error)
         }
     }
 }

@@ -418,9 +418,19 @@ class Run:
     def iphone(self):
         with self.simulator() as sim:
             self.app_test(sim, "iphone", [
+                "testArchiveCustomDayRangeKeepsSelectedEnd",
+                "testBoardDayPickerPreservesDraftAndCancelsOrApplies",
+                "testBoardDayPickerChoosesNonAdjacentCalendarDay",
+                "testTaskDayPickerMovesCardOnlyAfterSaving",
+                "testCalendarDayPickerKeepsEventRangeOrdered",
+                "testTemplateQuickEntryAppliesExactAliasOnSelectedDay",
+                "testTemplateShortcutConflictKeepsSavedTaskAndDraft",
+                "testSavedTaskShortcutExactInputAndSuggestionsOnSelectedDay",
+                "testFeatureHelpReturnsToEachSheet",
                 "testRelatedRecoveryReviewsAndRestoresOnlySelection",
                 "testRecoveryLargeTextKeepsRetryReachableAndUsesIsolatedStore",
                 "testArchiveReviewImageCarouselShowsCanonicalLegacyAndMissingStates",
+                "testArchiveShowsTasksWithoutReviewAndOpensDetail",
                 "testDailyActivityLoadFailureCanRetryWithoutShowingEmptyState",
                 "testDailyActivityWithoutReviewSearchAndDateNavigation",
                 "testArchivePaneBackgroundContinuity",
@@ -490,6 +500,9 @@ class Run:
     def ipad(self):
         with self.simulator(IPAD) as sim:
             self.app_test(sim, "ipad", [
+                "testBoardDayPickerPreservesDraftAndCancelsOrApplies",
+                "testFeatureHelpReturnsToEachSheet",
+                "testTemplateQuickEntryAppliesExactAliasOnSelectedDay",
                 "testAdaptiveBoardKeepsScrolledTaskAndOpenDetailDraft",
                 "testAdaptiveBoardRetainsQuickEntryAcrossRotation",
                 "testAdaptiveBoardPreservesStatusAcrossColumnChanges",
@@ -497,10 +510,12 @@ class Run:
                 "testAdaptiveChecklistKeepsInputAcrossColumnChanges",
                 "testAdaptiveChecklistResumesAfterHidingSystemKeyboard",
                 "testAdaptiveCalendarPreservesEventDraftAndDaySelection",
+                "testCalendarHeaderOpensTemplatePlacementDirectly",
                 "testAdaptiveMemoDraftAndSelectionSurviveRotation",
                 "testAdaptiveMemoSurvivesColumnCollapseAndExpansion",
                 "testAdaptiveMemoPreservesChecklistAndDrawingAcrossColumnChanges",
                 "testAdaptiveArchiveSelectionSurvivesColumnCollapse",
+                "testDailyActivityLargeTextAndIPadLayout",
                 "testAdaptiveArchivePreservesReviewDraftAcrossRotation",
                 "testAdaptiveSavedTaskRetainsCategoryAndSearchAcrossRotation",
                 "testTemplateCategoryFilterCreationAndPlacement",
@@ -525,6 +540,10 @@ class Run:
     def small(self):
         with self.simulator(SMALL) as sim:
             self.app_test(sim, "small", [
+                "testBoardDateAndTemplateHelpWithLargeText",
+                "testCalendarDayPickerKeepsEventRangeOrdered",
+                "testTemplateQuickEntryAppliesExactAliasOnSelectedDay",
+                "testFeatureHelpReturnsToEachSheet",
                 "testMemoPreservesEditsAcrossTabsAndBackgroundReturn",
                 "testMemoInitialLoadFailureShowsRetryInsteadOfEmptyList",
                 "testMemoContentLoadFailureRetryWithLargestText",
@@ -533,9 +552,11 @@ class Run:
                 "testMemoChecklistLargeTextPreservesTitlesAndCompletion",
                 "testMemoCompositeModeMenuKeepsTextAndDrawingWithLargeText",
                 "testNewTextMemoLargeTypeKeepsKeyboardActionsReachable",
+                "testDailyActivityLargeTextAndIPadLayout",
                 "testSavedTaskShortcutLargeTextPickerAndDuplicateValidation",
                 "testSavedTaskLibraryLargeTextAndSelectedDate",
                 "testBookmarkReusesCategoryAndRestoresHiddenOriginal",
+                "testCalendarHeaderOpensTemplatePlacementDirectly",
                 "testTemplateBulkClassificationSharesCatalogAndCopyKeepsCategory",
                 "testUXConsecutiveCompletionTargetsAndKeyboard",
             ])

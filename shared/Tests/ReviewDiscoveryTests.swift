@@ -85,6 +85,21 @@ func reviewDiscoveryCompletesDuplicateBoundaryDayBeforeAdvancingCursor() async t
 }
 
 @Test @MainActor
+func archiveOpensWithOnlyTheActivityOverviewExpanded() {
+    let state = ArchiveScreenState()
+    #expect(state.pane == .activity)
+    #expect(state.showsActivityOverview)
+    #expect(state.expandedTaskDays.isEmpty)
+    #expect(state.expandedReviewDays.isEmpty)
+
+    state.showsActivityOverview = false
+    state.pane = .reviews
+    state.pane = .activity
+    #expect(!state.showsActivityOverview)
+    #expect(ArchiveScreenState().showsActivityOverview)
+}
+
+@Test @MainActor
 func reviewDiscoveryPeriodsSearchAndResetStayIndependentOfActivity() async throws {
     let container = try PlanBaseContainerFactory.makeInMemory()
     let context = ModelContext(container)

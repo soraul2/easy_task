@@ -344,7 +344,7 @@ struct TaskCard: View {
     }
 
     private func reminderText(for reminderAt: Date) -> String {
-        let formatted = reminderAt.formatted(date: .abbreviated, time: .shortened)
+        let formatted = DayKey.displayWithTime(reminderAt)
         if status == .done { return "설정했던 알림 · \(formatted)" }
         if reminderAt.timeIntervalSinceReferenceDate <= Date().timeIntervalSinceReferenceDate {
             return "지난 알림 · \(formatted)"

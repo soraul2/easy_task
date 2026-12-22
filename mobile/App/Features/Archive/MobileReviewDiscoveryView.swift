@@ -147,7 +147,8 @@ struct MobileReviewDiscoveryView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { showingFilter = false } } }
             }
             .environment(\.dynamicTypeSize, dynamicTypeSize)
-            .presentationDetents([.medium, .large])
+            .presentationDetents(state.reviewFilter.period == .custom || dynamicTypeSize.isAccessibilitySize
+                                 ? [.large] : [.medium, .large])
         }
         .sheet(item: $composeDay, onDismiss: {
             state.reviewSession?.refreshPreservingDepth()
