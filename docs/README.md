@@ -9,7 +9,10 @@
 
 | 항목 | 기준과 확인 범위 |
 |---|---|
-| 최신 업로드 | [TestFlight 1.0 (110)](releases/TESTFLIGHT_BUILD_110.md) · 12월 21일 iOS·내장 Watch 17:23:36, macOS 17:27:45 KST 업로드 완료. 두 플랫폼 모두 ‘지인’ 2명에게 테스트 중이며 저장한 한국어 안내를 재확인했다. |
+| 최신 업로드 | [TestFlight 1.0 (111)](releases/TESTFLIGHT_BUILD_111.md) · 12월 21일 macOS 20:27:22, iOS·내장 Watch 20:29:43 KST 업로드 완료. 두 플랫폼 모두 내부 그룹 ‘지인’ 2명에게 테스트 중이며 한국어 안내를 저장하고 재확인했다. |
+| 빌드 111 변경 | 칸반과 캘린더에서 템플릿에 저장한 작업과 같은 분야·세부 분류를 지정하고 여러 개를 함께 옮길 수 있다. 일반 템플릿에 분류 이력이 있는 백업은 111 이상에서 복원한다. SwiftData와 CloudKit은 V12를 유지한다. |
+| 빌드 111 검증 | Debug 935개 통과·41개 생략, Release 927개 통과·10개 생략. 플랫폼 빌드 6개, 서명·배포본, 110번과 111번의 백업 호환성을 확인했다. iPad Pro 12.9형 5세대·iPadOS 27.2 시뮬레이터에서 110번을 111번으로 업데이트하고 재실행해 작업과 템플릿 보존을 확인했다. |
+| 빌드 110 배포 | [TestFlight 1.0 (110)](releases/TESTFLIGHT_BUILD_110.md) · 12월 21일 iOS·내장 Watch 17:23:36, macOS 17:27:45 KST 업로드 완료. 두 플랫폼 모두 ‘지인’ 2명에게 테스트 중이며 저장한 한국어 안내를 재확인했다. |
 | 빌드 110 변경 | [책갈피로 저장한 작업과 분류](plans/active/FOCUS_REMOVAL_AND_SAVED_TASKS_2026_12_21.md)를 도입했다. 집중·휴식 타이머를 제거하고 과거 기록을 보존한다. 같은 보관함을 편집하기 전 모든 기기를 110 이상으로 업데이트한다. |
 | 빌드 110 검증 | 626개 파일을 고정해 공통 Debug 929개 통과·41개 생략, Release 921개 통과·10개 생략, 플랫폼 빌드 6개와 서명·배포본의 번들 6개씩을 확인했다. [CloudKit V12](CLOUDKIT_SYNC.md#v12-운영-반영-기록) 개발 서버 24단계와 운영 스키마 대조를 마쳤다. iPad Pro 12.9형 5세대 시뮬레이터 3개와 플랫폼 간 백업 8개 조합을 확인했고 실기기 왕복은 남아 있다. |
 | 안정성 개선 | [P0~P3 실행 결과](plans/active/PLANBASE_P0_P3_RESULTS.md)에 9개 항목의 변경과 검증을 정리했다. 실기기 확인 사항은 따로 남겼다. |
@@ -159,6 +162,7 @@ CloudKit의 오프라인 충돌·재설치·재로그인·기기 간 왕복은 [
 
 | 기록 | 내용 |
 |---|---|
+| [TestFlight 1.0 (111)](releases/TESTFLIGHT_BUILD_111.md) | 2026-12-21 템플릿 분류·일괄 이동과 검색, iPad 업데이트와 백업 호환성 검증, iOS·macOS 내부 배포 |
 | [TestFlight 1.0 (110)](releases/TESTFLIGHT_BUILD_110.md) | 2026-12-21 저장한 작업 책갈피·분류, 과거 집중 기록 보존과 타이머 제거. CloudKit V12 운영 반영 및 iOS·macOS 내부 테스트 확인 |
 | [TestFlight 1.0 (109)](releases/TESTFLIGHT_BUILD_109.md) | 2026-12-21 iPadOS 27.2 초기 베타에서 시작 중 날짜 비교 충돌 수정. 두 플랫폼 내부 배포 |
 | [TestFlight 1.0 (108)](releases/TESTFLIGHT_BUILD_108.md) | 2026-12-18 iPhone·iPad 기록 화면 배경 수정. iOS·macOS 내부 그룹 배포와 한국어 안내 확인 |
