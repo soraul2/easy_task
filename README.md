@@ -6,8 +6,9 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 
 현재 소스는 앱 1.0, 영속 스키마 `EasyTaskSchemaV12`, 달력 위젯 스냅샷 v5,
 백업 패키지 V11과 내부 JSON V3을 사용한다.
-[TestFlight 1.0 (111)](docs/releases/TESTFLIGHT_BUILD_111.md)에서 작업 묶음의 분류 기능을 추가했다.
-이 빌드에는 ‘템플릿’과 ‘캘린더’라는 이름이 표시된다. 아래 설명은 현재 소스를 기준으로 한다.
+[TestFlight 1.0 (112)](docs/releases/TESTFLIGHT_BUILD_112.md)에서는 ‘템플릿’과 ‘캘린더’를
+‘작업 묶음’과 ‘달력’으로 바꾸고 작업 묶음 빠른 입력과 날짜 선택, 기능별 도움말을 추가했다.
+[빌드 111](docs/releases/TESTFLIGHT_BUILD_111.md)에서 추가한 작업 묶음 분류는 그대로 유지된다.
 
 **보드 날짜와 자주 쓰는 작업**
 
@@ -49,7 +50,7 @@ iPhone·iPad에서 앱이 비활성 상태이거나 글을 입력하는 동안�
 [빌드 104](docs/releases/TESTFLIGHT_BUILD_104.md)에서는 앱 시작 시 날짜 검증과 이전 회고 사진 이관, 작업 진행 기록 조회의 반복 작업을 줄였다.
 [초기 로딩 측정 기록](docs/plans/active/STARTUP_LOADING_2026_12_15.md)에 합성 데이터 조건과 결과를 정리했다.
 
-12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107~111은 TestFlight용이다.
+12월 18일 두 플랫폼 모두 App Store 심사 빌드를 102에서 106으로 교체해 제출했다. 빌드 107~112는 TestFlight용이다.
 무료·한국 한정·수동 출시 설정을 유지한다.
 
 iPhone 편집 중 동기화 import 후처리·화면 재조회를 보류하고 칸반 입력 상태를 분리했다.
