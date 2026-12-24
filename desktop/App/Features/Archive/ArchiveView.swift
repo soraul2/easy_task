@@ -480,11 +480,8 @@ private struct ArchiveActivityOverview: View {
                 overview: session.overview,
                 palette: AppTheme.activityHeatmapPalette,
                 mark: themePreferences.activityMark(for: selectedThemeID),
-                selectedDayKey: selectedDayKey,
-                onSelectDay: { key in
-                    selectedDayKey = key
-                    if let key { onOpenDay(key) }
-                }
+                selectedDayKey: $selectedDayKey,
+                onOpenDay: onOpenDay
             )
             .frame(maxWidth: .infinity)
 

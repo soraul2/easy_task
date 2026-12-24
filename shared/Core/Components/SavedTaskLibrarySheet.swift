@@ -19,6 +19,11 @@ private struct AddedTaskKey: Hashable {
     let sourceID: UUID
 }
 
+private struct CompletionRequest: Equatable {
+    var itemIDsBySource: [UUID: UUID] = [:]
+    var revision = 0
+}
+
 @available(watchOS 11, *)
 public struct SavedTaskLibrarySheet: View {
     private let selectedDate: Date
@@ -27,6 +32,9 @@ public struct SavedTaskLibrarySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var allEntries: [SavedTaskEntry] = []
+    @State private var completionRequest = CompletionRequest()
+    @State private var completions: [UUID: SavedTaskCompletionSummary]?
+    @State private var completionLoadFailed = false
     @FocusState private var isSearchFocused: Bool
     @State private var query = ""
     @State private var favoritesOnly = false
@@ -85,6 +93,10 @@ public struct SavedTaskLibrarySheet: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .refreshVisibleData(key: "saved-library", domains: .templates, refresh: reload)
+            .refreshVisibleData(key: "saved-library-completions", domains: .tasks) {
+                completionRequest.revision &+= 1
+            }
+            .task(id: completionRequest) { await loadCompletions() }
             .onChange(of: dayKey) { _, _ in notice = nil }
             .onChange(of: hidden) { _, _ in
                 selecting = false
@@ -286,6 +298,12 @@ public struct SavedTaskLibrarySheet: View {
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .background(AppTheme.input, in: RoundedRectangle(cornerRadius: 12))
                         if !wide { filters(sidebar: false) }
+                        if completionLoadFailed {
+                            Label("완료 기록을 불러오지 못했어요", systemImage: "exclamationmark.triangle")
+                                .font(.subheadline)
+                            Button("다시 시도") { completionRequest.revision &+= 1 }
+                                .buttonStyle(PlanBaseButtonStyle(.secondary))
+                        }
                         let results = entries
                         if results.isEmpty { emptyResults }
                         LazyVStack(spacing: 12) {
@@ -335,9 +353,13 @@ public struct SavedTaskLibrarySheet: View {
                     if !selecting { menu(entry, addedHere: addedHere) }
                 }
             }
-            if let minutes = entry.draft.estimatedMinutes {
-                Label("예상 \(EstimatedTimeFormatter.short(minutes))", systemImage: "clock")
-                    .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+            if entry.draft.estimatedMinutes != nil || completions != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { metrics(entry) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 6) { metrics(entry) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.secondaryText)
             }
             if !entry.draft.tags.isEmpty {
                 Text(entry.draft.tags.map { "#" + $0 }.joined(separator: "  "))
@@ -368,7 +390,27 @@ public struct SavedTaskLibrarySheet: View {
         .padding(14)
         .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border, lineWidth: 1) }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved-task-row-\(entry.id)")
+    }
+
+    @ViewBuilder private func metrics(_ entry: SavedTaskEntry) -> some View {
+        if let minutes = entry.draft.estimatedMinutes {
+            Label("예상 \(EstimatedTimeFormatter.short(minutes))", systemImage: "clock")
+        }
+        if let completions {
+            let summary = completions[entry.id] ?? .init()
+            let day = summary.lastDayLabel(relativeTo: Date())
+            let text = "완료 \(summary.count)회" + (day.map { " · 마지막 완료 \($0)" } ?? "")
+            HStack(spacing: 6) {
+                Image(systemName: summary.count > 0 ? "checkmark.circle.fill" : "checkmark.circle")
+                    .foregroundStyle(summary.count > 0 ? AppTheme.accent : AppTheme.secondaryText)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("saved-task-completion-\(entry.id)")
+            }
+        }
     }
 
     @ViewBuilder private func leadingControl(_ entry: SavedTaskEntry) -> some View {
@@ -458,10 +500,32 @@ public struct SavedTaskLibrarySheet: View {
             categories = catalog.categories
             if let id = filter.categoryID, !categories.contains(where: { $0.id == id && !$0.needsReview }) { filter = .all }
             allEntries = catalog.entries
+            completionRequest.itemIDsBySource = Dictionary(
+                allEntries.map { ($0.id, $0.draft.id) }, uniquingKeysWith: { first, _ in first })
             selectedIDs.formIntersection(allEntries.lazy.filter { $0.isHidden == hidden }.map(\.id))
             loadFailure = nil
         } catch {
             loadFailure = "잠시 후 다시 시도해 주세요."
+        }
+    }
+
+    private func loadCompletions() async {
+        let request = completionRequest
+        guard !request.itemIDsBySource.isEmpty else {
+            completions = nil
+            completionLoadFailed = false
+            return
+        }
+        do {
+            let summaries = try await SavedTaskCompletionService.summaries(
+                itemIDsBySource: request.itemIDsBySource, in: context.container)
+            guard !Swift.Task.isCancelled, request == completionRequest else { return }
+            completions = summaries
+            completionLoadFailed = false
+        } catch {
+            guard !Swift.Task.isCancelled, request == completionRequest else { return }
+            completions = nil
+            completionLoadFailed = true
         }
     }
 

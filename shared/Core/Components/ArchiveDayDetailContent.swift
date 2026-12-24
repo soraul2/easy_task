@@ -108,7 +108,10 @@ public struct ArchiveDayDetailContent: View {
             guard let source = notification.object as? ModelContext, source === modelContext else { return }
             session.refreshPreservingDepth()
         }
+#if os(macOS)
+        // The Mac sheet owns its session. On iOS the split-view selection owns it.
         .onDisappear { session.cancel() }
+#endif
     }
 
     @ViewBuilder

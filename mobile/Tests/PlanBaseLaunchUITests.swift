@@ -57,6 +57,56 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testCarryoverBatchConfirmsCountAndCanCancelWithoutChanges() {
+        let app = launchDiscoveryApp()
+        let inbox = app.buttons["carryover-button"]
+        inbox.tap()
+        let summary = app.staticTexts["carryover-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(summary.label, "전체 4개 · 새 작업 2개")
+        addReferenceScreenshot(named: "carryover-batch-list")
+
+        app.buttons["모두 오늘로 이월"].tap()
+        let move = app.alerts["작업 4개를 오늘로 이월할까요?"]
+        XCTAssertTrue(move.buttons["4개 이월"].waitForExistence(timeout: 5))
+        move.buttons["취소"].tap()
+        XCTAssertEqual(summary.label, "전체 4개 · 새 작업 2개")
+
+        let complete = app.buttons["원래 날짜에 모두 완료"]
+        complete.tap()
+        let alert = app.alerts["작업 4개를 원래 날짜에 완료할까요?"]
+        XCTAssertTrue(alert.buttons["4개 완료"].waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "carryover-batch-confirmation")
+        alert.buttons["취소"].tap()
+        XCTAssertEqual(summary.label, "전체 4개 · 새 작업 2개")
+        complete.tap()
+        alert.buttons["4개 완료"].tap()
+        XCTAssertTrue(app.navigationBars["이월함"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(inbox.label, "이월함, 전체 0개, 새 작업 0개")
+    }
+
+    @MainActor
+    func testCarryoverMoveConfirmsOnlyRemainingTasks() {
+        let app = launchDiscoveryApp()
+        let inbox = app.buttons["carryover-button"]
+        inbox.tap()
+        let single = app.buttons["읽던 책 이어 읽기, 오늘로 이월"]
+        XCTAssertTrue(scrollToHittable(single, in: app))
+        single.tap()
+        XCTAssertEqual(app.staticTexts["carryover-summary"].label, "전체 3개 · 새 작업 2개")
+        let move = app.buttons["모두 오늘로 이월"]
+        XCTAssertTrue(scrollTowardTopToHittable(move, in: app.collectionViews.firstMatch))
+        move.tap()
+        let confirm = app.alerts["작업 3개를 오늘로 이월할까요?"].buttons["3개 이월"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["이월함"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(inbox.label, "이월함, 전체 0개, 새 작업 0개")
+        XCTAssertEqual(app.buttons.matching(identifier: "읽던 책 이어 읽기 작업 편집").count, 1)
+        XCTAssertTrue(app.buttons["여행 사진 정리하기 작업 편집"].exists)
+    }
+
+    @MainActor
     func testArchivePaneBackgroundContinuity() throws {
         let app = launchDiscoveryApp(additionalArguments: ["--ui-testing-theme=firstSnow"])
         tapRootDestination("기록", in: app)
@@ -2815,6 +2865,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    private func assertBoardDateVisible(_ date: String, in app: XCUIApplication) {
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
+        let title = app.buttons["board-date-title"]
+        XCTAssertEqual(title.label, date)
+        XCTAssertTrue(title.isHittable)
+        XCTAssertGreaterThanOrEqual(title.frame.minY, app.navigationBars["칸반"].firstMatch.frame.maxY)
+    }
+
+    @MainActor
     func testTemplateQuickEntryAppliesExactAliasOnSelectedDay() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
@@ -2847,13 +2906,22 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(isHorizontallyContained(target, in: app.windows.firstMatch))
         addReferenceScreenshot(named: "routine-quick-entry")
         input.typeText("\n")
+        let expectedDate = day.hasSuffix("요일") ? String(day.dropLast(2)) : day
+        let notice = app.staticTexts["\(expectedDate) · ‘아침 루틴’ 작업 3개 추가"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "routine-quick-entry-notice")
         XCTAssertTrue(candidate.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["/아침 작업 편집"].exists)
-        XCTAssertEqual(app.buttons["board-date-title"].label, day)
-        for title in ["메일 확인", "오늘 일정 훑기", "우선 작업 1개 정하기"] {
-            XCTAssertTrue(app.buttons["\(title) 작업 편집"].waitForExistence(timeout: 5), title)
-        }
+        assertBoardDateVisible(day, in: app)
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        assertBoardDateVisible(day, in: app)
         addReferenceScreenshot(named: "routine-quick-entry-result")
+        // On a small phone the restored date puts the last card below the lazy list's viewport.
+        let board = app.scrollViews["board-accessibility-scroll"]
+        for title in ["메일 확인", "오늘 일정 훑기", "우선 작업 1개 정하기"] {
+            XCTAssertTrue(scrollToHittable(app.buttons["\(title) 작업 편집"], in: board), title)
+        }
+        XCTAssertTrue(scrollTowardTopToHittable(input, in: board))
         input.tap()
         input.typeText("/아침\n")
         XCTAssertTrue(app.staticTexts["‘아침 루틴’의 작업이 모두 이 날짜에 있어요"].firstMatch.waitForExistence(timeout: 5))
@@ -2954,11 +3022,12 @@ final class PlanBaseLaunchUITests: XCTestCase {
         result.tap()
         let created = app.buttons["빠른 입력 운동 작업 편집"]
         XCTAssertTrue(created.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["board-date-title"].label, date)
+        assertBoardDateVisible(date, in: app)
         XCTAssertTrue(scrollToHittable(input, in: app.scrollViews["board-accessibility-scroll"]))
         input.tap()
         input.typeText("/운동\n")
         XCTAssertEqual(app.buttons.matching(identifier: "빠른 입력 운동 작업 편집").count, 2)
+        assertBoardDateVisible(date, in: app)
         XCTAssertTrue(scrollToHittable(input, in: app.scrollViews["board-accessibility-scroll"]))
         input.tap()
         input.typeText("/없는입력어\n")
@@ -2970,6 +3039,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "/없는입력어".count))
         input.typeText("일반 작업\n")
         XCTAssertTrue(app.buttons["일반 작업 작업 편집"].waitForExistence(timeout: 5))
+        assertBoardDateVisible(date, in: app)
     }
 
     @MainActor
@@ -3488,6 +3558,46 @@ final class PlanBaseLaunchUITests: XCTestCase {
         saved.tap()
         XCTAssertTrue(app.navigationBars["저장한 작업"].waitForExistence(timeout: 5))
         addReferenceScreenshot(named: "kanban-landscape-saved-tasks")
+    }
+
+    @MainActor
+    func testSavedTaskCompletionCountAndUndo() {
+        let app = launchKanbanFlowApp()
+        let library = app.buttons["saved-task-library-button"]
+        let title = "아침 산책"
+        let close = app.navigationBars["저장한 작업"].buttons["닫기"]
+        let metric = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "saved-task-completion-")
+        ).firstMatch
+        XCTAssertTrue(scrollToHittable(library, in: app))
+        library.tap()
+        app.buttons["saved-task-create"].tap()
+        let input = app.textFields["saved-task-title"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText(title)
+        app.buttons["saved-task-editor-save"].tap()
+        let add = app.buttons["\(title) 추가"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.buttons["\(title) 추가됨"].waitForExistence(timeout: 5))
+        XCTAssertTrue(metric.wait(for: \.label, toEqual: "완료 0회", timeout: 5))
+        close.tap()
+
+        let complete = app.buttons["\(title) 완료 상태"]
+        XCTAssertTrue(scrollToHittable(complete, in: app))
+        complete.tap()
+        let undo = app.buttons["board-completion-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        library.tap()
+        XCTAssertTrue(metric.wait(for: \.label, toEqual: "완료 1회 · 마지막 완료 오늘", timeout: 5))
+        XCTAssertTrue(isHorizontallyContained(metric, in: app.windows.firstMatch))
+        addReferenceScreenshot(named: "saved-task-completed")
+        close.tap()
+        undo.tap()
+        XCTAssertTrue(complete.waitForExistence(timeout: 5))
+        library.tap()
+        XCTAssertTrue(metric.wait(for: \.label, toEqual: "완료 0회", timeout: 5))
     }
 
     @MainActor
@@ -4727,6 +4837,130 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testActivityGraphReopensSameDayAfterReturningToList() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-daily-activity-fixtures"]
+        // The first XCTest launch can omit the fixture arguments on this runtime.
+        app.launch()
+        app.terminate()
+        app.launch()
+        tapRootDestination("기록", in: app)
+        let todayHeader = app.buttons["archive-open-day-\(localDayKey(Date()))"]
+        XCTAssertTrue(todayHeader.waitForExistence(timeout: 10))
+        XCTAssertTrue(todayHeader.label.contains("작업 4개"))
+        let heatmap = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "활동 달력")
+        ).firstMatch
+        let detail = app.navigationBars["하루 기록"].firstMatch
+        let pane = app.descendants(matching: .any)["archive-day-detail"].firstMatch
+        let tasks = pane.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "archive-task-"))
+        let completed = tasks.matching(NSPredicate(format: "label CONTAINS %@", "기획서 초안 마무리")).firstMatch
+        let empty = pane.staticTexts["저장된 활동 기록이 없어요"].firstMatch
+        let weekday = Calendar(identifier: .gregorian).component(.weekday, from: Date()) - 1
+        let todayLabel = koreanDayDisplay(Date())
+        for today in [false, true] {
+            var firstDate: String?
+            for attempt in 1...3 {
+                XCTAssertTrue(heatmap.waitForExistence(timeout: 10))
+                let weeks = (7 * heatmap.frame.width / heatmap.frame.height).rounded()
+                // The fixtures cover only the last five days. Pick an empty week and today.
+                let position = today
+                    ? CGVector(dx: 1 - 0.5 / weeks, dy: (CGFloat(weekday) + 0.5) / 7)
+                    : CGVector(dx: 1 - 2.5 / weeks, dy: 0.5)
+                heatmap.coordinate(withNormalizedOffset: position).tap()
+                XCTAssertTrue(detail.waitForExistence(timeout: 5))
+                let date = app.buttons["archive-day-date"].label
+                XCTAssertEqual(date.contains(todayLabel), today)
+                if let firstDate { XCTAssertEqual(date, firstDate) } else { firstDate = date }
+                XCTAssertTrue((today ? completed : empty).waitForExistence(timeout: 5))
+                XCTAssertEqual(tasks.count, today ? 4 : 0)
+                if today && attempt == 2 { addReferenceScreenshot(named: "activity-today-reopened") }
+                if attempt == 2, UIDevice.current.userInterfaceIdiom == .phone {
+                    detail.buttons["BackButton"].tap()
+                } else {
+                    detail.buttons["닫기"].tap()
+                }
+                XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+            }
+        }
+    }
+
+    @MainActor
+    func testIPadActivityGraphUsesSidebarWidthAndOpensYear() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("iPad에서 기록 목록과 연간 그래프를 함께 여는 흐름")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-daily-activity-fixtures"]
+        app.launch()
+        tapRootDestination("기록", in: app)
+        let heatmaps = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "활동 달력")
+        )
+        let sidebar = heatmaps.firstMatch
+        let year = app.buttons["archive-activity-year"]
+        XCTAssertTrue(year.waitForExistence(timeout: 10))
+        XCTAssertTrue(sidebar.isHittable)
+        let sidebarFrame = sidebar.frame
+        XCTAssertGreaterThanOrEqual(sidebarFrame.height, 7 * 17)
+        addReferenceScreenshot(named: "activity-ipad-sidebar")
+        // The two glyphs take 29.5 pt at 2x. The previously truncated ellipsis took 18 pt.
+        let title = app.navigationBars["기록"].staticTexts["기록"].firstMatch
+        XCTAssertGreaterThanOrEqual(title.frame.width.rounded(.up), 30)
+        year.tap()
+        XCTAssertTrue(app.navigationBars["최근 1년 완료 활동"].waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "activity-ipad-year")
+        let row = try XCTUnwrap(heatmaps.allElementsBoundByIndex.first {
+            $0.frame.minX > sidebarFrame.maxX && $0.isHittable
+        })
+        XCTAssertGreaterThanOrEqual(row.frame.height, 7 * 17)
+        let weeks = (7 * row.frame.width / row.frame.height).rounded()
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5 / weeks, dy: 0.5)).tap()
+        XCTAssertTrue(app.navigationBars["하루 기록"].waitForExistence(timeout: 5))
+        XCTAssertTrue(year.isHittable)
+        addReferenceScreenshot(named: "activity-ipad-year-day")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(year.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["날짜로 기록 찾기"].isHittable)
+        XCTAssertGreaterThanOrEqual(title.frame.width.rounded(.up), 30)
+        addReferenceScreenshot(named: "activity-ipad-landscape")
+        app.buttons["기록 및 백업 메뉴"].tap()
+        XCTAssertTrue(app.buttons["테마 선택"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testIPadActivityYearKeepsAllWeeksWhenWindowNarrows() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("iPad 기록 화면의 열 전환 검사")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-testing", "--ui-testing-daily-activity-fixtures", "--ui-testing-adaptive-layout",
+        ]
+        app.launch()
+        tapRootDestination("기록", in: app)
+        let year = app.buttons["archive-activity-year"]
+        XCTAssertTrue(year.waitForExistence(timeout: 10))
+        year.tap()
+        let header = app.navigationBars["최근 1년 완료 활동"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        app.buttons["layout-test-compact"].tap()
+        XCTAssertTrue(header.buttons["닫기"].waitForExistence(timeout: 5))
+        let rows = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "활동 달력")
+        ).allElementsBoundByIndex
+        let columns = rows.map { (7 * $0.frame.width / $0.frame.height).rounded() }
+        XCTAssertEqual(columns.reduce(0, +), 52)
+        addReferenceScreenshot(named: "activity-ipad-year-compact")
+        header.buttons["닫기"].tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["날짜로 기록 찾기"].isHittable)
+        app.buttons["layout-test-expanded"].tap()
+        XCTAssertTrue(year.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testDailyActivityLargeTextAndIPadLayout() {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -5294,6 +5528,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
 
         let completeAll = app.buttons["원래 날짜에 모두 완료"]
         XCTAssertTrue(completeAll.waitForExistence(timeout: 5))
+        let remaining = app.buttons["알림 완료 테스트: 이월 미래 알림, 오늘로 이월"]
+        XCTAssertTrue(remaining.isHittable)
+        addReferenceScreenshot(named: "carryover-single-before-completion")
         completeAll.tap()
 
         let alert = app.alerts["예정된 알림이 있습니다"]
@@ -5302,7 +5539,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
             alert.staticTexts.matching(
                 NSPredicate(format: "label CONTAINS %@", "1개의 작업")
             ).firstMatch.exists)
+        XCTAssertTrue(alert.buttons["1개 완료"].exists)
+        addReferenceScreenshot(named: "carryover-reminder-confirmation")
         alert.buttons["취소"].tap()
+        XCTAssertTrue(app.staticTexts["carryover-summary"].label.hasPrefix("전체 1개"))
+        XCTAssertTrue(remaining.isHittable)
+        completeAll.tap()
+        alert.buttons["1개 완료"].tap()
+        XCTAssertTrue(app.navigationBars["이월함"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(carryoverButton.label, "이월함, 전체 0개, 새 작업 0개")
     }
 
     @MainActor
@@ -5323,7 +5568,9 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let move = app.buttons["알림 완료 테스트: 이월 미래 알림, 오늘로 이월"]
         // The summary and section heading can leave this lazy row below the initial sheet viewport.
         XCTAssertTrue(scrollToHittable(move, in: app))
-        XCTAssertTrue(scrollToFullyVisible(move, in: app, below: app.navigationBars["이월함"]))
+        // This sheet has no bottom toolbar. The last row can end within 48 points
+        // of the bottom on phones without a home indicator.
+        XCTAssertTrue(scrollToFullyVisible(move, in: app, below: app.navigationBars["이월함"], bottomInset: 8))
         addReferenceScreenshot(named: "carryover-large-text-before-move")
         move.tap()
         addReferenceScreenshot(named: "carryover-after-move")
@@ -6558,6 +6805,220 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let copiedTask = app.buttons["복사본에만 추가 작업 편집"]
         XCTAssertTrue(scrollToHittable(copiedTask, in: app))
         addReferenceScreenshot(named: "routine-copy-independent-apply")
+    }
+
+    @MainActor
+    func testIPadCalendarNewYearKeepsFirstWeekBelowWeekdays() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("iPad 달력과 날짜 상세를 나란히 표시하는 화면 검사")
+        }
+        let app = launchDiscoveryApp(additionalArguments: ["--ui-testing-theme=polarNight"])
+        let grid = app.scrollViews["calendar-month-scroll"]
+        let title = app.staticTexts["calendar-month-title"]
+        func day(_ prefix: String) -> XCUIElement {
+            grid.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        func checkJanuary(in bounds: CGRect) {
+            XCTAssertTrue(title.wait(for: \.label, toEqual: "2027년 1월", timeout: 5))
+            let first = day("2027.01.01")
+            let last = day("2027.01.31")
+            let friday = app.staticTexts["금"].firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["2027.01.01 금"].waitForExistence(timeout: 5))
+            XCTAssertTrue(first.label.contains("선택됨"))
+            XCTAssertTrue(first.label.contains("신정"))
+            XCTAssertTrue(first.isHittable && last.isHittable)
+            let viewport = grid.frame
+            let top = first.frame
+            XCTAssertLessThanOrEqual(friday.frame.minY - title.frame.maxY, app.buttons["다음 달"].frame.height)
+            XCTAssertEqual(top.midX, friday.frame.midX, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(top.minY, friday.frame.maxY - 1)
+            XCTAssertEqual(top.minY, viewport.minY, accuracy: 1)
+            XCTAssertEqual(top.minY, bounds.minY, accuracy: 1)
+            XCTAssertEqual(top.height, bounds.height / 6, accuracy: 1)
+            XCTAssertEqual(last.frame.maxY, bounds.maxY, accuracy: 1)
+            XCTAssertLessThanOrEqual(last.frame.maxY, viewport.maxY + 1)
+        }
+
+        app.open(try XCTUnwrap(URL(string: "planbase://calendar?date=2026-12-24")))
+        XCTAssertTrue(grid.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "2026년 12월", timeout: 5))
+        // The scroll view can extend into the system's bottom safe area.
+        // Compare the actual date rows across the five- and six-week months.
+        let december = day("2026.12.01").frame.union(day("2026.12.31").frame)
+        XCTAssertEqual(december.minY, grid.frame.minY, accuracy: 1)
+        XCTAssertLessThanOrEqual(december.maxY, grid.frame.maxY + 1)
+        XCTAssertEqual(day("2026.12.01").frame.height, december.height / 5, accuracy: 1)
+        app.buttons["다음 달"].tap()
+        checkJanuary(in: december)
+
+        app.buttons["일정 추가"].firstMatch.tap()
+        let field = app.textFields["event-title-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("새해 일정")
+        app.navigationBars["일정 추가"].buttons["추가"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        app.buttons["이전 달"].tap()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "2026년 12월", timeout: 5))
+
+        // A resized sidebar returning from the board used to put January's
+        // first week above the weekdays. Exercise the system divider on iPadOS 27.
+        if #available(iOS 27, *) {
+            let width = grid.frame.width
+            func dragDivider(_ dx: CGFloat) {
+                let edge = grid.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.48))
+                edge.press(forDuration: 0.25, thenDragTo: edge.withOffset(CGVector(dx: dx, dy: 0)),
+                           withVelocity: .slow, thenHoldForDuration: 0.25)
+            }
+            // The 820pt iPad already opens with the detail at its minimum width.
+            dragDivider(-64)
+            XCTAssertLessThan(grid.frame.width, width - 20)
+            dragDivider(64)
+        }
+        tapRootDestination("칸반", in: app)
+        XCTAssertTrue(app.buttons["carryover-button"].waitForExistence(timeout: 5))
+        tapRootDestination("달력", in: app)
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "2026년 12월", timeout: 5))
+        app.buttons["다음 달"].tap()
+        checkJanuary(in: december)
+        let event = grid.staticTexts["새해 일정"].firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        let first = day("2027.01.01").frame
+        XCTAssertGreaterThan(event.frame.minY, first.minY + 20)
+        XCTAssertLessThan(event.frame.maxY, first.maxY)
+        XCTAssertGreaterThanOrEqual(event.frame.minX, first.minX - 1)
+        XCTAssertLessThanOrEqual(event.frame.maxX, first.maxX + 1)
+        addReferenceScreenshot(named: "ipad-calendar-2027-january")
+        day("2027.01.31").tap()
+        XCTAssertTrue(app.navigationBars["2027.01.31 일"].waitForExistence(timeout: 5))
+        day("2027.01.01").tap()
+        XCTAssertTrue(app.navigationBars["2027.01.01 금"].waitForExistence(timeout: 5))
+        let januaryFirst = day("2027.01.01")
+        let januaryLast = day("2027.01.31")
+        func rotate(to orientation: UIDeviceOrientation) {
+            XCUIDevice.shared.orientation = orientation
+            // XCTest can report the new orientation while accessibility
+            // frames still include the rotation transform.
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let window = app.frame
+                guard (window.width > window.height) == orientation.isLandscape,
+                      grid.exists, januaryFirst.exists, januaryLast.isHittable else { return false }
+                let columnWidth = grid.frame.width / 7
+                return abs(januaryFirst.frame.width - columnWidth) <= 1
+            }, object: grid)
+            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+            XCTAssertEqual(januaryFirst.frame.minY, grid.frame.minY, accuracy: 1)
+        }
+        rotate(to: .landscapeLeft)
+        rotate(to: .portrait)
+        checkJanuary(in: december)
+        grid.swipeRight()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "2026년 12월", timeout: 5))
+        XCTAssertEqual(day("2026.12.01").frame.minY, december.minY, accuracy: 1)
+        XCTAssertEqual(day("2026.12.31").frame.maxY, december.maxY, accuracy: 1)
+        grid.swipeLeft()
+        checkJanuary(in: december)
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testCalendarMonthSwipesMoveOneMonthAndKeepDayTaps() throws {
+        let app = launchDiscoveryApp(additionalArguments: ["--ui-testing-calendar-wrapping"])
+        tapRootDestination("달력", in: app)
+        let grid = app.scrollViews["calendar-month-scroll"]
+        let title = app.staticTexts["calendar-month-title"]
+        let event = app.staticTexts["프로젝트 기획 검토"]
+        XCTAssertTrue(grid.waitForExistence(timeout: 5))
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        let calendar = Calendar(identifier: .gregorian)
+        let start = try XCTUnwrap(calendar.dateInterval(of: .month, for: Date())?.start)
+        let next = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: start))
+        let original = title.label
+        let nextTitle = koreanMonthTitle(next)
+        let ninth = try XCTUnwrap(calendar.date(byAdding: .day, value: 8, to: start))
+
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let detail = app.navigationBars[koreanDayDisplay(Date())]
+            XCTAssertTrue(detail.waitForExistence(timeout: 5))
+            let window = app.windows.firstMatch
+            let detailWidth = window.frame.maxX - grid.frame.maxX
+            XCTAssertGreaterThan(detailWidth, 0)
+            let right = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.72))
+            right.withOffset(CGVector(dx: -detailWidth * 0.15, dy: 0)).press(
+                forDuration: 0.05, thenDragTo: right.withOffset(CGVector(dx: -detailWidth * 0.85, dy: 0))
+            )
+            XCTAssertEqual(title.label, original)
+        }
+
+        let center = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: -24, dy: 0)),
+                     withVelocity: .slow, thenHoldForDuration: 0.12)
+        XCTAssertEqual(title.label, original)
+        XCTAssertTrue(grid.isHittable)
+        grid.swipeLeft()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: nextTitle, timeout: 5))
+        XCTAssertFalse(event.exists)
+        XCTAssertTrue(grid.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", koreanDayDisplay(next), "선택됨"
+        )).firstMatch.exists)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(app.navigationBars[koreanDayDisplay(next)].waitForExistence(timeout: 5))
+        }
+        addReferenceScreenshot(named: "calendar-swipe-next")
+
+        grid.swipeRight()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: original, timeout: 5))
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        addReferenceScreenshot(named: "calendar-swipe-return")
+        app.buttons["이전 달"].tap()
+        XCTAssertNotEqual(title.label, original)
+        app.buttons["오늘"].firstMatch.tap()
+        XCTAssertEqual(title.label, original)
+        let day = grid.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", koreanDayDisplay(ninth))).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        day.tap()
+        XCTAssertTrue(app.navigationBars[koreanDayDisplay(ninth)].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testCalendarMonthSwipeKeepsPlacementAcrossMonths() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
+        app.launch()
+        XCTAssertTrue(app.buttons["달력"].firstMatch.waitForExistence(timeout: 15))
+        tapRootDestination("달력", in: app)
+        app.buttons["작업 묶음 배치"].tap()
+        let morning = app.buttons["template-apply-아침 루틴"]
+        XCTAssertTrue(morning.waitForExistence(timeout: 5))
+        morning.tap()
+        XCTAssertTrue(app.navigationBars["날짜 선택"].waitForExistence(timeout: 5))
+        let grid = app.scrollViews["calendar-month-scroll"]
+        let calendar = Calendar(identifier: .gregorian)
+        let start = try XCTUnwrap(calendar.dateInterval(of: .month, for: Date())?.start)
+        let first = try XCTUnwrap(calendar.date(byAdding: DateComponents(month: 1, day: 11), to: start))
+        let second = try XCTUnwrap(calendar.date(byAdding: DateComponents(month: 2, day: 12), to: start))
+        func day(_ date: Date, containing text: String? = nil) -> XCUIElement {
+            let cells = grid.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", koreanDayDisplay(date)))
+            guard let text else { return cells.firstMatch }
+            return cells.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+
+        grid.swipeLeft()
+        XCTAssertTrue(day(first).waitForExistence(timeout: 5))
+        day(first).tap()
+        XCTAssertTrue(day(first, containing: "배치 선택됨").waitForExistence(timeout: 5))
+        grid.swipeLeft()
+        XCTAssertTrue(day(second).waitForExistence(timeout: 5))
+        day(second).tap()
+        grid.swipeRight()
+        XCTAssertTrue(day(first, containing: "배치 선택됨").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '2일에 작업'")).firstMatch.exists)
+        addReferenceScreenshot(named: "calendar-swipe-placement-two-months")
+        app.buttons["template-calendar-add"].tap()
+        XCTAssertTrue(day(first, containing: "작업 묶음 배치").waitForExistence(timeout: 5))
+        grid.swipeLeft()
+        XCTAssertTrue(day(second, containing: "작업 묶음 배치").waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -8147,6 +8608,16 @@ final class PlanBaseLaunchUITests: XCTestCase {
                 let monthScroll = app.scrollViews["calendar-month-scroll"]
                 XCTAssertTrue(monthScroll.waitForExistence(timeout: 5))
                 XCTAssertGreaterThan(monthScroll.frame.height, 0)
+                let title = app.staticTexts["calendar-month-title"]
+                let original = title.label
+                let next = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: 1, to: month))
+                let nextTitle = koreanMonthTitle(next)
+                let left = monthScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
+                let right = monthScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3))
+                right.press(forDuration: 0.05, thenDragTo: left)
+                XCTAssertTrue(title.wait(for: \.label, toEqual: nextTitle, timeout: 5))
+                left.press(forDuration: 0.05, thenDragTo: right)
+                XCTAssertTrue(title.wait(for: \.label, toEqual: original, timeout: 5))
                 for _ in 0..<4 {
                     if lastDay.exists, lastDay.isHittable,
                        lastDay.frame.maxY < app.tabBars.firstMatch.frame.minY { break }
@@ -8164,6 +8635,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
                 hierarchy.name = "calendar-wrap-AX5-last-week-hierarchy"
                 hierarchy.lifetime = .keepAlways
                 add(hierarchy)
+                XCTAssertEqual(title.label, original)
                 XCTAssertTrue(lastDay.isHittable)
                 XCTAssertLessThan(lastDay.frame.maxY, app.tabBars.firstMatch.frame.minY)
                 lastDay.tap()
@@ -8573,6 +9045,11 @@ final class PlanBaseLaunchUITests: XCTestCase {
         )
     }
 
+    private func koreanMonthTitle(_ date: Date) -> String {
+        let calendar = Calendar(identifier: .gregorian)
+        return "\(calendar.component(.year, from: date))년 \(calendar.component(.month, from: date))월"
+    }
+
     private func koreanDayDisplay(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ko_KR")
@@ -8730,11 +9207,14 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    private func scrollToFullyVisible(_ element: XCUIElement, in app: XCUIApplication, below navigationBar: XCUIElement) -> Bool {
+    private func scrollToFullyVisible(
+        _ element: XCUIElement, in app: XCUIApplication, below navigationBar: XCUIElement,
+        bottomInset: CGFloat = 48
+    ) -> Bool {
         for _ in 0..<12 {
             if element.exists {
                 let upperEdge = navigationBar.frame.maxY + 8
-                var lowerEdge = app.windows.firstMatch.frame.maxY - 48
+                var lowerEdge = app.windows.firstMatch.frame.maxY - bottomInset
                 if app.keyboards.firstMatch.exists {
                     lowerEdge = min(lowerEdge, app.keyboards.firstMatch.frame.minY - 8)
                     let keyboardDismiss = app.buttons["event-editor-keyboard-dismiss"].firstMatch

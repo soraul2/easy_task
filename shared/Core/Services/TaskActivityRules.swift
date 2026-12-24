@@ -124,6 +124,31 @@ public struct ActivityOverview: Equatable, Sendable {
     public var days: [ActivityDaySummary] {
         weeks.flatMap(\.days)
     }
+
+    /// Only the grid and its accessible day count follow the display window.
+    /// Streaks still include activity outside that window.
+    public func recentWeeks(_ count: Int) -> ActivityOverview {
+        guard weeks.count > count else { return self }
+        return showing(weeks.suffix(max(1, count)))
+    }
+
+    public func heatmapRows(weeksPerRow: Int) -> [ActivityOverview] {
+        let size = max(1, weeksPerRow)
+        return stride(from: 0, to: weeks.count, by: size).map { start in
+            showing(weeks[start...].prefix(size))
+        }
+    }
+
+    private func showing(_ visible: ArraySlice<ActivityWeekSummary>) -> ActivityOverview {
+        guard let first = visible.first, let end = visible.last?.days.last else { return self }
+        var result = self
+        result.weeks = Array(visible)
+        result.range?.weekCount = visible.count
+        result.range?.startDayKey = first.startDayKey
+        result.range?.endDayKey = end.dayKey
+        result.activeDayCount = result.days.count { !$0.isFuture && $0.completedTaskCount > 0 }
+        return result
+    }
 }
 
 @available(watchOS 11, *)

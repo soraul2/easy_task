@@ -15,42 +15,7 @@ private enum CalendarSheet: Identifiable {
     }
 }
 
-private struct MobileCalendarQueryRange: Hashable {
-    let startDayKey: String
-    let endDayKey: String
-
-    init(visibleMonth: Date) {
-        let dates = DayKey.adaptiveMonthGridDates(for: visibleMonth)
-        let fallbackDayKey = DayKey.key(for: visibleMonth)
-        startDayKey = dates.first.map(DayKey.key(for:)) ?? fallbackDayKey
-        endDayKey = dates.last.map(DayKey.key(for:)) ?? fallbackDayKey
-    }
-}
-
-private struct MobileCalendarMonthQueryHost<Content: View>: View {
-    @Environment(\.modelContext) private var modelContext
-    @State private var events: [CalendarEvent] = []
-    @State private var templatePlacements: [TemplatePlacement] = []
-    let range: MobileCalendarQueryRange
-    @ViewBuilder var content: ([CalendarEvent], [TemplatePlacement]) -> Content
-
-    var body: some View {
-        content(events.filter { $0.modelContext != nil }, templatePlacements.filter { $0.modelContext != nil })
-            .refreshVisibleData(key: "\(range.startDayKey):\(range.endDayKey)", domains: [.calendar, .tasks, .templates]) {
-                let newEvents = try BoundedQueryService.events(
-                    overlappingStartDayKey: range.startDayKey, endDayKey: range.endDayKey,
-                    in: modelContext)
-                let placements = try modelContext.fetch(BoundedQueryService.templatePlacementsDescriptor(
-                    from: range.startDayKey, through: range.endDayKey
-                ))
-                events = newEvents
-                templatePlacements = placements
-            }
-    }
-}
-
 struct MobileCalendarView: View {
-    @ScaledMetric(relativeTo: .caption2) private var eventFontSize: CGFloat = 11
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var navigationDate: Date?
     var onOpenBoardDate: (Date) -> Void
@@ -76,32 +41,12 @@ struct MobileCalendarView: View {
     @State private var showingPlacementTemplateDeleteConfirmation = false
     @State private var pendingPlacementTemplateDeletion: TaskTemplate?
 
-    private let specialDayStore = SpecialDayStore.load()
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-
     var body: some View {
-        let queryRange = MobileCalendarQueryRange(visibleMonth: visibleMonth)
-
-        MobileCalendarMonthQueryHost(range: queryRange) { events, templatePlacements in
-            calendarContent(events: events, templatePlacements: templatePlacements)
-        }
-        .onAppear {
-            consumeNavigationDateIfNeeded()
-        }
-        .onChange(of: navigationDate) {
-            consumeNavigationDateIfNeeded()
-        }
-    }
-
-    private func calendarContent(
-        events: [CalendarEvent],
-        templatePlacements: [TemplatePlacement]
-    ) -> some View {
         MobileAdaptiveSplitView(compactColumn: $compactColumn, sidebarIdealWidth: 480) {
             VStack(spacing: 6) {
                 CalendarHeader(
-                    visibleMonth: $visibleMonth,
-                    selectedDate: $selectedDate,
+                    visibleMonth: visibleMonth,
+                    onNavigate: navigate,
                     showsActions: placementTemplate == nil,
                     onShowTemplates: { sheet = .templates },
                     onAddEvent: { sheet = .addEvent(selectedDate) }
@@ -114,7 +59,7 @@ struct MobileCalendarView: View {
                         message: placementMessage
                     )
                 }
-                monthGrid(events: events, templatePlacements: templatePlacements)
+                monthGrid
             }
             .padding(.top, 4)
             .background(AppTheme.background.ignoresSafeArea())
@@ -201,144 +146,46 @@ struct MobileCalendarView: View {
             )
             .accessibilityIdentifier("calendar-day-detail")
         }
+        .onAppear { consumeNavigationDateIfNeeded() }
+        .onChange(of: navigationDate) { consumeNavigationDateIfNeeded() }
     }
 
-    private func monthGrid(
-        events: [CalendarEvent],
-        templatePlacements: [TemplatePlacement]
-    ) -> some View {
+    private var monthGrid: some View {
         GeometryReader { proxy in
-            let dates = DayKey.adaptiveMonthGridDates(for: visibleMonth)
-            let rowCount = max(1, dates.count / 7)
-            let isPlacementMode = placementTemplate != nil
-            let cellCounts = CalendarMonthCountProjection.make(
-                dates: dates,
-                events: isPlacementMode ? [] : events,
-                templatePlacements: isPlacementMode ? [] : templatePlacements
-            )
-            let usesGraphicEventBars = dynamicTypeSize.isAccessibilitySize
-            let headerHeight: CGFloat = usesGraphicEventBars ? 38 : 28
-            let gridHeight = max(
-                proxy.size.height - headerHeight,
-                CGFloat(rowCount) * 54
-            )
-            let cellHeight = gridHeight / CGFloat(rowCount)
-            let cellWidth = proxy.size.width / 7
-            let eventTopInset = usesGraphicEventBars
-                ? min(max(cellHeight * 0.24, 40), 46)
-                : min(max(cellHeight * 0.24, 26), 34)
-            let laneHeight: CGFloat = usesGraphicEventBars ? 8
-                : max(18, CalendarEventTitleMetrics.lineHeight(fontSize: eventFontSize) + 4)
-            let barHeight: CGFloat = usesGraphicEventBars ? 6 : laneHeight - 1
-            let maxEventLanes = max(
-                1,
-                min(
-                    usesGraphicEventBars ? 5 : 4,
-                    Int((cellHeight - eventTopInset - 5) / laneHeight)
-                )
-            )
-            let activeEvents = events.filter { $0.supersededAt == nil }
-            let eventsByRenderID = Dictionary(
-                activeEvents.map { ($0.instanceID, $0) },
-                uniquingKeysWith: { current, _ in current }
-            )
-            let layout = CalendarEventGridLayout.make(
-                items: isPlacementMode ? [] : activeEvents.map {
-                    CalendarEventGridLayoutItem(
-                        renderID: $0.instanceID,
-                        eventID: $0.id,
-                        title: $0.title,
-                        startDayKey: $0.startDayKey,
-                        endDayKey: $0.endDayKey,
-                        updatedAt: $0.updatedAt
-                    )
-                },
-                dates: dates,
-                visibleMonth: visibleMonth,
-                maximumLanes: maxEventLanes,
-                expandedTitleRenderIDs: usesGraphicEventBars ? [] : Set(activeEvents.filter {
-                    $0.startDayKey == $0.endDayKey
-                        && CalendarEventTitleMetrics.needsTwoLines(
-                            $0.title, width: cellWidth - 4, fontSize: eventFontSize
-                        )
-                }.map(\.instanceID))
-            )
-
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    CalendarWeekdayHeader()
-                        .frame(height: headerHeight)
-
-                    ZStack(alignment: .topLeading) {
-                        LazyVGrid(columns: columns, spacing: 0) {
-                            ForEach(Array(dates.enumerated()), id: \.element) { index, date in
-                                let dayKey = DayKey.key(for: date)
-                                MobileMonthDayCell(
-                                    date: date,
-                                    visibleMonth: visibleMonth,
-                                    isSelected: dayKey == DayKey.key(for: selectedDate),
-                                    isPlacementSelected: placementDayKeys.contains(dayKey),
-                                    eventCount: cellCounts.eventCount(onDayKey: dayKey),
-                                    templatePlacementCount: cellCounts.placementCount(onDayKey: dayKey),
-                                    hiddenEventCount: isPlacementMode
-                                        ? 0
-                                        : layout.hiddenEventCountByDayKey[dayKey] ?? 0,
-                                    // The 40pt accessibility date badge and count fit side by side in wide cells.
-                                    showsInlineOverflowCount: !usesGraphicEventBars || cellWidth >= 72,
-                                    specialDays: specialDayStore.days(on: date),
-                                    showsTrailingDivider: (index + 1) % 7 != 0,
-                                    showsBottomDivider: index < dates.count - 7
-                                )
-                                .frame(height: cellHeight)
-                                .onTapGesture {
-                                    let day = DayKey.startOfDay(for: date)
-                                    selectedDate = day
-                                    if placementTemplate == nil {
-                                        compactColumn = .detail
-                                    } else {
-                                        togglePlacementDate(day)
-                                    }
-                                }
-                            }
-                        }
-
-                        ForEach(layout.segments) { segment in
-                            if let event = eventsByRenderID[segment.renderID] {
-                                MobileCalendarEventSpanBar(
-                                    event: event,
-                                    visibleDaySpan: segment.span,
-                                    isDimmed: segment.isDimmed,
-                                    usesGraphicStyle: usesGraphicEventBars,
-                                    titleLineCount: segment.laneSpan,
-                                    fontSize: eventFontSize
-                                )
-                                .frame(width: max(cellWidth * CGFloat(segment.span), 24),
-                                       height: barHeight + CGFloat(segment.laneSpan - 1) * laneHeight)
-                                .offset(
-                                    x: cellWidth * CGFloat(segment.startColumn),
-                                    y: CGFloat(segment.weekIndex) * cellHeight + eventTopInset + CGFloat(segment.lane) * laneHeight
-                                )
-                                .allowsHitTesting(false)
-                            }
-                        }
-                    }
-                    .frame(height: gridHeight)
-                }
-                .frame(height: headerHeight + gridHeight)
-                .clipShape(Rectangle())
-                .overlay {
-                    Rectangle().stroke(
-                        AppTheme.border.opacity(0.62),
-                        lineWidth: 0.5
+            let headerHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 38 : 28
+            let viewport = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - headerHeight))
+            VStack(spacing: 0) {
+                CalendarWeekdayHeader()
+                    .frame(height: headerHeight)
+                CalendarMonthPager(month: visibleMonth, viewport: viewport, onNavigate: navigate) { month in
+                    MobileCalendarMonthPage(
+                        month: month,
+                        viewport: viewport,
+                        selectedDate: month == visibleMonth ? selectedDate : month,
+                        placementDayKeys: placementTemplate == nil ? nil : placementDayKeys,
+                        onSelect: selectDay
                     )
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
             }
-            .contentMargins(.bottom, MobileLayout.bottomTabClearance, for: .scrollContent)
-            .accessibilityIdentifier("calendar-month-scroll")
-            .scrollDisabled(headerHeight + gridHeight <= proxy.size.height)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
+            .overlay {
+                Rectangle().stroke(AppTheme.border.opacity(0.62), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func navigate(to date: Date) {
+        visibleMonth = DayKey.startOfMonth(for: date)
+        selectedDate = DayKey.startOfDay(for: date)
+    }
+
+    private func selectDay(_ date: Date) {
+        let day = DayKey.startOfDay(for: date)
+        selectedDate = day
+        if placementTemplate == nil {
+            compactColumn = .detail
+        } else {
+            togglePlacementDate(day)
         }
     }
 
@@ -498,14 +345,168 @@ struct MobileCalendarView: View {
 
     private func consumeNavigationDateIfNeeded() {
         guard let navigationDate else { return }
-        let date = DayKey.startOfDay(for: navigationDate)
         if placementTemplate != nil {
             cancelTemplatePlacement()
         }
-        visibleMonth = DayKey.startOfMonth(for: date)
-        selectedDate = date
+        navigate(to: navigationDate)
         compactColumn = .detail
         self.navigationDate = nil
+    }
+}
+
+// Each page keeps the bounded query for its own 5 or 6 weeks. The incoming
+// page retains the same SwiftUI identity when it becomes the current month.
+private struct MobileCalendarMonthPage: View {
+    @ScaledMetric(relativeTo: .caption2) private var eventFontSize: CGFloat = 11
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.modelContext) private var modelContext
+    @State private var events: [CalendarEvent] = []
+    @State private var templatePlacements: [TemplatePlacement] = []
+
+    let month: Date
+    let viewport: CGSize
+    let selectedDate: Date
+    let placementDayKeys: Set<String>?
+    let onSelect: (Date) -> Void
+
+    private static let specialDayStore = SpecialDayStore.load()
+
+    var body: some View {
+        let dates = DayKey.adaptiveMonthGridDates(for: month)
+        let startDayKey = DayKey.key(for: dates.first ?? month)
+        let endDayKey = DayKey.key(for: dates.last ?? month)
+        let selectedDayKey = DayKey.key(for: selectedDate)
+        let rowCount = max(1, dates.count / 7)
+        let isPlacementMode = placementDayKeys != nil
+        let activeEvents = isPlacementMode ? [] : events.filter { $0.modelContext != nil && $0.supersededAt == nil }
+        let cellCounts = CalendarMonthCountProjection.make(
+            dates: dates,
+            events: activeEvents,
+            templatePlacements: isPlacementMode ? [] : templatePlacements.filter { $0.modelContext != nil }
+        )
+        let usesGraphicEventBars = dynamicTypeSize.isAccessibilitySize
+        let gridHeight = max(
+            viewport.height,
+            CGFloat(rowCount) * 54
+        )
+        let needsVerticalScroll = gridHeight > viewport.height
+        let cellHeight = gridHeight / CGFloat(rowCount)
+        let cellWidth = viewport.width / 7
+        let eventTopInset = usesGraphicEventBars
+            ? min(max(cellHeight * 0.24, 40), 46)
+            : min(max(cellHeight * 0.24, 26), 34)
+        let laneHeight: CGFloat = usesGraphicEventBars ? 8
+            : max(18, CalendarEventTitleMetrics.lineHeight(fontSize: eventFontSize) + 4)
+        let barHeight: CGFloat = usesGraphicEventBars ? 6 : laneHeight - 1
+        let maxEventLanes = max(
+            1,
+            min(
+                usesGraphicEventBars ? 5 : 4,
+                Int((cellHeight - eventTopInset - 5) / laneHeight)
+            )
+        )
+        let eventsByRenderID = Dictionary(
+            activeEvents.map { ($0.instanceID, $0) },
+            uniquingKeysWith: { current, _ in current }
+        )
+        let layout = CalendarEventGridLayout.make(
+            items: activeEvents.map {
+                CalendarEventGridLayoutItem(
+                    renderID: $0.instanceID,
+                    eventID: $0.id,
+                    title: $0.title,
+                    startDayKey: $0.startDayKey,
+                    endDayKey: $0.endDayKey,
+                    updatedAt: $0.updatedAt
+                )
+            },
+            dates: dates,
+            visibleMonth: month,
+            maximumLanes: maxEventLanes,
+            expandedTitleRenderIDs: usesGraphicEventBars ? [] : Set(activeEvents.filter {
+                $0.startDayKey == $0.endDayKey
+                    && CalendarEventTitleMetrics.needsTwoLines(
+                        $0.title, width: cellWidth - 4, fontSize: eventFontSize
+                    )
+            }.map(\.instanceID))
+        )
+
+        ScrollView(.vertical) {
+            ZStack(alignment: .topLeading) {
+                // The whole month is at most 42 cells. Lay out every week at its
+                // final height so a five-to-six-week change or a split-view resize
+                // cannot shift the first row relative to the weekday header.
+                Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                    ForEach(0..<rowCount, id: \.self) { week in
+                        GridRow {
+                            ForEach(0..<7) { column in
+                                let date = dates[week * 7 + column]
+                                let dayKey = DayKey.key(for: date)
+                                MobileMonthDayCell(
+                                    date: date,
+                                    visibleMonth: month,
+                                    isSelected: !isPlacementMode && dayKey == selectedDayKey,
+                                    isPlacementSelected: placementDayKeys?.contains(dayKey) == true,
+                                    eventCount: cellCounts.eventCount(onDayKey: dayKey),
+                                    templatePlacementCount: cellCounts.placementCount(onDayKey: dayKey),
+                                    hiddenEventCount: isPlacementMode
+                                        ? 0
+                                        : layout.hiddenEventCountByDayKey[dayKey] ?? 0,
+                                    // The 40pt accessibility date badge and count fit side by side in wide cells.
+                                    showsInlineOverflowCount: !usesGraphicEventBars || cellWidth >= 72,
+                                    specialDays: Self.specialDayStore.days(on: dayKey),
+                                    showsTrailingDivider: column < 6,
+                                    showsBottomDivider: week < rowCount - 1
+                                )
+                                .frame(width: cellWidth, height: cellHeight)
+                                .onTapGesture { onSelect(date) }
+                            }
+                        }
+                    }
+                }
+
+                ForEach(layout.segments) { segment in
+                    if let event = eventsByRenderID[segment.renderID] {
+                        MobileCalendarEventSpanBar(
+                            event: event,
+                            visibleDaySpan: segment.span,
+                            isDimmed: segment.isDimmed,
+                            usesGraphicStyle: usesGraphicEventBars,
+                            titleLineCount: segment.laneSpan,
+                            fontSize: eventFontSize
+                        )
+                        .frame(width: max(cellWidth * CGFloat(segment.span), 24),
+                               height: barHeight + CGFloat(segment.laneSpan - 1) * laneHeight)
+                        .offset(
+                            x: cellWidth * CGFloat(segment.startColumn),
+                            y: CGFloat(segment.weekIndex) * cellHeight + eventTopInset + CGFloat(segment.lane) * laneHeight
+                        )
+                        .allowsHitTesting(false)
+                    }
+                }
+            }
+            .frame(width: viewport.width, height: gridHeight, alignment: .topLeading)
+        }
+        .contentMargins(.bottom, needsVerticalScroll ? MobileLayout.bottomTabClearance : 0, for: .scrollContent)
+        .accessibilityIdentifier("calendar-month-scroll")
+        .scrollDisabled(!needsVerticalScroll)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .refreshVisibleData(
+            key: "\(startDayKey):\(endDayKey):\(isPlacementMode)", domains: [.calendar, .tasks, .templates]
+        ) {
+            // Choosing dates only needs the selection set. On exit, refresh
+            // the same page to include the newly created placements.
+            guard !isPlacementMode else { return }
+            let newEvents = try BoundedQueryService.events(
+                overlappingStartDayKey: startDayKey, endDayKey: endDayKey,
+                in: modelContext)
+            let placements = try modelContext.fetch(BoundedQueryService.templatePlacementsDescriptor(
+                from: startDayKey, through: endDayKey
+            ))
+            events = newEvents
+            templatePlacements = placements
+        }
     }
 }
 #endif

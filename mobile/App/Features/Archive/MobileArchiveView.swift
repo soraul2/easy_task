@@ -10,9 +10,14 @@ struct MobileArchiveView: View {
     var onOpenBoardDate: (Date) -> Void
     var onShowTheme: () -> Void
 
-    @State private var selectedDay: ArchiveDaySelection?
-    @State private var daySession: ArchiveQuerySession?
-    @State private var daySelectionID = UUID()
+    private struct DayDetail: Identifiable {
+        let id = UUID()
+        let date: Date
+        let session: ArchiveQuerySession
+    }
+
+    @State private var dayDetail: DayDetail?
+    @State private var showsActivityYear = false
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @State private var selectedTask: TaskRecordSelection?
     @State private var selectedReviewDay: ArchiveDaySelection?
@@ -70,6 +75,11 @@ struct MobileArchiveView: View {
                         session: activitySession,
                         isExpanded: $state.showsActivityOverview,
                         selectedDayKey: $state.selectedActivityDayKey,
+                        onOpenYear: {
+                            dayDetail?.session.cancel()
+                            showsActivityYear = true
+                            compactColumn = .detail
+                        },
                         onOpenDay: openDay
                     )
                     .listRowSeparator(.hidden)
@@ -184,7 +194,9 @@ struct MobileArchiveView: View {
                     }
                     .accessibilityLabel("날짜로 기록 찾기")
 
-                    MobileThemeButton(action: onShowTheme, minimumHitSize: 44)
+                    if horizontalSizeClass != .regular {
+                        MobileThemeButton(action: onShowTheme, minimumHitSize: 44)
+                    }
 
                     Button {
                         showingFilter = true
@@ -201,6 +213,10 @@ struct MobileArchiveView: View {
                     .accessibilityLabel(hasActiveFilterOptions ? "적용된 기록 필터 변경" : "기록 필터")
 
                     Menu {
+                        if horizontalSizeClass == .regular {
+                            Button("테마 선택", systemImage: "paintpalette", action: onShowTheme)
+                            Divider()
+                        }
                         Button {
                             showingExportOptions = true
                         } label: {
@@ -238,16 +254,25 @@ struct MobileArchiveView: View {
                     .environment(\.dynamicTypeSize, dynamicTypeSize)
             }
         } detail: {
-            if let selectedDay, let daySession {
+            if showsActivityYear, let session = state.activitySession {
+                MobileArchiveActivityYear(
+                    overview: session.overview, selectedDayKey: $state.selectedActivityDayKey,
+                    onOpenDay: openDay,
+                    onClose: {
+                        showsActivityYear = false
+                        compactColumn = .sidebar
+                    }
+                )
+            } else if let dayDetail {
                 MobileArchiveDayDetail(
-                    date: selectedDay.date,
-                    session: daySession,
+                    date: dayDetail.date,
+                    session: dayDetail.session,
                     onOpenBoardDate: onOpenBoardDate,
                     onOpenTask: { selectedTask = $0 },
                     onEditReview: { selectedReviewDay = ArchiveDaySelection(date: $0) },
-                    onClose: { compactColumn = .sidebar }
+                    onClose: closeDay
                 )
-                .id(daySelectionID)
+                .id(dayDetail.id)
             } else {
                 ContentUnavailableView("하루 기록 선택", systemImage: "book.closed",
                     description: Text("목록에서 날짜를 선택해 하루의 작업과 회고를 확인하세요."))
@@ -297,8 +322,15 @@ struct MobileArchiveView: View {
                 )
             )
         }
-        .onChange(of: horizontalSizeClass) { _, _ in
+        .onChange(of: activityWeekCount) { _, _ in
             refreshOverview()
+        }
+        .onChange(of: compactColumn) { _, column in
+            // The system back button and swipe bypass the detail's Close button.
+            if column == .sidebar, horizontalSizeClass == .compact {
+                showsActivityYear = false
+                closeDay()
+            }
         }
         .refreshVisibleData(key: "archive", domains: [.tasks, .reviews]) {
             state.querySession?.refreshIfNeeded()
@@ -312,7 +344,7 @@ struct MobileArchiveView: View {
             item: $selectedReviewDay,
             onDismiss: {
                 state.querySession?.refreshPreservingDepth()
-                daySession?.refreshPreservingDepth()
+                dayDetail?.session.refreshPreservingDepth()
                 reviewNotice = pendingReviewNotice
                 pendingReviewNotice = nil
             }
@@ -323,6 +355,7 @@ struct MobileArchiveView: View {
         .mobileSavedNotice($reviewNotice)
         .onDisappear {
             isVisible = false
+            dayDetail?.session.cancel()
             state.activitySession?.cancel()
             state.querySession?.cancel()
         }
@@ -396,12 +429,21 @@ struct MobileArchiveView: View {
 
     private func openDay(_ key: String) {
         guard let date = DayKey.date(from: key) else { return }
-        // A user choosing a day starts a new detail query. Resizing does not.
-        daySession = state.querySession?.makeDaySession()
+        showsActivityYear = false
+        // A split view can briefly remove and reattach the same detail when pushing it.
+        // Only the owner of the selection should cancel the previous day's query.
+        dayDetail?.session.cancel()
+        let session = state.querySession?.makeDaySession()
             ?? ArchiveQuerySession(context: modelContext)
-        daySelectionID = UUID()
-        selectedDay = ArchiveDaySelection(date: date)
+        dayDetail = DayDetail(date: date, session: session)
         compactColumn = .detail
+    }
+
+    private func closeDay() {
+        // In two columns, changing the preferred compact column alone leaves the detail visible.
+        dayDetail?.session.cancel()
+        dayDetail = nil
+        compactColumn = .sidebar
     }
 
     private func shouldDebounceSearch(
@@ -416,7 +458,8 @@ struct MobileArchiveView: View {
     }
 
     private var activityWeekCount: Int {
-        horizontalSizeClass == .regular
+        // Keep the year available in the detail pane even as the split view collapses.
+        horizontalSizeClass == .regular || showsActivityYear
             ? TaskActivityRules.regularWeekCount
             : TaskActivityRules.compactWeekCount
     }
@@ -471,7 +514,9 @@ private struct MobileArchiveActivityOverview: View {
     @Bindable var session: ActivityOverviewSession
     @Binding var isExpanded: Bool
     @Binding var selectedDayKey: String?
+    var onOpenYear: () -> Void
     var onOpenDay: (String) -> Void
+    @State private var visibleWeekCount = TaskActivityRules.compactWeekCount
     @AppStorage(AppTheme.storageKey) private var selectedThemeID = AppThemePreset.defaultID
     @State private var themePreferences = ThemePreferenceStore.shared
 
@@ -523,6 +568,9 @@ private struct MobileArchiveActivityOverview: View {
                     .buttonStyle(.bordered)
             }
         }
+        .onGeometryChange(for: Int.self) { proxy in
+            ActivityHeatmapLayout.touchWeekCount(for: proxy.size.width)
+        } action: { visibleWeekCount = $0 }
         .padding(.horizontal, 16)
         .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 10 : 16)
         .background(AppTheme.panel, in: RoundedRectangle(cornerRadius: 16))
@@ -543,28 +591,39 @@ private struct MobileArchiveActivityOverview: View {
     }
 
     private var graph: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let visible = session.overview.recentWeeks(visibleWeekCount)
+        return VStack(alignment: .leading, spacing: 12) {
             // At accessibility sizes the summary can push the entire heatmap off screen.
             if !dynamicTypeSize.isAccessibilitySize { activitySummary }
 
             ActivityHeatmapView(
-                overview: session.overview,
+                overview: visible,
                 palette: AppTheme.activityHeatmapPalette,
                 mark: themePreferences.activityMark(for: selectedThemeID),
-                selectedDayKey: selectedDayKey,
-                onSelectDay: { key in
-                    selectedDayKey = key
-                    if let key { onOpenDay(key) }
-                }
+                selectedDayKey: $selectedDayKey,
+                onOpenDay: onOpenDay
             )
             .frame(maxWidth: .infinity)
 
-            activityLegend
+            activityLegend(weeks: visible.weeks.count)
+
+            if session.overview.weeks.count == TaskActivityRules.regularWeekCount,
+               visible.weeks.count < session.overview.weeks.count {
+                Button(action: onOpenYear) {
+                    Label("1년 보기", systemImage: "calendar")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AppTheme.accent)
+                .accessibilityIdentifier("archive-activity-year")
+            }
 
             if dynamicTypeSize.isAccessibilitySize { activitySummary }
 
             if let selectedDayKey,
-                let day = session.overview.days.first(where: { $0.dayKey == selectedDayKey })
+                let day = visible.days.first(where: { $0.dayKey == selectedDayKey })
             {
                 Text(selectionSummary(day))
                     .font(.subheadline.weight(.semibold))
@@ -585,7 +644,7 @@ private struct MobileArchiveActivityOverview: View {
             .foregroundStyle(AppTheme.primaryText)
     }
 
-    private var activityLegend: some View {
+    private func activityLegend(weeks: Int) -> some View {
         let scale = HStack(spacing: 5) {
             Text("적음")
             ForEach(ActivityIntensityLevel.allCases, id: \.rawValue) { level in
@@ -599,21 +658,17 @@ private struct MobileArchiveActivityOverview: View {
             Text("많음")
         }
         return Group {
-            if let weekCount = session.overview.range?.weekCount {
-                let period = Text("최근 \(weekCount)주").fontWeight(.semibold)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) {
-                        scale
-                        Spacer(minLength: 8)
-                        period
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        scale
-                        period
-                    }
+            let period = Text("최근 \(weeks)주").fontWeight(.semibold)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    scale
+                    Spacer(minLength: 8)
+                    period
                 }
-            } else {
-                scale
+                VStack(alignment: .leading, spacing: 6) {
+                    scale
+                    period
+                }
             }
         }
         .font(.caption2)
@@ -626,6 +681,61 @@ private struct MobileArchiveActivityOverview: View {
         return day.completedTaskCount == 0
             ? "\(dateText) · 완료 작업 없음"
             : "\(dateText) · 완료 작업 \(day.completedTaskCount)개"
+    }
+}
+
+/// Reuse the loaded year in the detail column. Wrapping by whole weeks keeps
+/// every date selectable without squeezing 52 columns into a sidebar.
+private struct MobileArchiveActivityYear: View {
+    let overview: ActivityOverview
+    @Binding var selectedDayKey: String?
+    let onOpenDay: (String) -> Void
+    let onClose: () -> Void
+    @AppStorage(AppTheme.storageKey) private var selectedThemeID = AppThemePreset.defaultID
+    @State private var themePreferences = ThemePreferenceStore.shared
+
+    var body: some View {
+        GeometryReader { geometry in
+            let capacity = ActivityHeatmapLayout.touchWeekCount(for: geometry.size.width - 40)
+            let columns = capacity >= 26 ? capacity : 13
+            let rows = overview.heatmapRows(weeksPerRow: columns)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("날짜를 눌러 하루 기록을 확인하세요.")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    ForEach(rows, id: \.range?.startDayKey) { row in
+                        if let range = row.range {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("\(dateLabel(range.startDayKey)) – \(dateLabel(range.endDayKey))")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.primaryText)
+                                    .accessibilityAddTraits(.isHeader)
+                                ActivityHeatmapView(
+                                    overview: row, palette: AppTheme.activityHeatmapPalette,
+                                    mark: themePreferences.activityMark(for: selectedThemeID),
+                                    selectedDayKey: $selectedDayKey, onOpenDay: onOpenDay
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .background(AppTheme.background)
+        .navigationTitle("최근 1년 완료 활동")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("닫기", action: onClose)
+            }
+        }
+    }
+
+    private func dateLabel(_ key: String) -> String {
+        DayKey.date(from: key).map(DayKey.display) ?? key
     }
 }
 

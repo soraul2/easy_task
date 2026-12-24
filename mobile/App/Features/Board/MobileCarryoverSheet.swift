@@ -4,11 +4,6 @@ import Foundation
 import SwiftData
 import SwiftUI
 
-private struct PendingMobileCarryoverCompletion {
-    var taskIDs: [UUID]
-    var upcomingReminderCount: Int
-}
-
 struct MobileCarryoverSheet: View {
     var session: CarryoverInboxSession
     private var tasks: [TodoTask] { session.displayedTasks }
@@ -19,7 +14,7 @@ struct MobileCarryoverSheet: View {
     @State private var movedTaskIDs: Set<UUID> = []
     @State private var message: String?
     @State private var isErrorMessage = false
-    @State private var pendingCompletion: PendingMobileCarryoverCompletion?
+    @State private var pendingBatch: CarryoverBatch?
 
     private var remainingTasks: [TodoTask] {
         tasks.filter { !movedTaskIDs.contains($0.id) }
@@ -47,19 +42,21 @@ struct MobileCarryoverSheet: View {
                     }
                         .listRowBackground(Color.clear)
                 } else {
-                    Section {
-                        Button {
-                            moveAllToToday()
-                        } label: {
-                            Label("모두 오늘로 이월", systemImage: "calendar.badge.plus")
+                    if !remainingTasks.isEmpty {
+                        Section("일괄 처리") {
+                            Button {
+                                pendingBatch = CarryoverBatch(.moveToToday, tasks: remainingTasks)
+                            } label: {
+                                Label("모두 오늘로 이월", systemImage: "calendar.badge.plus")
+                            }
+                            Button(role: .destructive) {
+                                pendingBatch = CarryoverBatch(.complete, tasks: remainingTasks)
+                            } label: {
+                                Label("원래 날짜에 모두 완료", systemImage: "checkmark.circle")
+                            }
                         }
-                        Button(role: .destructive) {
-                            requestCompleteAll()
-                        } label: {
-                            Label("원래 날짜에 모두 완료", systemImage: "checkmark.circle")
-                        }
+                        .listRowBackground(AppTheme.panel)
                     }
-                    .listRowBackground(AppTheme.panel)
                     ForEach([true, false], id: \.self) { isNew in
                         let group = remainingTasks.filter {
                             session.presentedNewKeys.contains(CarryoverEntryKey($0)) == isNew
@@ -101,30 +98,10 @@ struct MobileCarryoverSheet: View {
         .onDisappear { session.endPresentation() }
         .tint(AppTheme.accent)
         .presentationBackground(AppTheme.background)
-        .alert(
-            "예정된 알림이 있습니다",
-            isPresented: Binding(
-                get: { pendingCompletion != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        pendingCompletion = nil
-                    }
-                }
-            ),
-            presenting: pendingCompletion
-        ) { pending in
-            Button("완료하기", role: .destructive) {
-                pendingCompletion = nil
-                completeAll(taskIDs: pending.taskIDs)
-            }
-            Button("취소", role: .cancel) {}
-        } message: { pending in
-            Text(
-                "\(pending.upcomingReminderCount)개의 작업에 예정된 알림이 있습니다. " +
-                    "모두 완료하면 해당 알림이 중지되며 설정 기록은 계속 유지됩니다."
-            )
-        }
-        .presentationDetents([.medium, .large])
+        .carryoverBatchConfirmation($pendingBatch, onConfirm: applyBatch)
+        // On small phones the batch controls can fill a medium sheet before even the first row.
+        .presentationDetents(remainingTasks.isEmpty && !dynamicTypeSize.isAccessibilitySize
+            ? [.medium, .large] : [.large])
     }
 
     private func carryoverRow(_ task: TodoTask) -> some View {
@@ -150,76 +127,38 @@ struct MobileCarryoverSheet: View {
         .listRowBackground(AppTheme.panel)
     }
 
-    private func requestCompleteAll() {
-        let tasksToComplete = remainingTasks
-        let pending = PendingMobileCarryoverCompletion(
-            taskIDs: tasksToComplete.map(\.id),
-            upcomingReminderCount: TaskReminderRules.upcomingReminderCount(
-                in: tasksToComplete,
-                now: Date()
-            )
-        )
-        if pending.upcomingReminderCount > 0 {
-            pendingCompletion = pending
-        } else {
-            completeAll(taskIDs: pending.taskIDs)
-        }
-    }
-
-    private func completeAll(taskIDs: [UUID]) {
+    private func applyBatch(_ batch: CarryoverBatch) {
+        let now = Date()
         do {
-            let tasksToComplete = try CarryoverInboxRules.currentTasks(withIDs: taskIDs, in: modelContext)
-            guard !tasksToComplete.isEmpty else {
-                showError("완료할 작업이 변경되었습니다")
-                return
-            }
-            try PersistenceCommandService.perform(in: modelContext) {
-                try TaskLifecycleService.completeOnPlannedDays(
-                    tasksToComplete,
-                    in: modelContext,
-                    now: Date()
-                )
-            }
-            TaskNotificationScheduler.shared.cancelNotifications(
-                for: tasksToComplete.map(\.id)
-            )
-            onApplied("\(tasksToComplete.count)개 작업을 원래 날짜에 완료 처리했어요")
-            dismiss()
-        } catch {
-            showError("이월 작업을 완료하지 못했습니다")
-        }
-    }
-
-    private func moveAllToToday() {
-        do {
-            let tasksToMove = try CarryoverInboxRules.currentTasks(withIDs: remainingTasks.map(\.id), in: modelContext)
-            guard !tasksToMove.isEmpty else {
+            guard let confirmed = try batch.confirmedTasks(in: modelContext, now: now) else {
                 session.refresh()
-                showError("이월할 작업이 변경되었습니다")
+                showError("이월할 작업이 변경됐어요. 목록을 확인한 뒤 다시 시도해 주세요.")
                 return
             }
             try PersistenceCommandService.perform(in: modelContext) {
-                let now = Date()
-                let todayKey = DayKey.key(for: now)
-                var nextOrder = try BoundedQueryService.nextOrder(
-                    in: modelContext,
-                    dayKey: todayKey,
-                    status: .todo
-                )
-                for task in tasksToMove {
-                    try TaskLifecycleService.bringToToday(
-                        task,
-                        in: modelContext,
-                        order: nextOrder,
-                        now: now
+                switch batch.action {
+                case .complete:
+                    try TaskLifecycleService.completeOnPlannedDays(confirmed, in: modelContext, now: now)
+                case .moveToToday:
+                    var nextOrder = try BoundedQueryService.nextOrder(
+                        in: modelContext, dayKey: DayKey.key(for: now), status: .todo
                     )
-                    nextOrder += 100
+                    for task in confirmed {
+                        try TaskLifecycleService.bringToToday(task, in: modelContext, order: nextOrder, now: now)
+                        nextOrder += 100
+                    }
                 }
             }
-            onApplied("\(tasksToMove.count)개 작업을 오늘로 이월했어요")
+            switch batch.action {
+            case .complete:
+                TaskNotificationScheduler.shared.cancelNotifications(for: confirmed.map(\.id))
+                onApplied("\(confirmed.count)개 작업을 원래 날짜에 완료 처리했어요")
+            case .moveToToday:
+                onApplied("\(confirmed.count)개 작업을 오늘로 이월했어요")
+            }
             dismiss()
         } catch {
-            showError("작업을 이월하지 못했습니다")
+            showError(batch.action == .complete ? "이월 작업을 완료하지 못했습니다" : "작업을 이월하지 못했습니다")
         }
     }
 

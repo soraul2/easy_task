@@ -10,6 +10,54 @@ private func inboxTask(id: UUID = UUID(), day: String = "2026-09-15", updated: D
 }
 
 @Test @MainActor
+func carryoverBatchConfirmsOnlyDisplayedEntriesAndCurrentRepresentatives() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = ModelContext(container)
+    let now = try #require(DayKey.date(from: "2026-09-17"))
+    let first = try inboxTask()
+    let second = try inboxTask()
+    let replacement = try inboxTask(id: first.id, updated: now)
+    let arrivedLater = try inboxTask()
+    #expect(CarryoverBatch(.complete, tasks: [], now: now) == nil)
+    let request = try #require(CarryoverBatch(.complete, tasks: [second, first], now: now))
+    for row in [first, second, replacement, arrivedLater] { context.insert(row) }
+    try context.save()
+    #expect(request.count == 2)
+    #expect(request.upcomingReminderCount == 0)
+    let confirmed = try #require(try request.confirmedTasks(in: context, now: now))
+    #expect(Set(confirmed.map(\.instanceID)) == [replacement.instanceID, second.instanceID])
+    second.status = TaskStatus.done.rawValue
+    try context.save()
+    #expect(try request.confirmedTasks(in: context, now: now) == nil)
+}
+
+@Test @MainActor
+func carryoverBatchRechecksDatesAndReminderWarningsBeforeWriting() throws {
+    let container = try PlanBaseContainerFactory.makeInMemory()
+    let context = ModelContext(container)
+    let now = try #require(DayKey.date(from: "2026-09-17"))
+    let task = try inboxTask()
+    context.insert(task)
+    try context.save()
+    let move = try #require(CarryoverBatch(.moveToToday, tasks: [task], now: now))
+    let complete = try #require(CarryoverBatch(.complete, tasks: [task], now: now))
+    task.reminderAt = now.addingTimeInterval(600)
+    try context.save()
+    #expect(try complete.confirmedTasks(in: context, now: now) == nil)
+    let warned = try #require(CarryoverBatch(.complete, tasks: [task], now: now))
+    #expect(warned.upcomingReminderCount == 1)
+    #expect(try warned.confirmedTasks(in: context, now: now)?.count == 1)
+    #expect(try move.confirmedTasks(in: context, now: now)?.count == 1)
+    #expect(try move.confirmedTasks(in: context, now: DayKey.addingDays(1, to: now)) == nil)
+    let rescheduled = try inboxTask(id: task.id, day: "2026-09-16", updated: now)
+    rescheduled.reminderAt = task.reminderAt
+    context.insert(rescheduled)
+    try context.save()
+    #expect(try warned.confirmedTasks(in: context, now: now) == nil)
+    #expect(try move.confirmedTasks(in: context, now: now) == nil)
+}
+
+@Test @MainActor
 func carryoverInboxBaselineAndRelaunchKeepTotalButAcknowledgeOnlyDisplayedEntries() throws {
     let suite = "CarryoverTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

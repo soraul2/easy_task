@@ -3,6 +3,59 @@ import SwiftData
 import SwiftUI
 
 @available(watchOS 11, *)
+private extension CarryoverBatch {
+    var confirmationTitle: String {
+        switch action {
+        case .moveToToday:
+            "작업 \(count)개를 오늘로 이월할까요?"
+        case .complete:
+            upcomingReminderCount > 0
+                ? "예정된 알림이 있습니다"
+                : "작업 \(count)개를 원래 날짜에 완료할까요?"
+        }
+    }
+
+    var confirmationMessage: String {
+        switch action {
+        case .moveToToday:
+            return "오늘의 할 일로 옮기면 원래 날짜에는 작업이 남지 않아요."
+        case .complete:
+            let summary = "작업 \(count)개를 각각 원래 계획한 날짜에 완료로 기록해요."
+            guard upcomingReminderCount > 0 else {
+                return "각 작업은 원래 계획한 날짜에 완료로 기록되고 이월함에서 사라져요."
+            }
+            return summary + " \(upcomingReminderCount)개의 작업에 예정된 알림은 중지되고 설정 기록은 남아요."
+        }
+    }
+}
+
+@available(watchOS 11, *)
+public extension View {
+    func carryoverBatchConfirmation(
+        _ request: Binding<CarryoverBatch?>,
+        onConfirm: @escaping (CarryoverBatch) -> Void
+    ) -> some View {
+        alert(
+            request.wrappedValue?.confirmationTitle ?? "",
+            isPresented: Binding(
+                get: { request.wrappedValue != nil },
+                set: { if !$0 { request.wrappedValue = nil } }
+            ),
+            presenting: request.wrappedValue
+        ) { batch in
+            Button("취소", role: .cancel) {}
+            if batch.action == .complete {
+                Button("\(batch.count)개 완료", role: .destructive) { onConfirm(batch) }
+            } else {
+                Button("\(batch.count)개 이월") { onConfirm(batch) }
+            }
+        } message: { batch in
+            Text(batch.confirmationMessage)
+        }
+    }
+}
+
+@available(watchOS 11, *)
 public struct CarryoverCountBadge: View {
     public var session: CarryoverInboxSession?
 

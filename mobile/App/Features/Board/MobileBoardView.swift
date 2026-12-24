@@ -61,6 +61,7 @@ struct MobileBoardView: View {
     @State private var carryoverSession: CarryoverInboxSession?
 
     @State private var quickAddFocusRequestID: UUID?
+    @State private var automaticallyRevealedInput = false
     @State private var selectedStatus: TaskStatus = .todo
     @State private var presentedSheet: MobileBoardSheet?
     @State private var pendingTaskCompletion: PendingMobileTaskCompletion?
@@ -296,7 +297,7 @@ struct MobileBoardView: View {
         return { undoCompletion() }
     }
 
-    private enum BoardAnchor: Hashable { case quickAdd }
+    private enum BoardAnchor: Hashable { case date, quickAdd }
 
     @ViewBuilder
     private func boardLayout(tasks: [TodoTask]) -> some View {
@@ -354,6 +355,10 @@ struct MobileBoardView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onScrollPhaseChange { _, phase in
+                    // A drag after revealing suggestions takes precedence over restoring the date.
+                    if phase == .interacting { automaticallyRevealedInput = false }
+                }
                 .accessibilityIdentifier("board-accessibility-scroll")
                 .onChange(of: pendingScrollTaskID) { _, _ in scrollToDestination(using: proxy) }
                 .onChange(of: BoardQueryRules.tasks(tasks, matching: selectedStatus).map(\.id)) { _, _ in
@@ -369,15 +374,29 @@ struct MobileBoardView: View {
             selectedDate: $selectedDate,
             isTodayBoard: isTodayBoard
         )
+        .id(BoardAnchor.date)
         BoardEventStrip(events: dayEvents.filter { $0.modelContext != nil })
         BoardQuickAdd(
             selectedDate: selectedDate,
             focusRequestID: quickAddFocusRequestID,
-            revealInput: { proxy.scrollTo(BoardAnchor.quickAdd, anchor: .top) },
+            revealInput: {
+                automaticallyRevealedInput = true
+                proxy.scrollTo(BoardAnchor.quickAdd, anchor: .top)
+            },
             onAdd: addQuickTask,
-            onQuickEntry: { notice in
+            onSubmitted: { result in
                 selectedStatus = .todo
-                showBoardNotice(notice)
+                if automaticallyRevealedInput {
+                    automaticallyRevealedInput = false
+                    proxy.scrollTo(BoardAnchor.date, anchor: .top)
+                }
+                if let result {
+                    if case .routine(_, 0, _) = result {
+                        showBoardNotice(result.notice)
+                    } else {
+                        showBoardNotice(isTodayBoard ? result.notice : "\(DayKey.display(selectedDate)) · \(result.notice)")
+                    }
+                }
             },
             onOpenSavedTasks: { presentedSheet = .savedTasks },
             onOpenTemplates: { presentedSheet = .templates }
@@ -453,7 +472,6 @@ struct MobileBoardView: View {
                 )
                 modelContext.insert(task)
             }
-            selectedStatus = .todo
             return true
         } catch {
             persistenceFailureMessage = "작업을 추가하지 못했습니다. 다시 시도해 주세요."

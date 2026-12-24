@@ -115,6 +115,17 @@ public struct ActivityHeatmapLayout: Equatable, Sendable {
     public var cellSide: CGFloat
     public var origin: CGPoint
 
+    /// Pick stable column counts from the canvas width, not the device's size class.
+    /// Keep at least the cell size of the 16-week grid on a 375 pt phone.
+    public static func touchWeekCount(for width: CGFloat) -> Int {
+        let minimumCell: CGFloat = 17
+        let gap: CGFloat = 2
+        for count in [TaskActivityRules.regularWeekCount, 26, TaskActivityRules.compactWeekCount] {
+            if width >= CGFloat(count) * (minimumCell + gap) - gap { return count }
+        }
+        return 12
+    }
+
     public init(
         size: CGSize,
         weekCount: Int,
@@ -169,22 +180,22 @@ public struct ActivityHeatmapView: View {
     private let overview: ActivityOverview
     private let palette: ActivityHeatmapPalette
     private let mark: ActivityHeatmapMark
-    private let selectedDayKey: String?
-    private let onSelectDay: (String?) -> Void
+    @Binding private var selectedDayKey: String?
+    private let onOpenDay: (String) -> Void
     @State private var hoveredDayKey: String?
 
     public init(
         overview: ActivityOverview,
         palette: ActivityHeatmapPalette,
         mark: ActivityHeatmapMark = .color,
-        selectedDayKey: String?,
-        onSelectDay: @escaping (String?) -> Void
+        selectedDayKey: Binding<String?>,
+        onOpenDay: @escaping (String) -> Void
     ) {
         self.overview = overview
         self.palette = palette
         self.mark = mark
-        self.selectedDayKey = selectedDayKey
-        self.onSelectDay = onSelectDay
+        _selectedDayKey = selectedDayKey
+        self.onOpenDay = onOpenDay
     }
 
     public var body: some View {
@@ -252,8 +263,7 @@ public struct ActivityHeatmapView: View {
                           !days[index].isFuture else {
                         return
                     }
-                    let dayKey = days[index].dayKey
-                    onSelectDay(selectedDayKey == dayKey ? nil : dayKey)
+                    openDay(days[index].dayKey)
                 }
             )
 #if os(macOS)
@@ -281,15 +291,15 @@ public struct ActivityHeatmapView: View {
                 return .handled
             }
             .onKeyPress(.return) {
-                toggleKeyboardSelection()
+                openSelection()
                 return .handled
             }
             .onKeyPress(.space) {
-                toggleKeyboardSelection()
+                openSelection()
                 return .handled
             }
             .onKeyPress(.escape) {
-                onSelectDay(nil)
+                selectedDayKey = nil
                 return .handled
             }
             .help(hoverHelp)
@@ -297,6 +307,12 @@ public struct ActivityHeatmapView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("활동 달력")
             .accessibilityValue(accessibilityValue)
+#if os(macOS)
+            .accessibilityHint("방향키로 날짜를 선택하고 Return 키로 하루 기록을 엽니다.")
+#else
+            .accessibilityHint("위아래로 쓸어 날짜를 바꾸고 두 번 탭해 하루 기록을 엽니다.")
+#endif
+            .accessibilityAction { openSelection() }
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment:
@@ -392,7 +408,20 @@ private extension ActivityHeatmapView {
             days.firstIndex { $0.dayKey == selected }
         } ?? max(0, days.count - 1)
         let nextIndex = min(max(0, currentIndex + offset), days.count - 1)
-        onSelectDay(days[nextIndex].dayKey)
+        selectedDayKey = days[nextIndex].dayKey
+    }
+
+    // Browsing the grid moves the highlight. Activation always opens the day,
+    // including a second tap after returning from its detail.
+    func openDay(_ dayKey: String) {
+        selectedDayKey = dayKey
+        onOpenDay(dayKey)
+    }
+
+    func openSelection() {
+        let days = overview.days.filter { !$0.isFuture }
+        guard let day = days.first(where: { $0.dayKey == selectedDayKey }) ?? days.last else { return }
+        openDay(day.dayKey)
     }
 
 #if os(macOS)
@@ -407,16 +436,6 @@ private extension ActivityHeatmapView {
         return day.completedTaskCount == 0
             ? "\(dateText), 완료 작업 없음"
             : "\(dateText), 완료 작업 \(day.completedTaskCount)개"
-    }
-
-    func toggleKeyboardSelection() {
-        let days = overview.days.filter { !$0.isFuture }
-        guard !days.isEmpty else { return }
-        if selectedDayKey != nil {
-            onSelectDay(nil)
-        } else {
-            onSelectDay(days.last?.dayKey)
-        }
     }
 #endif
 }

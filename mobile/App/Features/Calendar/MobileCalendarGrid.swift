@@ -3,8 +3,8 @@ import PlanBaseCore
 import SwiftUI
 
 struct CalendarHeader: View {
-    @Binding var visibleMonth: Date
-    @Binding var selectedDate: Date
+    var visibleMonth: Date
+    var onNavigate: (Date) -> Void
     var showsActions: Bool
     var onShowTemplates: () -> Void
     var onAddEvent: () -> Void
@@ -53,7 +53,7 @@ struct CalendarHeader: View {
 
     private var monthNavigation: some View {
         HStack(spacing: 2) {
-            Button { moveMonth(by: -1) } label: {
+            Button { onNavigate(DayKey.addingMonths(-1, to: visibleMonth)) } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
@@ -70,7 +70,7 @@ struct CalendarHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("calendar-month-title")
 
-            Button { moveMonth(by: 1) } label: {
+            Button { onNavigate(DayKey.addingMonths(1, to: visibleMonth)) } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
@@ -85,7 +85,7 @@ struct CalendarHeader: View {
         HStack(spacing: 2) {
             if !DayKey.isSameMonth(visibleMonth, Date()) {
                 Button("오늘") {
-                    moveToToday()
+                    onNavigate(Date())
                 }
                 .font(.subheadline.weight(.semibold))
                 .frame(minWidth: 44, minHeight: 44)
@@ -113,18 +113,6 @@ struct CalendarHeader: View {
             .buttonStyle(.plain)
             .accessibilityLabel("일정 추가")
         }
-    }
-
-    private func moveMonth(by offset: Int) {
-        let month = DayKey.startOfMonth(for: DayKey.addingMonths(offset, to: visibleMonth))
-        visibleMonth = month
-        selectedDate = month
-    }
-
-    private func moveToToday() {
-        let today = DayKey.startOfDay(for: Date())
-        visibleMonth = DayKey.startOfMonth(for: today)
-        selectedDate = today
     }
 }
 

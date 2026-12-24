@@ -189,6 +189,48 @@ func boundedActivityQueryIncludesPendingRecordsWithoutDuplicates() throws {
 }
 
 @Test
+func activityHeatmapAdaptsToCanvasWidthRatherThanDeviceWidth() {
+    for (width, expected) in [(256, 12), (311, 16), (336, 16), (536, 26), (1_024, 52)] {
+        let columns = ActivityHeatmapLayout.touchWeekCount(for: CGFloat(width))
+        #expect(columns == expected)
+        let size = CGSize(width: CGFloat(width), height: CGFloat(width) * 7 / CGFloat(columns))
+        let layout = ActivityHeatmapLayout(size: size, weekCount: columns)
+        #expect(layout.cellSide >= 17)
+    }
+}
+
+@Test
+func activityHeatmapWindowsPreserveStreaksAndCoverTheYearOnce() throws {
+    let calendar = activityOverviewCalendar(firstWeekday: 2)
+    let today = try #require(activityOverviewDate("2026-08-14", calendar: calendar))
+    let days = ["2025-12-29", "2025-12-30", "2025-12-31", "2026-08-13", "2026-08-14"]
+    let full = TaskActivityRules.overview(
+        from: days.map { TaskActivitySnapshot(taskID: UUID(), activityDayKey: $0) },
+        weekCount: 52, referenceDate: today, calendar: calendar
+    )
+    let recent = full.recentWeeks(16)
+    #expect(recent.weeks.count == 16)
+    #expect(recent.range?.weekCount == 16)
+    #expect(recent.range?.startDayKey == recent.days.first?.dayKey)
+    #expect(recent.range?.endDayKey == full.range?.endDayKey)
+    #expect(recent.activeDayCount == 2)
+    #expect(recent.currentStreak == 2)
+    #expect(recent.bestStreakInLastYear == 3)
+    #expect(recent.days.last?.isFuture == true)
+    #expect(recent.recentWeeks(52) == recent)
+    for count in [13, 16, 26, 52] {
+        let rows = full.heatmapRows(weeksPerRow: count)
+        #expect(rows.flatMap(\.days) == full.days)
+        #expect(rows.reduce(0) { $0 + $1.activeDayCount } == 5)
+        for row in rows {
+            #expect(row.weeks.count <= count)
+            #expect(row.range?.startDayKey == row.days.first?.dayKey)
+            #expect(row.range?.endDayKey == row.days.last?.dayKey)
+        }
+    }
+}
+
+@Test
 func activityHeatmapLayoutUsesOneGridAndRejectsSpacingHits() {
     let layout = ActivityHeatmapLayout(
         size: CGSize(width: 350, height: 92),

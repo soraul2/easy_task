@@ -744,16 +744,16 @@ struct BoardView: View {
         }
     }
 
-    private func completeAllCarryoverTasks(taskIDs: [UUID]) {
+    private func completeAllCarryoverTasks(_ batch: CarryoverBatch) {
+        let now = Date()
         do {
-            let tasksToComplete = try CarryoverInboxRules.currentTasks(withIDs: taskIDs, in: modelContext)
-            guard !tasksToComplete.isEmpty else { return }
+            guard let tasks = try batch.confirmedTasks(in: modelContext, now: now) else {
+                carryoverSession?.refresh()
+                persistenceFailureMessage = "이월할 작업이 변경됐어요. 목록을 확인한 뒤 다시 시도해 주세요."
+                return
+            }
             try PersistenceCommandService.perform(in: modelContext) {
-                try TaskLifecycleService.completeOnPlannedDays(
-                    tasksToComplete,
-                    in: modelContext,
-                    now: Date()
-                )
+                try TaskLifecycleService.completeOnPlannedDays(tasks, in: modelContext, now: now)
             }
         } catch {
             persistenceFailureMessage = "이월 작업을 완료 처리하지 못했습니다."

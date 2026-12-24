@@ -168,7 +168,7 @@ struct BoardQuickAdd: View {
     let focusRequestID: UUID?
     let revealInput: () -> Void
     var onAdd: (String) -> Bool
-    var onQuickEntry: (String) -> Void
+    var onSubmitted: (BoardQuickEntryResult?) -> Void
     var onOpenSavedTasks: () -> Void
     var onOpenTemplates: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -296,16 +296,19 @@ struct BoardQuickAdd: View {
         if SavedTaskShortcutRules.query(in: trimmedTitle) != nil {
             submitShortcut(nil)
         } else if onAdd(trimmedTitle) {
-            title = ""
-            isTitleFocused = false
+            finishSubmission(nil)
         }
     }
 
     private func submitShortcut(_ id: UUID?) {
         guard let result = quickEntry.submit(input: title, selectedID: id, on: selectedDate, in: modelContext) else { return }
+        finishSubmission(result)
+    }
+
+    private func finishSubmission(_ result: BoardQuickEntryResult?) {
         title = ""
-        onQuickEntry(result.notice)
         isTitleFocused = false
+        onSubmitted(result)
     }
 }
 

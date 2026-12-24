@@ -28,6 +28,48 @@ public struct CarryoverInboxReceipt: Codable, Equatable, Sendable {
     public init(seen: Set<CarryoverEntryKey> = []) { self.seen = seen }
 }
 
+/// Keep the original set of tasks and recheck their dates and reminder warnings
+/// when the user confirms. New arrivals stay in the inbox.
+@available(watchOS 11, *)
+public struct CarryoverBatch: Equatable, Sendable {
+    public enum Action: Sendable { case moveToToday, complete }
+
+    private struct Target: Hashable, Sendable {
+        let key: CarryoverEntryKey
+        let upcomingReminder: Date?
+    }
+
+    public let action: Action
+    private let targets: Set<Target>
+    private let destinationDayKey: String?
+
+    public var count: Int { targets.count }
+    public var upcomingReminderCount: Int { targets.count { $0.upcomingReminder != nil } }
+
+    @MainActor
+    public init?(_ action: Action, tasks: [Task], now: Date = Date()) {
+        guard !tasks.isEmpty else { return nil }
+        self.action = action
+        destinationDayKey = action == .moveToToday ? DayKey.key(for: now) : nil
+        targets = Set(tasks.map { task in
+            Target(
+                key: CarryoverEntryKey(task),
+                upcomingReminder: action == .complete
+                    ? TaskReminderRules.upcomingReminderDate(for: task, now: now) : nil
+            )
+        })
+    }
+
+    @MainActor
+    public func confirmedTasks(in context: ModelContext, now: Date = Date()) throws -> [Task]? {
+        let current = try CarryoverInboxRules.currentTasks(
+            withIDs: targets.map(\.key.taskID), in: context, todayKey: DayKey.key(for: now)
+        )
+        guard Self(action, tasks: current, now: now) == self else { return nil }
+        return current
+    }
+}
+
 @available(watchOS 11, *)
 public enum CarryoverInboxRules {
     @MainActor
