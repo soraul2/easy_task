@@ -42,6 +42,7 @@
 
 ## 현재 확인 범위
 
-TestFlight 1.0 (115) 배포용 iPhone·iPad 앱의 위젯 확장에서 **PlanBase 오늘 일정**을 확인했다.
+TestFlight [빌드 115](releases/TESTFLIGHT_BUILD_115.md)와 [빌드 116](releases/TESTFLIGHT_BUILD_116.md)의
+iPhone·iPad용 위젯 확장에서 **PlanBase 오늘 일정**을 확인했다.
 오늘 날짜를 여는 링크는 iPhone·iPad 시뮬레이터에서 확인했다.
 실제 기기의 잠금 화면 배치, 제목 가림, 탭 동작과 자정 이후 시스템 갱신 시점은 별도 확인이 필요하다.

@@ -7,7 +7,12 @@ CloudKit 컨테이너를 공유한다. watchOS 10은 iPhone 연동 모드로 같
 현재 소스는 앱 1.0, 영속 스키마 `EasyTaskSchemaV12`, 달력 위젯 스냅샷 v5,
 백업 패키지 V11과 내부 JSON V3을 사용한다.
 
-[TestFlight 1.0 (115)](docs/releases/TESTFLIGHT_BUILD_115.md)부터 iPhone·iPad·Mac의 ‘저장한 작업’에서
+[TestFlight 1.0 (116)](docs/releases/TESTFLIGHT_BUILD_116.md)부터 iPhone·iPad 칸반 왼쪽 위에서
+**회고**를 누르면 선택한 날짜에 회고를 쓸 수 있다. 테마와 활동 그래프, 동기화 상태, 알림 설정과
+앱 정보는 **메모 오른쪽 위 톱니바퀴**에서 찾을 수 있다. 잠금 화면에서 일정 제목을 보려면
+[PlanBase 오늘 일정](docs/CALENDAR_LOCK_SCREEN_WIDGET_GUIDE.md) 직사각형 위젯을 추가한다.
+
+[빌드 115](docs/releases/TESTFLIGHT_BUILD_115.md)부터 iPhone·iPad·Mac의 ‘저장한 작업’에서
 완료 횟수와 마지막 완료일을 볼 수 있다. iPad 달력에서 2026년 12월과 2027년 1월을 오갈 때
 첫 주의 날짜와 일정이 요일에 겹치던 문제도 고쳤다.
 
