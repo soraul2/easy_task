@@ -79,14 +79,18 @@ macOS 앱은 `desktop/App`에 둔다.
 
 iPhone·iPad 앱은 `mobile/App`에 둔다.
 
-- `MobileBoardView`: `할 일 / 진행 중 / 완료` 상태 전환 기반 보드
+- `MobileBoardView`는 작업을 할 일·진행 중·완료로 나눠 보여 준다. 왼쪽 위 **회고**는
+  보드에서 선택한 날짜의 회고 작성 화면을 열고, 오른쪽 위에는 이월함을 둔다.
 - `MobileCalendarView`와 `CalendarMonthPager`는 월간 달력, 일정 편집, 작업 묶음 배치를 제공한다.
   날짜 칸을 왼쪽으로 밀면 다음 달, 오른쪽으로 밀면 이전 달로 이동한다. 연·월과 요일은 제자리에 두고
   날짜와 일정만 움직인다. 화살표와 스와이프는 같은 날짜 이동 처리를 사용하며 여러 달에 걸친 배치 선택을 유지한다.
   요일 아래의 높이를 5주 또는 6주로 나눠 날짜 칸과 일정 막대에 함께 적용한다. 한 주에 54pt를 확보하기
   어려운 경우에만 날짜 영역을 세로로 스크롤하고 마지막 주 아래에 여백을 둔다.
-- `MobileArchiveView`: 회고와 완료 작업 피드
-- `MobileMemoView`: 검색·고정 목록과 글 메모·체크리스트 자동 저장 편집기와 이전 필기 읽기 전용 미리보기
+- `MobileArchiveView`의 **날짜로 기록 찾기**는 목록 필터와 무관하게 오늘의 하루 기록을 연다.
+  기록이 없는 날로도 이동해 회고를 작성할 수 있다.
+- `MobileMemoView`는 검색·고정 목록, 글 메모·체크리스트 자동 저장 편집기와 이전 필기 미리보기를 제공한다.
+  목록 오른쪽 위 `MobileSettingsMenu`에서 테마 선택, 활동 그래프, iCloud 동기화 상태와 앱 정보를
+  열면 `MobileAppRootView`가 해당 화면을 표시한다. 알림 설정은 기기의 PlanBase 알림 설정으로 연결한다.
 - `MobileReviewComposerSheet`: 이미지 첨부 가능한 회고 작성
 - `CalendarWidgetSnapshotPublisher`: 캘린더와 8일 Task 요약·플래너 미리보기를 App Group 스냅샷으로 발행
 - `TaskNotificationScheduler`: iPhone 로컬 알림 예약·즉시 취소·전체 수렴
@@ -100,7 +104,10 @@ iOS/macOS Widget Extension 소스는 `mobile/Widget`에 둔다.
   막대, 대형·초대형의 주간 lane·이벤트 제목을 iOS/iPadOS와 macOS에서 공유한다.
 - 플래너 위젯은 중형에서 오늘 Task 최대 2개와 미니 월간 달력을 간결하게 보여 주고, 대형·초대형에서는 월간 캘린더와 오늘 Task 최대 6개를 좌우로 보여 준다. 대형 캘린더는 색상 막대, 충분한 폭의 초대형은 일정 제목을 사용한다.
 - macOS 앱은 같은 extension을 네이티브 바탕화면·알림 센터 위젯으로 embed한다.
-- iPhone 잠금 화면의 `accessoryInline`, `accessoryCircular`, `accessoryRectangular`는 오늘 남은 Task와 완료·일정 요약을 제공하며 macOS 빌드에서는 등록·컴파일하지 않는다.
+- iPhone·iPad 잠금 화면에는 작업 요약과 별도로 [PlanBase 오늘 일정](CALENDAR_LOCK_SCREEN_WIDGET_GUIDE.md)을 제공한다.
+  `accessoryInline`과 `accessoryRectangular`는 캘린더 일정 제목을 최대 1개와 2개씩 표시하고
+  `accessoryCircular`는 개수를 표시한다. `planbase://calendar?scope=today` 링크는 앱에서 오늘 날짜를 연다.
+  잠금 화면 위젯은 macOS 빌드에서 제외한다.
 - iPhone Live Activity는 오늘 미완료 Task의 제목·상태·완료 수치를 제공한다. `todo`에는
   시작/다음, `doing`에는 누적 진행 시간과 완료/다음 intent를 제공한다. 상태 변경은 앱 프로세스의 기존 컨테이너와
   `TaskLifecycleService`를 사용하고, 연속 입력은 action gate로 보호한다.

@@ -1,6 +1,7 @@
 #if os(iOS)
 import PlanBaseCore
 import SwiftUI
+import UIKit
 
 typealias TodoTask = Task
 
@@ -193,19 +194,49 @@ struct MobileChecklistProgressChip: View {
     }
 }
 
-struct MobileThemeButton: View {
-    var action: () -> Void
-    var minimumHitSize: CGFloat = PlanBaseControlMetrics.minimumTargetSize
+enum MobileSettingsDestination: Hashable, Identifiable {
+    case theme(MobileThemePickerSection)
+    case sync
+    case appInformation
+
+    var id: Self { self }
+}
+
+struct MobileSettingsMenu: View {
+    @Environment(CloudKitSyncMonitor.self) private var monitor
+    let onOpen: (MobileSettingsDestination) -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "paintpalette")
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: minimumHitSize, height: minimumHitSize)
+        Menu {
+            Section {
+                Button("테마 선택", systemImage: "paintpalette") { onOpen(.theme(.palette)) }
+                Button("활동 그래프", systemImage: "chart.bar") { onOpen(.theme(.activity)) }
+            }
+            Section {
+                Button {
+                    onOpen(.sync)
+                } label: {
+                    let configured = MobileCloudKitSyncUI.configurationIssue == nil
+                    Text("iCloud 동기화")
+                    Text(configured ? monitor.title : "iCloud 권한 확인 필요")
+                    Image(systemName: configured ? monitor.systemImage : "exclamationmark.icloud")
+                }
+                .accessibilityIdentifier("cloud-sync-status-button")
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    Link(destination: url) {
+                        Label("알림 설정", systemImage: "bell")
+                    }
+                    .accessibilityHint("기기의 PlanBase 알림 설정을 엽니다.")
+                }
+            }
+            Button("앱 정보", systemImage: "info.circle") { onOpen(.appInformation) }
+        } label: {
+            Image(systemName: "gearshape")
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("테마 선택")
-        .accessibilityHint("앱 색상 테마 변경")
+        .accessibilityLabel("설정")
+        .accessibilityIdentifier("memo-settings-button")
     }
 }
 #endif

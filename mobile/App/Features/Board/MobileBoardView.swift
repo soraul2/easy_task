@@ -48,7 +48,6 @@ struct MobileBoardActionRequest: Equatable, Identifiable {
 struct MobileBoardView: View {
     @Binding var selectedDate: Date
     @Binding var actionRequest: MobileBoardActionRequest?
-    let onShowTheme: () -> Void
     @Environment(\.modelContext) private var modelContext
     @Environment(\.planBaseContentIsActive) private var isActive
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -84,16 +83,6 @@ struct MobileBoardView: View {
 
     private var selectedDayKey: String { DayKey.key(for: selectedDate) }
     private var isTodayBoard: Bool { selectedDayKey == DayKey.today }
-
-    init(
-        selectedDate: Binding<Date>,
-        actionRequest: Binding<MobileBoardActionRequest?>,
-        onShowTheme: @escaping () -> Void = {}
-    ) {
-        _selectedDate = selectedDate
-        _actionRequest = actionRequest
-        self.onShowTheme = onShowTheme
-    }
 
     private func refreshBoard() throws {
         let interval = PlanBasePerformanceTrace.begin("BoardRead")
@@ -134,14 +123,14 @@ struct MobileBoardView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onShowTheme) {
-                        Image(systemName: "paintpalette")
+                    Button { presentedSheet = .review } label: {
+                        Text("회고")
                             .frame(minWidth: 44, minHeight: 44)
                     }
-                    .accessibilityLabel("테마 선택")
-                    .accessibilityIdentifier("board-theme-button")
+                    .accessibilityLabel("회고 작성")
+                    .accessibilityIdentifier("review-compose-button")
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { presentedSheet = .carryover } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "tray")
@@ -151,13 +140,6 @@ struct MobileBoardView: View {
                     }
                     .accessibilityLabel(carryoverSession?.accessibilityLabel ?? "이월함, 불러오는 중")
                     .accessibilityIdentifier("carryover-button")
-
-                    Button { presentedSheet = .review } label: {
-                        Image(systemName: "book.closed")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("회고 작성")
-                    .accessibilityIdentifier("review-compose-button")
                 }
             }
             .savedTaskBookmarks(for: tasks, dayKey: selectedDayKey, actions: bookmarkActions)

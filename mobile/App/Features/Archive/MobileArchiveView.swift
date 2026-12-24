@@ -8,7 +8,6 @@ import SwiftUI
 struct MobileArchiveView: View {
     @Bindable var state: ArchiveScreenState
     var onOpenBoardDate: (Date) -> Void
-    var onShowTheme: () -> Void
 
     private struct DayDetail: Identifiable {
         let id = UUID()
@@ -49,7 +48,7 @@ struct MobileArchiveView: View {
         if state.pane == .reviews {
             MobileReviewDiscoveryView(
                 state: state, readingPosition: readingPosition,
-                onOpenBoardDate: onOpenBoardDate, onShowTheme: onShowTheme
+                onOpenBoardDate: onOpenBoardDate
             )
         } else {
             activityContent
@@ -194,10 +193,6 @@ struct MobileArchiveView: View {
                     }
                     .accessibilityLabel("날짜로 기록 찾기")
 
-                    if horizontalSizeClass != .regular {
-                        MobileThemeButton(action: onShowTheme, minimumHitSize: 44)
-                    }
-
                     Button {
                         showingFilter = true
                     } label: {
@@ -213,10 +208,6 @@ struct MobileArchiveView: View {
                     .accessibilityLabel(hasActiveFilterOptions ? "적용된 기록 필터 변경" : "기록 필터")
 
                     Menu {
-                        if horizontalSizeClass == .regular {
-                            Button("테마 선택", systemImage: "paintpalette", action: onShowTheme)
-                            Divider()
-                        }
                         Button {
                             showingExportOptions = true
                         } label: {

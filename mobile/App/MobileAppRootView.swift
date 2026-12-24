@@ -53,8 +53,7 @@ struct MobileAppRootView: View {
     @State private var selectedBoardDayKey = DayKey.today
     @State private var isFollowingToday = true
     @State private var isWidgetSnapshotPublisherReady = false
-    @State private var showingSyncStatus = false
-    @State private var showingThemePicker = false
+    @State private var settingsDestination: MobileSettingsDestination?
     @State private var syncMonitor = CloudKitSyncMonitor()
     @State private var textInputActivity = MobileTextInputActivity()
     @State private var importReconciliationCoordinator: CloudKitImportReconciliationCoordinator?
@@ -88,7 +87,7 @@ struct MobileAppRootView: View {
            let errorDescription = syncMonitor.lastErrorDescription {
             HStack(spacing: 4) {
                 Button {
-                    showingSyncStatus = true
+                    settingsDestination = .sync
                 } label: {
                     Label(errorDescription, systemImage: "exclamationmark.icloud")
                         .font(.caption.weight(.semibold))
@@ -123,8 +122,7 @@ struct MobileAppRootView: View {
         TabView(selection: $selectedTab) {
             MobileBoardView(
                 selectedDate: $selectedBoardDate,
-                actionRequest: $boardActionRequest,
-                onShowTheme: { showingThemePicker = true }
+                actionRequest: $boardActionRequest
             )
             .tabItem {
                 Label(MobileTab.board.title, systemImage: MobileTab.board.symbol)
@@ -150,8 +148,7 @@ struct MobileAppRootView: View {
                 onOpenBoardDate: { date in
                     selectedBoardDate = date
                     selectedTab = .board
-                },
-                onShowTheme: { showingThemePicker = true }
+                }
             )
             .tabItem {
                 Label(MobileTab.archive.title, systemImage: MobileTab.archive.symbol)
@@ -159,7 +156,7 @@ struct MobileAppRootView: View {
             .tag(MobileTab.archive)
             .environment(\.planBaseContentIsActive, selectedTab == .archive)
 
-            MobileMemoView(onShowTheme: { showingThemePicker = true })
+            MobileMemoView(onOpenSettings: { settingsDestination = $0 })
                 .tabItem {
                     Label(MobileTab.memo.title, systemImage: MobileTab.memo.symbol)
                 }
@@ -323,13 +320,26 @@ struct MobileAppRootView: View {
             // retain their existing direct URL handler.
             if case nil = takePendingStartupOpenURLs { handleDeepLink(url) }
         }
-        .sheet(isPresented: $showingSyncStatus) {
-            MobileCloudKitSyncStatusSheet(monitor: syncMonitor)
+        .sheet(item: $settingsDestination) { destination in
+            settingsSheet(for: destination)
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
         }
-        .sheet(isPresented: $showingThemePicker) {
-            MobileThemePickerSheet(selectedThemeID: $selectedThemeID)
-                .environment(\.dynamicTypeSize, dynamicTypeSize)
+    }
+
+    @ViewBuilder
+    private func settingsSheet(for destination: MobileSettingsDestination) -> some View {
+        switch destination {
+        case .theme(let section):
+            MobileThemePickerSheet(selectedThemeID: $selectedThemeID, section: section)
+        case .sync:
+            MobileCloudKitSyncStatusSheet(monitor: syncMonitor)
+        case .appInformation:
+            PlanBaseAppInformationView(
+                operatorName: PlanBasePublicInformation.operatorName,
+                supportEmail: PlanBasePublicInformation.supportEmail,
+                privacyPolicyURL: PlanBasePublicInformation.privacyPolicyURL,
+                supportURL: PlanBasePublicInformation.supportURL
+            )
         }
     }
 

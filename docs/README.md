@@ -143,7 +143,7 @@
 - [macOS 바탕화면 네이티브 위젯](plans/active/MACOS_DESKTOP_WIDGET_PLAN.md)
 - [월간 일정·오늘 작업 플래너 위젯](plans/active/PLANNER_WIDGET_PLAN.md)
 - [잠금 화면 위젯](plans/active/LOCK_SCREEN_WIDGET_PLAN.md)
-- [오늘 캘린더 일정 잠금 화면 위젯 사용 안내](CALENDAR_LOCK_SCREEN_WIDGET_GUIDE.md): 기능 포함 버전의 추가 방법·표시 내용·마지막 발행 데이터와 갱신 한계. 실제 OS 화면 확인은 최적화 결과의 미완료 항목을 따른다.
+- [오늘 캘린더 일정 잠금 화면 위젯 사용 안내](CALENDAR_LOCK_SCREEN_WIDGET_GUIDE.md)에서 iPhone·iPad에 위젯을 추가하는 방법과 모양별 표시 내용, 개인정보 가림 및 갱신 시점을 확인한다.
 - [Task 중심 잠금 화면·Live Activity](plans/active/LOCK_SCREEN_TASK_LIVE_ACTIVITY_PLAN.md)
 
 실제 위젯 갤러리·잠금 인증·저휘도·알림 전달과 Watch 햅틱은 각 문서의 미완료 항목을 따른다.

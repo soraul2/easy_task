@@ -2,47 +2,17 @@
 import PlanBaseCore
 import SwiftUI
 
-struct MobileCloudKitSyncStatusButton: View {
-    let sheetTextSize: DynamicTypeSize
-    @Environment(CloudKitSyncMonitor.self) private var monitor
-    @State private var isPresented = false
-
-    private var hasRequiredRuntimeEntitlements: Bool {
-        PlanBaseContainerFactory.runtimeAppStoreMode.usesCloudKit
-    }
-
-    var body: some View {
-        Button {
-            isPresented = true
-        } label: {
-            Image(systemName: hasRequiredRuntimeEntitlements
-                ? monitor.systemImage
-                : "exclamationmark.icloud")
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel(hasRequiredRuntimeEntitlements
-            ? monitor.title
-            : "iCloud 권한 확인 필요")
-        .accessibilityIdentifier("cloud-sync-status-button")
-        .sheet(isPresented: $isPresented) {
-            MobileCloudKitSyncStatusSheet(
-                monitor: monitor,
-                configurationIssue: hasRequiredRuntimeEntitlements
-                    ? nil
-                    : "이 앱 빌드에 iCloud와 위젯 공유 권한이 없습니다. 새 빌드로 업데이트해 주세요."
-            )
-            .environment(\.dynamicTypeSize, sheetTextSize)
-        }
-    }
-}
-
 enum MobileCloudKitSyncUI {
     static let showsWarningBannerKey = "planbase.icloud.shows-warning-banner"
+
+    static let configurationIssue: String? = PlanBaseContainerFactory.runtimeAppStoreMode.usesCloudKit
+        ? nil
+        : "이 앱 빌드에 iCloud와 위젯 공유 권한이 없습니다. 새 빌드로 업데이트해 주세요."
 }
 
 struct MobileCloudKitSyncStatusSheet: View {
     let monitor: CloudKitSyncMonitor
-    var configurationIssue: String?
+    private let configurationIssue = MobileCloudKitSyncUI.configurationIssue
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MobileCloudKitSyncUI.showsWarningBannerKey)
     private var showsWarningBanner = true

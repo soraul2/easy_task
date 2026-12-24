@@ -7,8 +7,12 @@ struct MobileThemePickerSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Binding var selectedThemeID: String
-    @State private var selectedSection = MobileThemePickerSection.palette
-    @State private var showsAppInformation = false
+    @State private var selectedSection: MobileThemePickerSection
+
+    init(selectedThemeID: Binding<String>, section: MobileThemePickerSection) {
+        _selectedThemeID = selectedThemeID
+        _selectedSection = State(initialValue: section)
+    }
 
     private var columns: [GridItem] {
         if dynamicTypeSize.isAccessibilitySize {
@@ -77,24 +81,11 @@ struct MobileThemePickerSheet: View {
             .navigationTitle("테마")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("앱 정보") { showsAppInformation = true }
-                        .accessibilityIdentifier("theme-app-information-button")
-                }
                 doneToolbar
             }
         }
         .tint(AppTheme.accent)
         .preferredColorScheme(AppThemePreset.preset(for: selectedThemeID).preferredColorScheme)
-        .sheet(isPresented: $showsAppInformation) {
-            PlanBaseAppInformationView(
-                operatorName: PlanBasePublicInformation.operatorName,
-                supportEmail: PlanBasePublicInformation.supportEmail,
-                privacyPolicyURL: PlanBasePublicInformation.privacyPolicyURL,
-                supportURL: PlanBasePublicInformation.supportURL
-            )
-            .environment(\.dynamicTypeSize, dynamicTypeSize)
-        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(AppTheme.background)
@@ -132,7 +123,7 @@ struct MobileThemePickerSheet: View {
     }
 }
 
-private enum MobileThemePickerSection: String, CaseIterable, Identifiable {
+enum MobileThemePickerSection: String, CaseIterable, Identifiable {
     case palette
     case activity
 

@@ -22,7 +22,7 @@ private final class MobileMemoRoute: Identifiable {
 struct MobileMemoView: View {
     @Environment(\.planBaseContentIsActive) private var contentIsActive
     @Environment(\.scenePhase) private var scenePhase
-    var onShowTheme: () -> Void
+    var onOpenSettings: (MobileSettingsDestination) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -40,10 +40,6 @@ struct MobileMemoView: View {
                 .searchable(text: $searchText, prompt: "글과 체크 항목 검색")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        MobileCloudKitSyncStatusButton(sheetTextSize: dynamicTypeSize)
-
-                        MobileThemeButton(action: onShowTheme, minimumHitSize: 44)
-
                         Menu {
                             memoCreationActions
                         } label: {
@@ -52,6 +48,8 @@ struct MobileMemoView: View {
                                 .contentShape(Rectangle())
                         }
                         .accessibilityLabel("새 메모")
+
+                        MobileSettingsMenu(onOpen: onOpenSettings)
                     }
                 }
                 .safeAreaInset(edge: .bottom) {

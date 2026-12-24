@@ -14,7 +14,6 @@ struct MobileReviewDiscoveryView: View {
     @Bindable var state: ArchiveScreenState
     let readingPosition: MobileReviewPosition
     var onOpenBoardDate: (Date) -> Void
-    var onShowTheme: () -> Void
     @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -97,9 +96,6 @@ struct MobileReviewDiscoveryView: View {
             .navigationTitle("기록")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    MobileThemeButton(action: onShowTheme, minimumHitSize: 44)
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showingFilter = true } label: {
                         Image(systemName: state.reviewFilter.period == .all

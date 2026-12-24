@@ -439,6 +439,7 @@ class Run:
                 "testDiscoveryReviewScrollSurvivesPaneSwitch",
                 "testUXLargestTextLandscapeCanOpenReview",
                 "testReviewComposerIsDirectlyAccessibleFromBoard",
+                "testMemoSettingsGroupsPreferencesAndKeepsNewMemoAccessible",
                 "testReviewPhotoPickerCancelPreservesDraft",
                 "testReviewPhotoAttachmentSaveReopenAndRemove",
                 "testChecklistLoadFailureRetryAndReorderPersists",
@@ -514,6 +515,8 @@ class Run:
                 "testAdaptiveBoardRetainsQuickEntryAcrossRotation",
                 "testAdaptiveBoardPreservesStatusAcrossColumnChanges",
                 "testAdaptiveBoardUsesSingleColumnForAccessibilityText",
+                "testReviewComposerIsDirectlyAccessibleFromBoard",
+                "testMemoSettingsGroupsPreferencesAndKeepsNewMemoAccessible",
                 "testAdaptiveChecklistKeepsInputAcrossColumnChanges",
                 "testAdaptiveChecklistResumesAfterHidingSystemKeyboard",
                 "testAdaptiveCalendarPreservesEventDraftAndDaySelection",
@@ -554,6 +557,7 @@ class Run:
         with self.simulator(SMALL) as sim:
             self.app_test(sim, "small", [
                 "testBoardDateAndTemplateHelpWithLargeText",
+                "testMemoSettingsGroupsPreferencesAndKeepsNewMemoAccessible",
                 "testCarryoverCompletionReportsFutureReminderCount",
                 "testCarryoverLastItemKeepsFeedbackAndLargeTextLayout",
                 "testActivityGraphReopensSameDayAfterReturningToList",

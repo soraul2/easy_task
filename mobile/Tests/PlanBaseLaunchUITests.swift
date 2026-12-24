@@ -3347,6 +3347,46 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    private func dismissBoardKeyboardForTabChange(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        guard UIDevice.current.userInterfaceIdiom == .phone, keyboard.exists,
+              keyboard.frame.height > 0 else { return }
+        // Return submits the draft. Pull down on the board to uncover the tabs instead.
+        let board = app.scrollViews["board-accessibility-scroll"]
+        let visibleHeight = min(board.frame.maxY, keyboard.frame.minY) - board.frame.minY
+        let start = board.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: board.frame.width / 2, dy: visibleHeight / 2))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(
+            withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)
+        ))
+        XCTAssertTrue(waitForKeyboardHidden(in: app))
+    }
+
+    @MainActor
+    private func openMemoSettings(in app: XCUIApplication) {
+        let settings = app.buttons["memo-settings-button"]
+        if !settings.exists { tapRootDestination("메모", in: app) }
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.buttons["테마 선택"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func syncSettingsItem(in app: XCUIApplication) -> XCUIElement {
+        // System menus can omit the identifier and append the current status to the title.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "iCloud 동기화")).firstMatch
+    }
+
+    @MainActor
+    private func openThemePickerFromMemo(in app: XCUIApplication, section: String = "테마 선택") {
+        openMemoSettings(in: app)
+        let picker = app.buttons[section].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        XCTAssertTrue(app.navigationBars["테마"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testKanbanThemeChangePreservesDraftDateAndFilter() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
@@ -3359,13 +3399,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let field = app.textFields["해당 날짜에 할 일 입력"]
         field.tap()
         field.typeText(draft)
-        app.buttons["board-theme-button"].tap()
+        dismissBoardKeyboardForTabChange(in: app)
+        openThemePickerFromMemo(in: app)
         let preset = app.buttons["theme-preset-midnightBlue"]
         XCTAssertTrue(scrollToHittable(preset, in: app.scrollViews.firstMatch))
         preset.tap()
         XCTAssertEqual(preset.value as? String, "선택됨")
         addReferenceScreenshot(named: "kanban-live-dark-theme-picker")
         app.navigationBars["테마"].buttons["완료"].tap()
+        tapRootDestination("칸반", in: app)
         XCTAssertEqual(app.buttons["board-date-title"].label, date)
         XCTAssertEqual(field.value as? String, draft)
         XCTAssertTrue(waitForSelected(app.buttons["board-status-filter-doing"]))
@@ -3387,8 +3429,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--ui-testing"]
         app.launch()
-        XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 15))
-        app.buttons["board-theme-button"].tap()
+        openThemePickerFromMemo(in: app)
         XCTAssertEqual(app.staticTexts["theme-current-selection"].label, "Midnight Blue")
         let white = app.buttons["theme-preset-appleSystem"]
         XCTAssertTrue(scrollToHittable(white, in: app.scrollViews.firstMatch))
@@ -3411,13 +3452,16 @@ final class PlanBaseLaunchUITests: XCTestCase {
             XCTAssertTrue(scrollToHittable(field, in: boardScroll))
             field.tap()
             field.typeText(draft)
-            app.buttons["board-theme-button"].tap()
+            dismissBoardKeyboardForTabChange(in: app)
+            openThemePickerFromMemo(in: app)
             let themeTitle = app.navigationBars["테마"]
-            XCTAssertTrue(themeTitle.waitForExistence(timeout: 5))
             let themeSelection = app.staticTexts["theme-current-selection"]
             XCTAssertTrue(themeSelection.waitForExistence(timeout: 5))
             let selectedTheme = themeSelection.label
-            let informationButton = app.buttons["theme-app-information-button"]
+            themeTitle.buttons["완료"].tap()
+            XCTAssertTrue(themeTitle.waitForNonExistence(timeout: 5))
+            openMemoSettings(in: app)
+            let informationButton = app.buttons["앱 정보"]
             XCTAssertTrue(informationButton.waitForExistence(timeout: 5))
             informationButton.tap()
 
@@ -3438,10 +3482,11 @@ final class PlanBaseLaunchUITests: XCTestCase {
             addReferenceScreenshot(named: "app-information-links-\(size)")
             app.buttons["app-information-close"].tap()
             XCTAssertTrue(informationTitle.waitForNonExistence(timeout: 5))
-            XCTAssertTrue(themeTitle.waitForExistence(timeout: 5))
+            openThemePickerFromMemo(in: app)
             XCTAssertEqual(themeSelection.label, selectedTheme)
             themeTitle.buttons["완료"].tap()
-            XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 5))
+            tapRootDestination("칸반", in: app)
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
             XCTAssertEqual(field.value as? String, draft)
             app.terminate()
         }
@@ -3463,12 +3508,10 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
         app.launch()
-        let picker = app.buttons["board-theme-button"]
         let done = app.navigationBars["테마"].buttons["완료"]
 
         for (id, name) in [("firstSnow", "First Snow"), ("pinkFrost", "Pink Frost"), ("polarNight", "Polar Night")] {
-            XCTAssertTrue(picker.waitForExistence(timeout: 15))
-            picker.tap()
+            openThemePickerFromMemo(in: app)
             let card = app.buttons["theme-preset-\(id)"]
             XCTAssertTrue(scrollToHittable(card, in: app.scrollViews.firstMatch))
             XCTAssertEqual(card.label, "\(name) 테마")
@@ -3477,6 +3520,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
             addReferenceScreenshot(named: "winter-\(id)-picker")
             done.tap()
             XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+            tapRootDestination("칸반", in: app)
+            XCTAssertTrue(app.buttons["carryover-button"].waitForExistence(timeout: 5))
             addReferenceScreenshot(named: "winter-\(id)-board")
 
             app.buttons["달력"].firstMatch.tap()
@@ -3486,12 +3531,12 @@ final class PlanBaseLaunchUITests: XCTestCase {
             app.terminate()
             app.launchArguments = ["--ui-testing"]
             app.launch()
-            XCTAssertTrue(picker.waitForExistence(timeout: 15))
-            picker.tap()
+            openThemePickerFromMemo(in: app)
             let current = app.staticTexts["theme-current-selection"]
             XCTAssertTrue(current.wait(for: \.label, toEqual: name, timeout: 5))
             done.tap()
             XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+            tapRootDestination("칸반", in: app)
         }
         app.terminate()
 
@@ -3540,7 +3585,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=appleSystem"]
         app.launch()
-        XCTAssertTrue(app.buttons["board-theme-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["carryover-button"].waitForExistence(timeout: 15))
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let title = app.buttons["오늘 처리할 작업 빠르게 추가해보기 작업 편집"]
@@ -4468,6 +4513,11 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["board-status-filter-menu"].waitForExistence(timeout: 5)
         )
+        let review = app.buttons["review-compose-button"]
+        let carryover = app.buttons["carryover-button"]
+        XCTAssertTrue(review.isHittable && carryover.isHittable)
+        XCTAssertTrue(isHorizontallyContained(review, in: window))
+        XCTAssertLessThanOrEqual(review.frame.maxX, carryover.frame.minX)
         addReferenceScreenshot(named: "iPhone-Board-Accessibility-Header")
 
         let taskTitle = "오늘 처리할 작업 빠르게 추가해보기"
@@ -4926,7 +4976,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(title.frame.width.rounded(.up), 30)
         addReferenceScreenshot(named: "activity-ipad-landscape")
         app.buttons["기록 및 백업 메뉴"].tap()
-        XCTAssertTrue(app.buttons["테마 선택"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["백업 내보내기"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
     }
 
     @MainActor
@@ -5058,11 +5109,15 @@ final class PlanBaseLaunchUITests: XCTestCase {
         XCTAssertTrue(templateButton.waitForExistence(timeout: 5))
         XCTAssertTrue(templateButton.isHittable)
 
-        XCTAssertTrue(app.buttons["board-theme-button"].isHittable)
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
 
         let reviewButton = app.buttons["review-compose-button"]
         XCTAssertTrue(reviewButton.waitForExistence(timeout: 5))
         XCTAssertTrue(reviewButton.isHittable)
+        XCTAssertEqual(reviewButton.label, "회고 작성")
+        XCTAssertLessThan(reviewButton.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(carryoverButton.frame.midX, app.frame.midX)
+        addReferenceScreenshot(named: "kanban-toolbar")
         reviewButton.tap()
 
         XCTAssertTrue(app.navigationBars["회고 작성"].waitForExistence(timeout: 10))
@@ -5612,15 +5667,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        let memoTab = app.buttons["메모"].firstMatch
-        XCTAssertTrue(memoTab.waitForExistence(timeout: 15))
-        memoTab.tap()
-
-        let themeButton = app.buttons["테마 선택"].firstMatch
-        XCTAssertTrue(themeButton.waitForExistence(timeout: 5))
-        themeButton.tap()
-
-        XCTAssertTrue(app.navigationBars["테마"].waitForExistence(timeout: 5))
+        openThemePickerFromMemo(in: app)
         XCTAssertTrue(app.staticTexts["theme-current-selection"].exists)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -5651,15 +5698,13 @@ final class PlanBaseLaunchUITests: XCTestCase {
     @MainActor
     func testLegacyThemeSelectionOpensCanonicalThemeAndPreview() {
         let app = XCUIApplication()
-        let picker = app.buttons["board-theme-button"]
         let current = app.staticTexts["theme-current-selection"]
 
         // A clean install already shows Clean White. Start dark and alternate
         // expected themes so a missed migration cannot pass with the prior ID.
         app.launchArguments = ["--ui-testing", "--ui-testing-theme=polarNight"]
         app.launch()
-        XCTAssertTrue(picker.waitForExistence(timeout: 15))
-        picker.tap()
+        openThemePickerFromMemo(in: app)
         XCTAssertTrue(current.wait(for: \.label, toEqual: "Polar Night", timeout: 5))
         app.terminate()
 
@@ -5673,8 +5718,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
                     ? ["--ui-testing", "--ui-testing-theme=\(legacy)"]
                     : ["--ui-testing"]
                 app.launch()
-                XCTAssertTrue(picker.waitForExistence(timeout: 15))
-                picker.tap()
+                openThemePickerFromMemo(in: app)
                 XCTAssertTrue(current.wait(for: \.label, toEqual: title, timeout: 5),
                               "\(legacy) expected \(title) on \(migrating ? "migration" : "relaunch"), got \(current.label)")
                 let preset = app.buttons["theme-preset-\(canonical)"]
@@ -5692,14 +5736,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.launchArguments = ["--ui-testing"]
         app.launch()
 
-        let memoTab = app.buttons["메모"].firstMatch
-        XCTAssertTrue(memoTab.waitForExistence(timeout: 15))
-        memoTab.tap()
-        app.buttons["테마 선택"].firstMatch.tap()
-
-        let activitySection = app.buttons["활동 그래프"].firstMatch
-        XCTAssertTrue(activitySection.waitForExistence(timeout: 5))
-        activitySection.tap()
+        openThemePickerFromMemo(in: app, section: "활동 그래프")
 
         let emojiStyle = app.buttons["이모지"].firstMatch
         XCTAssertTrue(emojiStyle.waitForExistence(timeout: 5))
@@ -5715,9 +5752,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.navigationBars["테마"].buttons["완료"].tap()
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["메모"].firstMatch.waitForExistence(timeout: 15))
-        app.buttons["메모"].firstMatch.tap()
-        app.buttons["테마 선택"].firstMatch.tap()
+        openThemePickerFromMemo(in: app)
         app.buttons["활동 그래프"].firstMatch.tap()
         app.buttons["이모지"].firstMatch.tap()
 
@@ -5730,23 +5765,61 @@ final class PlanBaseLaunchUITests: XCTestCase {
     }
 
     @MainActor
-    func testCloudSyncStatusButtonAppearsOnlyInMemoToolbar() {
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing"]
-        app.launch()
+    func testMemoSettingsGroupsPreferencesAndKeepsNewMemoAccessible() {
+        let app = launchDiscoveryApp()
+        let settings = app.buttons["memo-settings-button"]
+        let syncItem = syncSettingsItem(in: app)
+        XCTAssertFalse(settings.exists)
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
+        XCTAssertFalse(syncItem.exists)
 
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["cloud-sync-status-button"].exists)
+        tapRootDestination("기록", in: app)
+        let pane = app.segmentedControls["archive-pane-picker"]
+        XCTAssertTrue(pane.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["날짜로 기록 찾기"].isHittable)
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
+        pane.buttons["회고"].tap()
+        XCTAssertTrue(app.buttons["회고 기간 필터"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
 
-        let memoTab = tabBar.buttons["메모"]
-        XCTAssertTrue(memoTab.waitForExistence(timeout: 5))
-        memoTab.tap()
-
-        let syncButton = app.buttons["cloud-sync-status-button"]
-        XCTAssertTrue(syncButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(syncButton.isHittable)
+        tapRootDestination("메모", in: app)
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertEqual(settings.label, "설정")
+        let create = app.buttons["새 메모"]
+        XCTAssertTrue(create.isHittable)
+        XCTAssertGreaterThan(settings.frame.midX, create.frame.midX)
+        XCTAssertFalse(app.buttons["테마 선택"].exists)
+        XCTAssertFalse(syncItem.exists)
+        addReferenceScreenshot(named: "memo-toolbar")
+        openMemoSettings(in: app)
+        for item in ["테마 선택", "활동 그래프", "알림 설정", "앱 정보"] {
+            XCTAssertTrue(app.buttons[item].firstMatch.isHittable, item)
+        }
+        XCTAssertTrue(syncItem.isHittable)
+        addReferenceScreenshot(named: "memo-settings-menu")
+        syncItem.tap()
+        let sync = app.navigationBars["iCloud 동기화"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        sync.buttons["완료"].tap()
+        XCTAssertTrue(sync.waitForNonExistence(timeout: 5))
+        create.tap()
+        XCTAssertTrue(app.buttons["memo-create-text"].waitForExistence(timeout: 5))
     }
+
+#if targetEnvironment(simulator)
+    @MainActor
+    func testMemoNotificationSettingsShortcutReturnsToMemo() {
+        let app = launchDiscoveryApp()
+        openMemoSettings(in: app)
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        app.buttons["알림 설정"].firstMatch.tap()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
+        // Leave notification permissions unchanged.
+        app.activate()
+        XCTAssertTrue(app.buttons["memo-settings-button"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["새 메모"].isHittable)
+    }
+#endif
 
     @MainActor
     func testEventHistoryVisualReferenceScreens() {
@@ -8426,9 +8499,7 @@ final class PlanBaseLaunchUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-accessibility-text-size", "--ui-testing-theme=midnightBlue"]
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
-        app.tabBars.buttons["메모"].tap()
-        app.buttons["테마 선택"].tap()
+        openThemePickerFromMemo(in: app)
         app.buttons["theme-section-picker"].tap()
         app.buttons["활동 그래프"].tap()
         app.buttons["activity-heatmap-style-picker"].tap()
@@ -8978,8 +9049,8 @@ final class PlanBaseLaunchUITests: XCTestCase {
             "--ui-testing", "--ui-testing-accessibility-text-size", "--ui-testing-theme=charcoalRose", "--ui-testing-archive-collapsed",
         ]
         app.launch()
-        tapRootDestination("메모", in: app)
-        app.buttons["cloud-sync-status-button"].tap()
+        openMemoSettings(in: app)
+        syncSettingsItem(in: app).tap()
         XCTAssertTrue(app.navigationBars["iCloud 동기화"].waitForExistence(timeout: 5))
         let bannerToggle = app.switches["상단 경고 배너"]
         XCTAssertTrue(scrollToHittable(bannerToggle, in: app.collectionViews.firstMatch))
